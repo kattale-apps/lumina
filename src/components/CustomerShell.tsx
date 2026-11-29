@@ -42,7 +42,7 @@ function CustomerFrame({ children, signedIn }: { children: ReactNode; signedIn?:
         <header className="topbar">
           <Link className="brand" href="/" aria-label={t("common.brandHome")}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="brand-logo" src="/icons/icon-192.png" alt="" width={38} height={38} />
+            <img className="brand-logo" src="/icons/app-logo.svg" alt="" width={38} height={38} />
             <span>SOLAR SWITCH</span>
           </Link>
           <div className="topbar-actions">

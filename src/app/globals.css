@@ -54,7 +54,7 @@ a { color: inherit; text-decoration: none; }
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: url("/icons/icon-192.png") center / 120px 120px repeat;
+  background: url("/icons/app-logo.svg") center / 120px 120px repeat;
   opacity: .07;
   mix-blend-mode: multiply;
   pointer-events: none;
@@ -1688,7 +1688,7 @@ label.button:focus-within { outline: 3px solid #26a269; outline-offset: 2px; }
 
 /* Recommendation editor: picking parts from the catalogue. */
 .catalogue-picker { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--green); border-radius: 12px; background: #f6fbf8; }
-.catalogue-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 360px; overflow-y: auto; }
+.catalogue-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; max-height: 360px; overflow-y: auto; }
 .catalogue-results li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px; border-radius: 10px; background: white; border: 1px solid #e3e8e5; }
 .catalogue-results li > div { flex: 1 1 14rem; min-width: 0; display: grid; }
 .catalogue-price { font-weight: 700; white-space: nowrap; }
@@ -1758,7 +1758,7 @@ label.button:focus-within { outline: 3px solid #26a269; outline-offset: 2px; }
 .lead-photos figure { margin: 0; display: grid; gap: 4px; }
 .lead-photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 1px solid #d7e0db; }
 .lead-photos figcaption { font-size: 13px; color: var(--muted); }
-.nameplate-need { margin: 0; padding: 6px 10px; border-radius: 8px; background: #fff7e8; color: #8a5a00; font-size: 13px; font-weight: 600; }
+.nameplate-need { margin: 0; padding: 6px 10px; border-radius: 8px; background: #fff7e8; color: #8a1c13; font-size: 13px; font-weight: 600; }
 
 /* "What can my money buy?" */
 .landing-choice-budget { background: #b86a00; }

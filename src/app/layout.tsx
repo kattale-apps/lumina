@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   description:
     "Solar customer assessment, system configuration, inventory and quotation management.",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icons/icon-192.png", apple: "/icons/icon-192.png" },
+  icons: { icon: "/icons/app-logo.svg", apple: "/icons/app-logo.svg" },
   appleWebApp: { capable: true, title: "Solar Switch", statusBarStyle: "black-translucent" }
 };
 
