@@ -29,6 +29,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
           </Link>
           <div className="topbar-actions">
             <LanguagePicker />
+            <Link className="button button-small button-secondary" href="/">Home</Link>
             <Link className="button button-small button-secondary" href="/sign-in">{t("estimate.staffSignIn")}</Link>
           </div>
         </header>

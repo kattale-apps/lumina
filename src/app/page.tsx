@@ -105,6 +105,10 @@ function Landing() {
           <h1>{t("home.title")}</h1>
           <p className="landing-copy">{t("home.intro")}</p>
           <div className="landing-actions">
+            <Link className="landing-choice landing-choice-shop" href="/shop">
+              <span className="landing-choice-icon" aria-hidden="true">🛒</span>
+              <span><strong>{t("home.shopTitle")}</strong><small>{t("home.shopHint")}</small></span>
+            </Link>
             <Link className="landing-choice landing-choice-new" href="/estimate">
               <span className="landing-choice-icon" aria-hidden="true">☀️</span>
               <span>

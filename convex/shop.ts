@@ -124,7 +124,7 @@ async function requireShopStaff(ctx: QueryCtx) {
 /** Whether the viewer may open the shop (staff only). */
 export const shopAccess = query({
   args: {},
-  handler: async (ctx) => ({ staff: (await staffTenant(ctx)) !== null })
+  handler: async (ctx) => ({ staff: (await openCompany(ctx)) !== null, public: (await openCompany(ctx)) !== null })
 });
 
 
@@ -137,7 +137,8 @@ export const shopAccess = query({
 export const catalogue = query({
   args: {},
   handler: async (ctx) => {
-    const tenant = await requireShopStaff(ctx);
+    const tenant = await openCompany(ctx);
+    if (!tenant) throw new ConvexError("The public shop is not open right now.");
     const products = await filterForViewer(ctx, tenant._id, await ctx.db
       .query("products")
       .withIndex("by_tenant", (q) => q.eq("tenantId", tenant._id))
@@ -179,7 +180,8 @@ export const catalogueDetails = query({
   args: { ids: v.array(v.id("products")) },
   handler: async (ctx, args) => {
     if (args.ids.length > MAX_DETAILS) throw new ConvexError(`At most ${MAX_DETAILS} products at a time.`);
-    const tenant = await requireShopStaff(ctx);
+    const tenant = await openCompany(ctx);
+    if (!tenant) throw new ConvexError("The public shop is not open right now.");
     const out = [];
     for (const id of args.ids) {
       const product = await ctx.db.get(id);
@@ -217,7 +219,9 @@ export const placeOrder = mutation({
   },
   handler: async (ctx, args) => {
     if (args.website) return { orderId: null };
-    const tenant = await requireShopStaff(ctx);
+    const tenant = await openCompany(ctx);
+    if (!tenant) throw new ConvexError("The public shop is not open right now.");
+    // Public and staff customers can place shop orders for the open company.
     // Staff place orders for customers, with the customer's name and phone.
     const viewer = await findViewerProfile(ctx);
     const signedIn = viewer?.profile && viewer.profile.status === "active" ? viewer.profile : null;
@@ -344,16 +348,15 @@ export const setOrderStatus = mutation({
     const { profile } = await requireTenantMembership(ctx, args.tenantId, ORDER_STAFF);
     const order = await ctx.db.get(args.orderId);
     if (!order || order.tenantId !== args.tenantId) throw new ConvexError("Order not found.");
-    if (order.status === args.status) return { ok: true as const };
     await ctx.db.patch(order._id, { status: args.status, updatedAt: Date.now() });
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId,
-      action: "order.status_changed",
-      entityType: "shopOrders",
-      entityId: order._id,
-      summary: `Order from ${order.customerName} set to ${args.status}.`,
-      metadata: { before: { status: order.status }, after: { status: args.status } }
+      action: "setOrderStatus",
+      entityType: "shopOrder",
+      entityId: String(order._id),
+      summary: `Shop order status changed to ${args.status}`,
+      metadata: { status: args.status }
     });
-    return { ok: true as const };
+    return { ok: true };
   }
 });

@@ -98,7 +98,11 @@ function Estimator() {
   const [step, setStep] = useState(1);
   const [view, setView] = useState<"questions" | "results">("questions");
   const [rows, setRows] = useState<ApplianceRow[]>([]);
-  // Step 4 (optional): UEDCL token messages give the real price per unit and actual use.
+  // Step 3 (optional): Yaka usage, pasted token messages, or "I don't know".
+  const [yakaUnits, setYakaUnits] = useState("");
+  const [yakaPeriod, setYakaPeriod] = useState<"daily" | "weekly" | "monthly">("monthly");
+  const [yakaUnknown, setYakaUnknown] = useState(false);
+  // Copied UEDCL token messages are an additional way to answer the Yaka usage question.
   const [smsText, setSmsText] = useState("");
   const [smsMeter, setSmsMeter] = useState<string | null>(null);
   const [smsDaysByMeter, setSmsDaysByMeter] = useState<Record<string, string>>({});
@@ -147,8 +151,19 @@ function Estimator() {
   const tokenRate = tokensReady && sms.summary.pricePerUnit ? Math.round(sms.summary.pricePerUnit) : undefined;
 
   function buildInput() {
-    // Appliances drive the design. Without them, the token messages alone give the usage.
+    // Appliances drive the design. Without appliances, Yaka units or token messages give the usage.
     if (rows.length === 0) {
+      const directUnits = Number(yakaUnits);
+      if (!yakaUnknown && Number.isFinite(directUnits) && directUnits > 0) {
+        const days = yakaPeriod === "daily" ? 1 : yakaPeriod === "weekly" ? 7 : 30;
+        return {
+          mode: "bill" as const,
+          category,
+          units: directUnits,
+          days,
+          amount: undefined
+        };
+      }
       return {
         mode: "bill" as const,
         category,
@@ -194,7 +209,8 @@ function Estimator() {
       setError(t("estimate.errDays"));
       return;
     }
-    if (rows.length === 0 && !tokensReady) {
+    const directUnits = Number(yakaUnits);
+    if (rows.length === 0 && !tokensReady && !(Number.isFinite(directUnits) && directUnits > 0)) {
       goToStep(3);
       setError(t("estimate.errNothing"));
       return;
@@ -430,36 +446,68 @@ function Estimator() {
         </section>
 
         <section className="step step-3" aria-labelledby="q3" hidden={step !== 3}>
-          <h2 id="q3"><span className="step-num">3</span> {t("estimate.q3")}</h2>
-          {rows.length === 0 ? <p className="guide-pointer">👇 {t("estimate.q3Prompt")}</p> : null}
-          <ApplianceEditor
-            rows={rows}
-            setRows={setRows}
-            library={config.appliances}
-            guide={step === 3}
-            renderExtra={(row) => (
-              <NameplatePhotos set={photos} photoKey={row.id} part="appliance" label={row.size ? `${row.name}, ${row.size}` : row.name} />
-            )}
-          />
-          {rows.length === 0 ? <p className="hint">{t("estimate.q3Skip")}</p> : null}
-        </section>
-
-        <section className="step step-4" aria-labelledby="q4" hidden={step !== 4}>
-          <h2 id="q4"><span className="step-num">4</span> {t("estimate.q4")} <span className="step-optional">{t("common.optional")}</span></h2>
-          <p className="hint">
-            {t("estimate.q4Hint")}
-            {rows.length > 0 ? ` ${t("estimate.q4HintOwnPrice")}` : ""} {t("estimate.q4HintStandard", { price: money(unitRate, exponent, currency) })}
-          </p>
-          {!smsText.trim() ? <p className="guide-pointer">👇 {t("estimate.q4Prompt")}</p> : null}
+          <h2 id="q3"><span className="step-num">3</span> How many units of Yaka do you use? <span className="step-optional">{t("common.optional")}</span></h2>
+          <p className="hint">Enter an amount below, paste Yaka/UEDCL token messages, or choose "I don't know".</p>
+          <div className="yaka-options">
+            <label htmlFor="yaka-units">Units</label>
+            <input
+              id="yaka-units"
+              type="number"
+              inputMode="decimal"
+              min="0.1"
+              step="any"
+              placeholder="For example 150"
+              value={yakaUnits}
+              disabled={yakaUnknown}
+              onChange={(e) => { setYakaUnits(e.target.value); setYakaUnknown(false); }}
+            />
+            <div className="quick-row" role="radiogroup" aria-label="Yaka usage period">
+              {([["Daily", "daily"], ["Weekly", "weekly"], ["Monthly", "monthly"]] as const).map(([label, value]) => (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={yakaPeriod === value}
+                  key={value}
+                  className={`chip ${yakaPeriod === value ? "chip-on" : ""}`}
+                  disabled={yakaUnknown}
+                  onClick={() => { setYakaPeriod(value); setYakaUnknown(false); }}
+                >{label}</button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className={`button button-secondary${yakaUnknown ? " guide-glow" : ""}`}
+              aria-pressed={yakaUnknown}
+              onClick={() => { setYakaUnknown((value) => !value); if (!yakaUnknown) setYakaUnits(""); }}
+            >I don't know</button>
+          </div>
+          <div className="yaka-paste">
+            <p className="hint"><strong>Or paste Yaka/UEDCL token messages</strong></p>
+          </div>
           <SmsImport
-            guide={step === 4}
+            guide={step === 3}
             text={smsText}
-            setText={setSmsText}
+            setText={(text) => { setSmsText(text); if (text.trim()) setYakaUnknown(false); }}
             sms={sms}
             setMeter={setSmsMeter}
             daysByMeter={smsDaysByMeter}
             setDaysForMeter={(account, d) => setSmsDaysByMeter((prev) => ({ ...prev, [account]: d }))}
           />
+        </section>
+
+        <section className="step step-4" aria-labelledby="q4" hidden={step !== 4}>
+          <h2 id="q4"><span className="step-num">4</span> {t("estimate.q3")}</h2>
+          {rows.length === 0 ? <p className="guide-pointer">👇 {t("estimate.q3Prompt")}</p> : null}
+          <ApplianceEditor
+            rows={rows}
+            setRows={setRows}
+            library={config.appliances}
+            guide={step === 4}
+            renderExtra={(row) => (
+              <NameplatePhotos set={photos} photoKey={row.id} part="appliance" label={row.size ? `${row.name}, ${row.size}` : row.name} />
+            )}
+          />
+          {rows.length === 0 ? <p className="hint">{t("estimate.q3Skip")}</p> : null}
         </section>
 
         {error ? <p className="auth-message" role="alert">{error}</p> : null}
@@ -469,7 +517,7 @@ function Estimator() {
           nextLabel={busy ? t("estimate.working") : step < STEPS ? t("wizard.next") : t("estimate.show")}
           busy={busy}
           // Glow once the question on screen has an answer; until then the answer area glows.
-          glowNext={step <= 2 || (step === 3 && rows.length > 0) || (step === 4 && (tokensReady || (rows.length > 0 && sms.purchases.length === 0)))}
+          glowNext={step <= 2 || step === 3 || step === 4}
         />
       </form>
       </>

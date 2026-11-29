@@ -377,23 +377,7 @@ function Gate() {
   }, [ready, router]);
 
   if (isLoading || (isAuthenticated && (me === undefined || access === undefined))) return <Page><p className="muted">{t("common.loading")}</p></Page>;
-  // List prices are not confirmed until an agent confirms them, so the shop is for staff only.
-  if (!access?.staff) return <Page signedIn={Boolean(me?.signedIn)}><StaffOnly /></Page>;
   return <Page signedIn={Boolean(me?.signedIn)}><Shop /></Page>;
-}
-
-function StaffOnly() {
-  const t = useT();
-  return (
-    <section className="shop-staff-only">
-      <h1>{t("shop.staffOnlyTitle")}</h1>
-      <p>{t("shop.staffOnlyText")}</p>
-      <div className="hero-actions">
-        <Link className="button" href="/request-item">{t("home.itemTitle")}</Link>
-        <Link className="button button-secondary" href="/sign-in">{t("shop.staffSignIn")}</Link>
-      </div>
-    </section>
-  );
 }
 
 export default function ShopPage() {
