@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Rich, useT } from "@/lib/i18n";
 
-const APK = "/download/solar-switch.apk";
+const APK = "/download/Solar-Switch-latest.apk";
 const SIZE = "7.7 MB";
 
 type Device = "android" | "iphone" | "other" | "app";
