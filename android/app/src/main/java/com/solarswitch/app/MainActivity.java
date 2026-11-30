@@ -98,7 +98,7 @@ public class MainActivity extends BridgeActivity {
             manager.createNotificationChannel(channel);
         }
 
-        String url = "https://lumina-xi-ochre-15.vercel.app/download/Solar-Switch-latest.apk";
+        String url = "https://lumina-xi-ochre-15.vercel.app/?installApp=1#android-app";
         PendingIntent pending = PendingIntent.getActivity(this, UPDATE_NOTIFICATION_ID,
             new Intent(Intent.ACTION_VIEW, Uri.parse(url)),
             PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M

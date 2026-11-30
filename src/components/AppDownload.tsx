@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Rich, useT } from "@/lib/i18n";
 
-const APK = "/download/Solar-Switch-latest.apk";
+const APK = "https://lumina-xi-ochre-15.vercel.app/download/Solar-Switch-latest.apk";
 const SIZE = "7.7 MB";
 
 type Device = "android" | "iphone" | "other" | "app";
@@ -23,6 +23,12 @@ export function AppDownload() {
     setDevice(/android/i.test(ua) ? "android" : /iphone|ipad|ipod/i.test(ua) ? "iphone" : "other");
   }, []);
 
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("installApp") === "1") {
+      setTimeout(() => document.getElementById("android-app")?.scrollIntoView({ behavior: "smooth", block: "center" }), 600);
+    }
+  }, []);
+
   // Wait until the device is known so the app never flashes its own download button.
   if (device === null || device === "app") return null;
 
@@ -35,7 +41,7 @@ export function AppDownload() {
   }
 
   return (
-    <div className="app-download">
+    <div className="app-download" id="android-app">
       <a className="button button-secondary app-download-button" href={APK} download="Solar-Switch.apk">
         <span aria-hidden="true">📲</span> {t("app.get")}
       </a>
