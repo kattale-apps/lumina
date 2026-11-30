@@ -81,6 +81,7 @@ function Shop() {
   const [busy, setBusy] = useState(false);
   const [paging, setPaging] = useState({ key: "", page: 1 });
   const [known, setKnown] = useState<Record<string, Detail>>({});
+  const [cartOpen, setCartOpen] = useState(false);
 
   const parts = useMemo(() => [...new Set((data?.products ?? []).map((p) => p.type))].sort(byPartOrder), [data]);
   // Brands follow the chosen part, so a brand chip never leads to an empty list.
@@ -312,36 +313,55 @@ function Shop() {
       />
 
       {lines.length > 0 ? (
-        <form className="panel-form" onSubmit={submit}>
-          <h2>{t("shop.yourOrder")}</h2>
-          <ul className="component-list">
-            {lines.map((l) => (
-              <li key={l.id}>
-                <strong>{l.qty} × {l.p.brand} {l.p.name}</strong>
-                <span>{money((l.d.priceMinor ?? 0) * l.qty, data.exponent, l.d.currency ?? currency)}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="stat-value">{t("shop.total", { amount: money(total, data.exponent, currency) })}</p>
-          {account ? null : (
-            <>
-              <label htmlFor="o-name">{t("estimate.yourName")}</label>
-              <input id="o-name" required maxLength={100} autoComplete="name" value={guest.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} />
-              <label htmlFor="o-phone">{t("estimate.phone")}</label>
-              <input id="o-phone" required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={guest.phone} onChange={(e) => setGuest({ ...guest, phone: e.target.value })} />
-            </>
-          )}
-          <div className="honeypot" aria-hidden="true">
-            <label htmlFor="o-site">Website</label>
-            <input id="o-site" tabIndex={-1} autoComplete="off" value={guest.website} onChange={(e) => setGuest({ ...guest, website: e.target.value })} />
-          </div>
-          <label htmlFor="o-loc">{t("shop.delivery")}</label>
-          <input id="o-loc" required maxLength={200} value={location} onChange={(e) => setLocation(e.target.value)} />
-          <label htmlFor="o-note">{t("shop.note")}</label>
-          <input id="o-note" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-          {error ? <p className="auth-message" role="alert">{error}</p> : null}
-          <button className="button" type="submit" disabled={busy}>{busy ? t("requests.sending") : t("shop.place")}</button>
-        </form>
+        <>
+          <button
+            type="button"
+            className="shop-cart-float-button"
+            aria-expanded={cartOpen}
+            aria-controls="shop-cart-panel"
+            onClick={() => setCartOpen((open) => !open)}
+          >
+            <span aria-hidden="true">🛒</span>
+            <strong>{t("shop.yourOrder")}</strong>
+            <span>{lines.reduce((sum, line) => sum + line.qty, 0)}</span>
+            <b>{money(total, data.exponent, currency)}</b>
+          </button>
+          {cartOpen ? (
+            <form id="shop-cart-panel" className="shop-cart-float panel-form" onSubmit={submit}>
+              <div className="shop-cart-head">
+                <h2>{t("shop.yourOrder")}</h2>
+                <button type="button" className="shop-cart-close" aria-label="Close cart" onClick={() => setCartOpen(false)}>×</button>
+              </div>
+              <ul className="component-list">
+                {lines.map((l) => (
+                  <li key={l.id}>
+                    <strong>{l.qty} × {l.p.brand} {l.p.name}</strong>
+                    <span>{money((l.d.priceMinor ?? 0) * l.qty, data.exponent, l.d.currency ?? currency)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="stat-value">{t("shop.total", { amount: money(total, data.exponent, currency) })}</p>
+              {account ? null : (
+                <>
+                  <label htmlFor="o-name">{t("estimate.yourName")}</label>
+                  <input id="o-name" required maxLength={100} autoComplete="name" value={guest.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} />
+                  <label htmlFor="o-phone">{t("estimate.phone")}</label>
+                  <input id="o-phone" required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={guest.phone} onChange={(e) => setGuest({ ...guest, phone: e.target.value })} />
+                </>
+              )}
+              <div className="honeypot" aria-hidden="true">
+                <label htmlFor="o-site">Website</label>
+                <input id="o-site" tabIndex={-1} autoComplete="off" value={guest.website} onChange={(e) => setGuest({ ...guest, website: e.target.value })} />
+              </div>
+              <label htmlFor="o-loc">{t("shop.delivery")}</label>
+              <input id="o-loc" required maxLength={200} value={location} onChange={(e) => setLocation(e.target.value)} />
+              <label htmlFor="o-note">{t("shop.note")}</label>
+              <input id="o-note" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+              {error ? <p className="auth-message" role="alert">{error}</p> : null}
+              <button className="button" type="submit" disabled={busy}>{busy ? t("requests.sending") : t("shop.place")}</button>
+            </form>
+          ) : null}
+        </>
       ) : null}
 
       {orders && orders.length > 0 ? (

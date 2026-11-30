@@ -10,7 +10,7 @@ export function AuthHome() {
     <Link href="/" className="auth-home" aria-label={t("common.backHome")}>
       <span aria-hidden="true">‹</span>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/icons/app-logo.svg" alt="" width={26} height={26} />
+      <img src="/icons/switchuplogo.png" alt="" width={26} height={26} />
       <span>{t("common.home")}</span>
     </Link>
   );
