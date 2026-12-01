@@ -164,11 +164,12 @@ function BrandAccess({
   const isAgent = person.role === "sales_agent";
   const limit = isAgent && manager?.brands ? manager.brands.effective : null;
   const usingDefault = person.brands.chosen === null;
-  const summary = person.brands.effective.length ? person.brands.effective.map(nameOf).join(", ") : "no brands";
+  const effective = person.brands.effective;
+  const summary = effective === null ? "every brand" : effective.length ? effective.map(nameOf).join(", ") : "no brands";
   const defaultLabel = isAgent && manager ? `same as ${manager.displayName}` : `${defaultBrands.map(nameOf).join(", ")} only`;
 
   function start() {
-    setPicked(person.brands!.effective);
+    setPicked(person.brands!.effective ?? []);
     setError("");
     setOpen(true);
   }

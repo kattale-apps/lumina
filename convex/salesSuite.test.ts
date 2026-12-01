@@ -61,7 +61,7 @@ describe("agents under managers", () => {
 
   test("only agents report to managers, only active managers can be chosen, only super admin assigns", async () => {
     const c = await setup();
-    await expect(c.asOwner.mutation(api.staff.setManager, { membershipId: await c.membershipOf("mgr2@acme.ug"), managerUserId: c.people["mgr@acme.ug"].profileId })).rejects.toThrow(/Only sales agents/);
+    await expect(c.asOwner.mutation(api.staff.setManager, { membershipId: await c.membershipOf("mgr2@acme.ug"), managerUserId: c.people["mgr@acme.ug"].profileId })).rejects.toThrow(/report to an active brand manager/);
     await expect(c.asOwner.mutation(api.staff.setManager, { membershipId: await c.membershipOf("a1@acme.ug"), managerUserId: c.people["a2@acme.ug"].profileId })).rejects.toThrow(/active sales manager/);
     await expect(c.as("mgr@acme.ug").mutation(api.staff.setManager, { membershipId: await c.membershipOf("a1@acme.ug"), managerUserId: c.people["mgr@acme.ug"].profileId })).rejects.toThrow();
     // Promoting an agent clears their manager.

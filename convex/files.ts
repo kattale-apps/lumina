@@ -10,6 +10,7 @@ import {
 } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
+import { catalogueEditScope, inScope, requireProductEditor } from "./lib/brandAccess";
 import {
   MAX_DATASHEETS_PER_PRODUCT,
   MAX_IMAGES_PER_PRODUCT,
@@ -18,7 +19,6 @@ import {
   sniffFile,
   type FileKind
 } from "./lib/files";
-import { PRICING_ADMINS } from "./lib/pricing";
 
 const HEAD_BYTES = 16;
 
@@ -36,8 +36,7 @@ async function loadProduct(
 export const generateUploadUrl = mutation({
   args: { tenantId: v.id("tenants"), productId: v.id("products") },
   handler: async (ctx, args) => {
-    await requireTenantMembership(ctx, args.tenantId, PRICING_ADMINS);
-    await loadProduct(ctx, args.tenantId, args.productId);
+    await requireProductEditor(ctx, await loadProduct(ctx, args.tenantId, args.productId));
     return await ctx.storage.generateUploadUrl();
   }
 });
@@ -50,8 +49,7 @@ export const authorizeAttach = internalQuery({
     storageId: v.id("_storage")
   },
   handler: async (ctx, args) => {
-    await requireTenantMembership(ctx, args.tenantId, PRICING_ADMINS);
-    await loadProduct(ctx, args.tenantId, args.productId);
+    await requireProductEditor(ctx, await loadProduct(ctx, args.tenantId, args.productId));
     const used = await ctx.db
       .query("productFiles")
       .withIndex("by_storage", (q) => q.eq("storageId", args.storageId))
@@ -72,8 +70,8 @@ export const recordFile = internalMutation({
     size: v.number()
   },
   handler: async (ctx, args) => {
-    const { profile } = await requireTenantMembership(ctx, args.tenantId, PRICING_ADMINS);
     const product = await loadProduct(ctx, args.tenantId, args.productId);
+    const { profile } = await requireProductEditor(ctx, product);
 
     const existing = await ctx.db
       .query("productFiles")
@@ -176,8 +174,10 @@ export const listFiles = query({
   handler: async (ctx, args) => {
     const { membership } = await requireTenantMembership(ctx, args.tenantId);
     const product = await loadProduct(ctx, args.tenantId, args.productId);
-    const admin = (PRICING_ADMINS as readonly string[]).includes(membership.role);
-    if (!admin && product.status !== "active") return [];
+    // Editors of this product also see the files of products taken off sale.
+    const editScope = await catalogueEditScope(ctx, membership);
+    const editor = editScope !== false && inScope(editScope, product);
+    if (!editor && product.status !== "active") return [];
 
     const files = await ctx.db
       .query("productFiles")
@@ -206,8 +206,9 @@ export const removeFile = mutation({
   handler: async (ctx, args) => {
     const file = await ctx.db.get(args.fileId);
     if (!file) throw new ConvexError("File not found.");
-    const { profile } = await requireTenantMembership(ctx, file.tenantId, PRICING_ADMINS);
     const product = await ctx.db.get(file.productId);
+    if (!product) throw new ConvexError("Product not found.");
+    const { profile } = await requireProductEditor(ctx, product);
 
     await ctx.storage.delete(file.storageId);
     await ctx.db.delete(file._id);

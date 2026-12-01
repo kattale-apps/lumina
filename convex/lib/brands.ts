@@ -4,8 +4,16 @@
  */
 import type { Doc } from "../_generated/dataModel";
 
-export const LIMITED_ROLES = ["sales_manager", "sales_agent"] as const;
-/** What a manager, or an agent without a manager, sees until the super admin chooses. */
+/**
+ * Roles whose brands are limited. A brand manager sees exactly the brands the super admin gave
+ * them. Their team (sales managers and technicians under them, and agents under those managers or
+ * directly under them) inherits those brands and can only be narrowed. Company sales managers and
+ * agents outside a brand team see Lumina until brands are chosen; company technicians see all.
+ */
+export const LIMITED_ROLES = ["brand_manager", "sales_manager", "sales_agent", "technician"] as const;
+/** The roles a brand manager may give the people in their team. */
+export const TEAM_ROLES = ["sales_manager", "sales_agent", "technician"] as const;
+/** What a company manager, or an agent without a manager, sees until the super admin chooses. */
 export const DEFAULT_BRANDS = ["lumina"];
 
 export function brandKey(brand: string) {
@@ -16,23 +24,41 @@ export function isLimitedRole(role: string) {
   return (LIMITED_ROLES as readonly string[]).includes(role);
 }
 
+export function isTeamRole(role: string) {
+  return (TEAM_ROLES as readonly string[]).includes(role);
+}
+
+/** Who someone in a role may report to. */
+export function validManagerRole(role: string, managerRole: string) {
+  if (role === "sales_agent") return managerRole === "sales_manager" || managerRole === "brand_manager";
+  if (role === "sales_manager" || role === "technician") return managerRole === "brand_manager";
+  return false;
+}
+
 /** A set of brand keys, or null for "every brand". */
 export type BrandScope = Set<string> | null;
 
-/** Pure rule, so it can be tested: the brands a membership may see. */
-export function scopeFor(
-  membership: Pick<Doc<"memberships">, "role" | "allowedBrands">,
-  manager?: Pick<Doc<"memberships">, "role" | "allowedBrands" | "status"> | null
-): BrandScope {
-  if (membership.role === "sales_manager") return new Set(membership.allowedBrands ?? DEFAULT_BRANDS);
-  if (membership.role !== "sales_agent") return null;
-  const managerScope =
-    manager && manager.status === "active" && manager.role === "sales_manager"
-      ? new Set(manager.allowedBrands ?? DEFAULT_BRANDS)
-      : null;
-  if (!managerScope) return new Set(membership.allowedBrands ?? DEFAULT_BRANDS);
-  if (!membership.allowedBrands) return managerScope;
-  return new Set(membership.allowedBrands.filter((b) => brandCovered(managerScope, b)));
+type Member = Pick<Doc<"memberships">, "role" | "allowedBrands"> & { status?: Doc<"memberships">["status"] };
+
+/**
+ * Pure rule, so it can be tested: the brands a membership may see, given the people above it
+ * (its manager, then that manager's manager). A suspended or wrong-role manager is ignored.
+ */
+export function scopeFor(membership: Member, ...managers: (Member | null | undefined)[]): BrandScope {
+  const { role } = membership;
+  if (role === "brand_manager") return new Set(membership.allowedBrands ?? []);
+  if (!isTeamRole(role)) return null;
+  const [manager, ...above] = managers;
+  if (manager && (manager.status ?? "active") === "active" && validManagerRole(role, manager.role)) {
+    const managerScope = scopeFor(manager, ...above);
+    if (managerScope) {
+      if (!membership.allowedBrands) return managerScope;
+      return new Set(membership.allowedBrands.filter((b) => brandCovered(managerScope, b)));
+    }
+  }
+  // Outside a brand team: company technicians see every brand, sales staff Lumina by default.
+  if (role === "technician") return null;
+  return new Set(membership.allowedBrands ?? DEFAULT_BRANDS);
 }
 
 function escapeRegExp(text: string) {

@@ -71,7 +71,8 @@ describe("brands managers and agents can see", () => {
     expect(choices.brands.map((b) => [b.key, b.products])).toEqual([["felicity", 1], ["lumina", 2], ["star", 1]]);
     const staff = await c.asOwner.query(api.staff.listStaff, { tenantId: c.tenantId });
     expect(staff.find((s) => s.email === "mgr@acme.ug")!.brands).toEqual({ chosen: null, effective: ["lumina"] });
-    expect(staff.find((s) => s.email === "tech@acme.ug")!.brands).toBeNull();
+    // A company technician (not in a brand team) sees every brand.
+    expect(staff.find((s) => s.email === "tech@acme.ug")!.brands).toEqual({ chosen: null, effective: null });
     await expect(c.mgr.query(api.staff.brandChoices, { tenantId: c.tenantId })).rejects.toThrow();
   });
 
@@ -99,7 +100,7 @@ describe("brands managers and agents can see", () => {
   test("only the super admin sets brands, only for managers and agents, and never none", async () => {
     const c = await setup();
     await expect(c.mgr.mutation(api.staff.setBrands, { membershipId: c.agentMembership, brands: ["star"] })).rejects.toThrow();
-    await expect(c.asOwner.mutation(api.staff.setBrands, { membershipId: c.techMembership, brands: ["star"] })).rejects.toThrow(/Only sales managers and sales agents/);
+    await expect(c.asOwner.mutation(api.staff.setBrands, { membershipId: c.techMembership, brands: ["star"] })).rejects.toThrow(/Company technicians see every brand/);
     await expect(c.asOwner.mutation(api.staff.setBrands, { membershipId: c.mgrMembership, brands: ["  "] })).rejects.toThrow(/at least one brand/);
   });
 

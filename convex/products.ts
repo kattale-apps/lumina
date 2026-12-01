@@ -3,7 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
-import { filterForViewer } from "./lib/brandAccess";
+import { filterForViewer, inScope, requireCatalogueEditor, requireProductEditor } from "./lib/brandAccess";
 import { formatMinorUnits, toMinorUnits } from "./lib/money";
 import {
   PRICING_ADMINS,
@@ -265,7 +265,10 @@ export const createProduct = mutation({
     specValues: specValuesArg
   },
   handler: async (ctx, args) => {
-    const { profile } = await requireTenantMembership(ctx, args.tenantId, PRICING_ADMINS);
+    // Admins add any product; a brand team adds products of its own brands.
+    const { profile, scope, admin } = await requireCatalogueEditor(ctx, args.tenantId);
+    if (!inScope(scope, { brand: args.brand })) throw new ConvexError("You can only add products of your own brands.");
+    if (!admin) args = { ...args, supplier: undefined };
 
     const category = await ctx.db.get(args.categoryId);
     if (!category || category.tenantId !== args.tenantId) {
@@ -319,7 +322,11 @@ export const updateProduct = mutation({
   handler: async (ctx, args) => {
     const product = await ctx.db.get(args.productId);
     if (!product) throw new ConvexError("Product not found.");
-    const { profile } = await requireTenantMembership(ctx, product.tenantId, PRICING_ADMINS);
+    // Admins edit any product; a brand team edits its own brands' products and cannot move one
+    // to a brand outside them. Who supplies it stays an admin matter.
+    const { profile, scope, admin } = await requireProductEditor(ctx, product);
+    if (!inScope(scope, { brand: args.brand })) throw new ConvexError("You can only use your own brands.");
+    if (!admin) args = { ...args, supplier: product.supplier };
 
     const category = await ctx.db.get(product.categoryId);
     if (!category) throw new ConvexError("Category not found.");

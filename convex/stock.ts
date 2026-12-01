@@ -3,7 +3,7 @@ import type { Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
-import { filterForViewer } from "./lib/brandAccess";
+import { filterForViewer, requireProductEditor } from "./lib/brandAccess";
 import {
   RESERVERS,
   STOCK_ADMINS,
@@ -464,7 +464,8 @@ export const setSellingPrice = mutation({
   handler: async (ctx, args) => {
     const product = await ctx.db.get(args.productId);
     if (!product) throw new ConvexError("Product not found.");
-    const { profile, tenant } = await requireTenantMembership(ctx, product.tenantId, STOCK_ADMINS);
+    // Stock administrators, or a brand team for its own brands' products.
+    const { profile, tenant } = await requireProductEditor(ctx, product);
     const currency = tenant.defaultCurrency;
     let fixedPrice: { amountMinor: number; currency: string; setAt: number; setBy: string } | undefined;
     if (args.price !== null) {
@@ -496,7 +497,7 @@ export const setProductAvailability = mutation({
   handler: async (ctx, args) => {
     const product = await ctx.db.get(args.productId);
     if (!product) throw new ConvexError("Product not found.");
-    const { profile } = await requireTenantMembership(ctx, product.tenantId, STOCK_ADMINS);
+    const { profile } = await requireProductEditor(ctx, product);
     const status = args.forSale ? "active" : "archived";
     if (product.status === status) return { changed: false };
     await ctx.db.patch(product._id, { status, updatedAt: Date.now() });

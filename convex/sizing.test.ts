@@ -220,7 +220,7 @@ async function setup() {
   const make = async (key: string, sku: string, specValues: Record<string, number | string | boolean>) => {
     const category = cats.find((c) => c.key === key)!;
     await asOwner.mutation(api.products.createProduct, {
-      tenantId, categoryId: category.id, name: sku, brand: "B", model: sku, sku, specValues
+      tenantId, categoryId: category.id, name: sku, brand: "Lumina", model: sku, sku, specValues
     });
   };
   await make("inverter", "INV-3K", { ...inverterSpecs, output_voltage: 230 });

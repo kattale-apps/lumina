@@ -38,7 +38,7 @@ async function setup(extra: { email: string; role: ExtraRole }[] = []) {
     (c) => c.key === "pv_panel"
   )!;
   const { productId } = await asOwner.mutation(api.products.createProduct, {
-    tenantId, categoryId: panel.id, name: "Panel 550W", brand: "Jinko", model: "J550", sku: "PV-550",
+    tenantId, categoryId: panel.id, name: "Panel 550W", brand: "Lumina", model: "J550", sku: "PV-550",
     specValues: { rated_power: 550, voc: 49.9, vmp: 41.8, isc: 14, imp: 13.2 }
   });
   const { warehouseId: main } = await asOwner.mutation(api.settings.createWarehouse, {
@@ -137,7 +137,7 @@ describe("receiving, issuing and adjusting", () => {
     await expect(receive(c, 1, c.depot)).rejects.toThrow(/inactive/);
 
     await c.asOwner.mutation(api.products.updateProduct, {
-      productId: c.productId, name: "Panel 550W", brand: "Jinko", model: "J550", sku: "PV-550",
+      productId: c.productId, name: "Panel 550W", brand: "Lumina", model: "J550", sku: "PV-550",
       specValues: { rated_power: 550, voc: 49.9, vmp: 41.8, isc: 14, imp: 13.2 }, status: "archived"
     });
     await expect(receive(c, 1)).rejects.toThrow(/archived/);

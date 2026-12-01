@@ -7,7 +7,7 @@
  * section); existing accounts can always sign in.
  */
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
@@ -58,6 +58,8 @@ export async function acceptInvites(ctx: MutationCtx, profile: Doc<"userProfiles
         userId: profile._id,
         role: invite.role,
         status: "active",
+        // Invited into a brand manager's team: they report to whoever the invitation names.
+        managerUserId: invite.managerUserId,
         createdAt: Date.now(),
         createdBy: invite.createdBy
       });
@@ -72,13 +74,34 @@ export const signUpStatus = query({
   handler: async (ctx) => ({ publicSignUpOpen: await publicSignUpOpen(ctx) })
 });
 
-/** Staff page: invitations not yet used. */
+/**
+ * Whether the invitation is for the caller's own team: they are the manager it names, or that
+ * manager reports to them. Super admins see and cancel every invitation.
+ */
+async function inviteVisibleTo(ctx: QueryCtx, invite: Doc<"staffInvites">, profileId: Id<"userProfiles">, isAdmin: boolean) {
+  if (isAdmin) return true;
+  if (!invite.managerUserId) return false;
+  if (invite.managerUserId === profileId) return true;
+  const manager = await ctx.db
+    .query("memberships")
+    .withIndex("by_user_tenant", (q) => q.eq("userId", invite.managerUserId!).eq("tenantId", invite.tenantId))
+    .unique();
+  return manager?.managerUserId === profileId;
+}
+
+const INVITE_MANAGERS = ["super_admin", "brand_manager"] as const;
+
+/** Staff page: invitations not yet used (a brand manager sees their own team's). */
 export const listInvites = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    await requireTenantMembership(ctx, args.tenantId, ["super_admin"]);
+    const { profile, membership } = await requireTenantMembership(ctx, args.tenantId, INVITE_MANAGERS);
     const rows = await ctx.db.query("staffInvites").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).collect();
-    return rows
+    const visible = [];
+    for (const r of rows) {
+      if (await inviteVisibleTo(ctx, r, profile._id, membership.role === "super_admin")) visible.push(r);
+    }
+    return visible
       .filter((r) => !r.acceptedAt)
       .sort((a, b) => b.createdAt - a.createdAt)
       .map((r) => ({ id: r._id, email: r.email, role: r.role, createdAt: r.createdAt }));
@@ -90,7 +113,10 @@ export const cancelInvite = mutation({
   handler: async (ctx, args) => {
     const invite = await ctx.db.get(args.inviteId);
     if (!invite) throw new ConvexError("Invitation not found.");
-    const { profile } = await requireTenantMembership(ctx, invite.tenantId, ["super_admin"]);
+    const { profile, membership } = await requireTenantMembership(ctx, invite.tenantId, INVITE_MANAGERS);
+    if (!(await inviteVisibleTo(ctx, invite, profile._id, membership.role === "super_admin"))) {
+      throw new ConvexError("You can only cancel invitations for your own team.");
+    }
     await ctx.db.delete(invite._id);
     await recordAudit(ctx, profile, {
       tenantId: invite.tenantId,

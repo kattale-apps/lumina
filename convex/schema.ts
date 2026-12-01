@@ -4,6 +4,7 @@ import { v } from "convex/values";
 
 export const appRole = v.union(
   v.literal("super_admin"),
+  v.literal("brand_manager"),
   v.literal("inventory_admin"),
   v.literal("sales_manager"),
   v.literal("technician"),
@@ -252,6 +253,8 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     email: v.string(),
     role: appRole,
+    // Who the new member will report to (set when a brand manager invites someone to their team).
+    managerUserId: v.optional(v.id("userProfiles")),
     createdAt: v.number(),
     createdBy: v.string(),
     acceptedAt: v.optional(v.number())
@@ -264,11 +267,15 @@ export default defineSchema({
     userId: v.id("userProfiles"),
     role: appRole,
     status: v.union(v.literal("active"), v.literal("invited"), v.literal("suspended")),
-    // For a sales agent: the sales manager they report to. That manager sees the agent's work.
+    // Who they report to: a sales agent to a sales manager or brand manager; a sales manager or
+    // technician in a brand team to their brand manager. That manager sees their work.
     managerUserId: v.optional(v.id("userProfiles")),
-    // For a sales manager or agent: the product brands they may see, as brand keys (lower
-    // case). Unset means the default (Lumina only; an agent follows their manager).
+    // The product brands they may see, as brand keys (lower case). A brand manager sees exactly
+    // these (none until chosen); a team member is narrowed within their brand manager's brands.
+    // Unset outside a brand team: Lumina only for sales staff (an agent follows their manager).
     allowedBrands: v.optional(v.array(v.string())),
+    // Sales staff in a brand team whom their brand manager lets edit their brands' products.
+    canEditCatalogue: v.optional(v.boolean()),
     createdAt: v.number(),
     createdBy: v.string()
   })
