@@ -2101,3 +2101,29 @@ body:has(.care-float) { padding-bottom: 76px; }
 .spec-table th { width: 55%; font-weight: 600; color: var(--muted); }
 /* The details sheet covers the page, so the floating chat button steps aside while it is open. */
 body:has(.product-sheet-backdrop) .care-float { display: none; }
+
+/* Shop: part categories (rounded squares with an emoji) look different from brands (coloured pills). */
+.part-chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 12px; background: #f6f8f7; }
+.part-chip span { font-size: 17px; line-height: 1; }
+.brand-chip {
+  --brand: #3f5149;
+  border: 2px solid var(--brand); border-radius: 999px;
+  background: #fff; background: color-mix(in srgb, var(--brand) 10%, white);
+  color: var(--brand); font-weight: 800; letter-spacing: .02em;
+}
+.brand-chip-all { --brand: #3f5149; }
+.brand-chip-on, .brand-chip[aria-pressed="true"] { background: var(--brand); color: #fff; }
+.brand-chip:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.brand-name { color: var(--brand, inherit); }
+
+/*
+ * Justified text across the app, hyphenated so short phone lines do not open wide gaps. Zero
+ * specificity (:where), so anything that sets its own alignment (centred notes, table cells,
+ * buttons) keeps it; one-line text looks the same as before.
+ */
+:where(p, li, dd, blockquote, .hint, .record-meta, .issue-text):not(:where(.verify-holder *, nav *, button *, .chip *, .menu *, td *, th *)) {
+  text-align: justify;
+  text-justify: inter-word;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
