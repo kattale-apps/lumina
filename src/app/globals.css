@@ -2099,3 +2099,5 @@ body:has(.care-float) { padding-bottom: 76px; }
 .photo-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .photo-thumb-on { border-color: var(--green); }
 .spec-table th { width: 55%; font-weight: 600; color: var(--muted); }
+/* The details sheet covers the page, so the floating chat button steps aside while it is open. */
+body:has(.product-sheet-backdrop) .care-float { display: none; }
