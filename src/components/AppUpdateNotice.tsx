@@ -5,7 +5,11 @@ import { PUBLIC_APK, PUBLIC_SITE } from "@/lib/site";
 
 const DISMISS_KEY = "solar-switch-update-dismissed";
 
-type Latest = { versionCode?: number; versionName?: string; apkUrl?: string };
+/**
+ * reinstallBelow: apps with a lower version code were signed with a different key, so Android
+ * refuses to update them in place; they need a one-time fresh install (download, uninstall, install).
+ */
+type Latest = { versionCode?: number; versionName?: string; apkUrl?: string; reinstallBelow?: number };
 type Listener = { remove(): Promise<void> };
 type AppUpdatePlugin = {
   getInfo(): Promise<{ versionCode: number; versionName: string }>;
@@ -43,7 +47,7 @@ async function withPlugin<T>(call: (p: AppUpdatePlugin) => Promise<T>): Promise<
  * Shown only inside the app, and only when the installed version really is older.
  */
 export function AppUpdateNotice() {
-  const [update, setUpdate] = useState<{ name: string; url: string; code: number } | null>(null);
+  const [update, setUpdate] = useState<{ name: string; url: string; code: number; reinstall: boolean } | null>(null);
   const [status, setStatus] = useState<"idle" | "downloading" | "installing" | "failed">("idle");
   const [percent, setPercent] = useState(0);
   const [error, setError] = useState("");
@@ -71,7 +75,8 @@ export function AppUpdateNotice() {
       setUpdate({
         name: latest.versionName ?? String(latest.versionCode),
         url: apkUrl(latest.apkUrl),
-        code: latest.versionCode
+        code: latest.versionCode,
+        reinstall: installed < (latest.reinstallBelow ?? 0)
       });
     })().catch(() => undefined);
 
@@ -92,7 +97,7 @@ export function AppUpdateNotice() {
   };
 
   const install = async () => {
-    if (!hasPlugin.current) return openInBrowser();
+    if (!hasPlugin.current || update.reinstall) return openInBrowser();
     setStatus("downloading");
     setPercent(0);
     setError("");
@@ -113,6 +118,26 @@ export function AppUpdateNotice() {
     try { sessionStorage.setItem(DISMISS_KEY, String(update.code)); } catch { /* ignore */ }
     setUpdate(null);
   };
+
+  if (update.reinstall) {
+    return (
+      <aside className="app-update-notice app-update-reinstall" role="status" aria-live="polite">
+        <div>
+          <strong>New Solar Switch app: a one-time fresh install</strong>
+          <span>Version {update.name} is signed for release, so it installs fresh instead of updating. Your account and records are safe; you just sign in again.</span>
+          <ol className="app-update-steps">
+            <li>Tap <b>Download</b>. If Chrome says &ldquo;File might be harmful&rdquo;, tap <b>Download anyway</b>: it says that about every app not from the Play Store.</li>
+            <li>Uninstall this app: press and hold the Solar Switch icon, then <b>Uninstall</b>.</li>
+            <li>Open <b>Solar-Switch.apk</b> from your downloads and tap <b>Install</b>. If Play Protect says &ldquo;App scan recommended&rdquo;, tap <b>Scan app</b>, then <b>Install</b>.</li>
+          </ol>
+        </div>
+        <div className="app-update-actions">
+          <button type="button" className="button button-small" onClick={openInBrowser}>Download</button>
+          <button type="button" className="button button-small button-secondary" onClick={later}>Later</button>
+        </div>
+      </aside>
+    );
+  }
 
   let message = `Version ${update.name} is ready with the latest features and app logo.`;
   if (status === "downloading") message = `Downloading the update… ${percent}%`;

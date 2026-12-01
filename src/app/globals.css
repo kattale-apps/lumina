@@ -2053,3 +2053,6 @@ body:has(.care-float) { padding-bottom: 76px; }
   color: var(--green); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer;
 }
 .app-download-warning { margin: 6px 0 0; max-width: 520px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.app-update-reinstall { align-items: flex-start; max-height: calc(100vh - 24px); overflow-y: auto; }
+.app-update-steps { margin: 6px 0 0; padding-left: 20px; color: var(--ink); font-size: 13px; line-height: 1.45; }
+.app-update-steps li + li { margin-top: 4px; }
