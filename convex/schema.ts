@@ -1140,6 +1140,42 @@ export default defineSchema({
     .index("by_tenant_time", ["tenantId", "createdAt"])
     .index("by_customer_time", ["customerAccountId", "createdAt"])
     .index("by_tenant_phone_time", ["tenantId", "customerPhone", "createdAt"]),
+  // A brand team's technicians' WhatsApp numbers, set by its brand manager. Customers' product
+  // problems with the team's brands go to each technician in turn.
+  brandSupport: defineTable({
+    tenantId: v.id("tenants"),
+    // The brand manager whose team (and brands) this is.
+    ownerUserId: v.id("userProfiles"),
+    technicians: v.array(v.object({ name: v.string(), number: v.string(), userId: v.optional(v.id("userProfiles")) })),
+    // Which technician is next (counts up; next = turn mod the number of technicians).
+    turn: v.number(),
+    updatedAt: v.number(),
+    updatedBy: v.string()
+  })
+    .index("by_tenant", ["tenantId"])
+    .index("by_tenant_owner", ["tenantId", "ownerUserId"]),
+
+  // A problem a customer reported with a product they ordered, sent to the brand's technician.
+  productIssues: defineTable({
+    tenantId: v.id("tenants"),
+    customerAccountId: v.id("customerAccounts"),
+    orderId: v.id("shopOrders"),
+    productId: v.id("products"),
+    productName: v.string(),
+    brand: v.string(),
+    model: v.string(),
+    description: v.string(),
+    status: v.union(v.literal("open"), v.literal("in_progress"), v.literal("resolved")),
+    // Who it was sent to on WhatsApp: a brand technician, or customer care when the brand has none.
+    sentTo: v.optional(v.object({ name: v.string(), number: v.string(), userId: v.optional(v.id("userProfiles")) })),
+    staffNote: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    updatedBy: v.optional(v.string())
+  })
+    .index("by_tenant_time", ["tenantId", "createdAt"])
+    .index("by_customer_time", ["customerAccountId", "createdAt"]),
+
   operationsSettings: defineTable({
     tenantId: v.id("tenants"),
     // Commission as basis points of the pre-tax value of a won deal. 0 = none.
