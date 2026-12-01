@@ -93,24 +93,21 @@ function BudgetCheck() {
     setStep(next);
     toTop();
   }
-  /** A tapped step: earlier questions are always open; later ones need a budget first. */
+  /** A tapped step: every question can be looked at in any order; answers are checked on sending. */
   function jumpTo(target: number) {
-    if (target > 1 && budget <= 0) {
-      goToStep(1);
-      setError(t("budget.errAmount"));
-      return;
-    }
     goToStep(target);
   }
 
   async function next(event: FormEvent) {
     event.preventDefault();
-    if (step === 1 && budget <= 0) {
-      setError(t("budget.errAmount"));
-      return;
-    }
     if (step < STEPS) {
       goToStep(step + 1);
+      return;
+    }
+    // Sending: anything left unanswered takes the person to that question.
+    if (budget <= 0) {
+      goToStep(1);
+      setError(t("budget.errAmount"));
       return;
     }
     if (rows.length === 0) {

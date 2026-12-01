@@ -97,30 +97,26 @@ function UpgradeCheck() {
     setStep(next);
     toTop();
   }
-  /** A tapped step: earlier questions are always open; a later one opens once those before it are answered. */
+  /** A tapped step: every question can be looked at in any order; answers are checked on sending. */
   function jumpTo(target: number) {
-    for (let s = 1; s < target; s++) {
-      const problem = stepProblem(form, s, t);
-      if (problem) {
-        goToStep(s);
-        setError(problem);
-        return;
-      }
-    }
     goToStep(target);
   }
 
   /** Next: the following question, or the report after the last one. */
   async function calculate(event: FormEvent) {
     event.preventDefault();
-    const problem = stepProblem(form, step, t);
-    if (problem) {
-      setError(problem);
-      return;
-    }
     if (step < STEPS) {
       goToStep(step + 1);
       return;
+    }
+    // Sending: the first question left incomplete is shown with what it still needs.
+    for (let s = 1; s <= STEPS; s++) {
+      const problem = stepProblem(form, s, t);
+      if (problem) {
+        goToStep(s);
+        setError(problem);
+        return;
+      }
     }
     const payload = toPayload(form, t);
     if (!payload.ok) {

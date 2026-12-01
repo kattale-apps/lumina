@@ -200,10 +200,7 @@ function Estimator() {
   /** Next: the following question, or the results after the last one. */
   async function calculate(event: FormEvent) {
     event.preventDefault();
-    if (step === 2 && !grid) {
-      setError(t("estimate.errGrid"));
-      return;
-    }
+    // Questions can be moved through freely; what is missing is checked when sending.
     if (step < STEPS) {
       goToStep(step + 1);
       return;
