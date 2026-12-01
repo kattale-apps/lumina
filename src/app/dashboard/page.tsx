@@ -23,7 +23,7 @@ function salesModules(role: Role) {
   const brand = role === "brand_manager";
   return [
     { href: "/dashboard/brand-catalogue", title: "My brand catalogue", text: "Photos, prices, specs, warranties and spec sheets customers see in the shop", show: brand },
-    { href: "/dashboard/staff", title: "My team", text: "Add sales managers, agents and technicians; they see your brands", show: brand },
+    { href: "/dashboard/staff", title: "My team", text: "The sales managers, agents and technicians the super admin assigned to you", show: brand },
     { href: "/dashboard/support", title: "Support numbers", text: "Your technicians' WhatsApp numbers for customers' product problems", show: brand },
     { href: "/dashboard/leads", title: "Quote requests", text: "Energy and upgrade checks from customers", show: REQUEST_HANDLERS.includes(role ?? "") },
     { href: "/dashboard/item-requests", title: "Item price requests", text: "Parts people asked prices for", show: REQUEST_HANDLERS.includes(role ?? "") },

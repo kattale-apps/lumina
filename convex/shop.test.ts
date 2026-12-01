@@ -10,11 +10,11 @@ type T = ReturnType<typeof convexTest>;
 async function registerUser(t: T, email: string) {
   return await t.run(async (ctx) => {
     const userId = await ctx.db.insert("users", { email });
-    await ctx.db.insert("userProfiles", {
+    const profileId = await ctx.db.insert("userProfiles", {
       authSubject: userId, email, displayName: email.split("@")[0], status: "active",
       createdAt: Date.now(), updatedAt: Date.now()
     });
-    return { subject: `${userId}|test-session` };
+    return { subject: `${userId}|test-session`, profileId };
   });
 }
 
@@ -109,7 +109,7 @@ describe("shop: the public storefront", () => {
     await asOwner.mutation(api.staff.setBrands, { membershipId: bmRow.membershipId, brands: ["deye"] });
     const asBm = t.withIdentity({ subject: bm.subject });
     const asAgent = t.withIdentity({ subject: agent.subject });
-    await asBm.mutation(api.staff.grantAccess, { tenantId, email: "agent@acme.ug", role: "sales_agent" });
+    await asOwner.mutation(api.staff.grantAccess, { tenantId, email: "agent@acme.ug", role: "sales_agent", managerUserId: bm.profileId });
 
     // One order for a whole system: a Deye panel with another brand's panel.
     await t.mutation(api.shop.placeOrder, {

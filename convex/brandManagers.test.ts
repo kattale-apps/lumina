@@ -56,14 +56,15 @@ const skus = async (who: Ctx["bm"], c: Ctx) =>
   (await who.query(api.products.productIndex, { tenantId: c.tenantId })).products.map((p: { sku: string }) => p.sku).sort();
 const row = async (c: Ctx, email: string) => (await c.asOwner.query(api.staff.listStaff, { tenantId: c.tenantId })).find((s) => s.email === email)!;
 
-/** The brand manager builds a team: a sales manager, an agent under them, and a technician. */
+/** The super admin builds the Deye team: a sales manager, an agent under them, and a technician. */
 async function buildTeam(c: Ctx) {
+  const bm = c.people["deye@acme.ug"].profileId;
   await c.asOwner.mutation(api.staff.setBrands, { membershipId: c.bmMembership, brands: ["deye"] });
-  await c.bm.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "sm@acme.ug", role: "sales_manager" });
-  await c.bm.mutation(api.staff.grantAccess, {
+  await c.asOwner.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "sm@acme.ug", role: "sales_manager", managerUserId: bm });
+  await c.asOwner.mutation(api.staff.grantAccess, {
     tenantId: c.tenantId, email: "agent@acme.ug", role: "sales_agent", managerUserId: c.people["sm@acme.ug"].profileId
   });
-  await c.bm.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "tech@acme.ug", role: "technician" });
+  await c.asOwner.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "tech@acme.ug", role: "technician", managerUserId: bm });
 }
 
 describe("brand managers", () => {
@@ -74,11 +75,11 @@ describe("brand managers", () => {
     await c.asOwner.mutation(api.staff.setBrands, { membershipId: c.bmMembership, brands: ["Deye"] });
     expect(await skus(c.bm, c)).toEqual(["DEYE-1", "DEYE-2"]);
     expect((await c.bm.query(api.staff.teamContext, { tenantId: c.tenantId }))).toMatchObject({
-      role: "brand_manager", isAdmin: false, canManage: true, brands: ["deye"]
+      role: "brand_manager", isAdmin: false, canManage: false, brands: ["deye"], roleOptions: []
     });
   });
 
-  test("add sales managers, agents and technicians, who all see the brand manager's brands", async () => {
+  test("the super admin assigns sales managers, agents and technicians; they all see the brand manager's brands", async () => {
     const c = await setup();
     await buildTeam(c);
     for (const email of ["sm@acme.ug", "agent@acme.ug", "tech@acme.ug"]) {
@@ -89,48 +90,41 @@ describe("brand managers", () => {
     // When the brand manager gets another brand, the whole team follows.
     await c.asOwner.mutation(api.staff.setBrands, { membershipId: c.bmMembership, brands: ["deye", "felicity"] });
     expect(await skus(c.as("agent@acme.ug"), c)).toEqual(["DEYE-1", "DEYE-2", "FEL-1"]);
-    // The brand manager's staff list is their own team only.
+    // The brand manager sees their assigned team, and only them.
     const team = (await c.bm.query(api.staff.listStaff, { tenantId: c.tenantId })).map((s) => s.email).sort();
     expect(team).toEqual(["agent@acme.ug", "deye@acme.ug", "sm@acme.ug", "tech@acme.ug"]);
     expect((await row(c, "agent@acme.ug")).teamLeadUserId).toBe(c.people["deye@acme.ug"].profileId);
-  });
-
-  test("an invited email joins the team when it signs up; only the team's invitations are visible", async () => {
-    const c = await setup();
-    await buildTeam(c);
-    await c.bm.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "new@acme.ug", role: "sales_agent" });
-    await c.asOwner.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "company@acme.ug", role: "technician" });
-    expect((await c.bm.query(api.access.listInvites, { tenantId: c.tenantId })).map((i) => i.email)).toEqual(["new@acme.ug"]);
-    expect((await c.asOwner.query(api.access.listInvites, { tenantId: c.tenantId })).length).toBe(2);
+    // An invited email joins the team it was assigned to when it signs up.
+    await c.asOwner.mutation(api.staff.grantAccess, {
+      tenantId: c.tenantId, email: "new@acme.ug", role: "sales_agent", managerUserId: c.people["deye@acme.ug"].profileId
+    });
     const invite = await c.t.run(async (ctx) => (await ctx.db.query("staffInvites").collect()).find((i) => i.email === "new@acme.ug")!);
     expect(invite.managerUserId).toBe(c.people["deye@acme.ug"].profileId);
-    const company = await c.t.run(async (ctx) => (await ctx.db.query("staffInvites").collect()).find((i) => i.email === "company@acme.ug")!);
-    await expect(c.bm.mutation(api.access.cancelInvite, { inviteId: company._id })).rejects.toThrow(/your own team/);
   });
 
-  test("cannot hand out other roles or reach people outside their team", async () => {
+  test("cannot create, assign or change anyone, technicians included; only look at their team", async () => {
     const c = await setup();
     await buildTeam(c);
-    for (const role of ["super_admin", "inventory_admin", "brand_manager"] as const) {
-      await expect(c.bm.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "x@acme.ug", role })).rejects.toThrow(/You can add/);
+    for (const role of ["sales_manager", "sales_agent", "technician", "brand_manager", "super_admin"] as const) {
+      await expect(c.bm.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "x@acme.ug", role })).rejects.toThrow(/role/);
     }
-    const other = (await row(c, "other@acme.ug")).membershipId as Id<"memberships">;
-    await expect(c.bm.mutation(api.staff.setAccess, { membershipId: other, status: "suspended" })).rejects.toThrow(/own team/);
-    await expect(c.bm.mutation(api.staff.changeRole, { membershipId: other, role: "sales_agent" })).rejects.toThrow(/own team/);
-    // An agent cannot be put under someone else's manager, or left without a manager.
     const agent = (await row(c, "agent@acme.ug")).membershipId as Id<"memberships">;
-    await expect(c.bm.mutation(api.staff.setManager, { membershipId: agent, managerUserId: c.people["other@acme.ug"].profileId })).rejects.toThrow(/in your team/);
-    await expect(c.bm.mutation(api.staff.setManager, { membershipId: agent, managerUserId: null })).rejects.toThrow(/reports to you/);
-    await expect(c.bm.mutation(api.staff.changeRole, { membershipId: agent, role: "super_admin" })).rejects.toThrow(/sales managers, sales agents or technicians/);
-    // Ordinary staff manage nobody.
+    const tech = (await row(c, "tech@acme.ug")).membershipId as Id<"memberships">;
+    await expect(c.bm.mutation(api.staff.setAccess, { membershipId: agent, status: "suspended" })).rejects.toThrow(/role/);
+    await expect(c.bm.mutation(api.staff.changeRole, { membershipId: agent, role: "technician" })).rejects.toThrow(/role/);
+    await expect(c.bm.mutation(api.staff.setManager, { membershipId: agent, managerUserId: c.people["deye@acme.ug"].profileId })).rejects.toThrow(/role/);
+    await expect(c.bm.mutation(api.staff.setBrands, { membershipId: tech, brands: ["deye"] })).rejects.toThrow(/role/);
+    await expect(c.bm.mutation(api.staff.setCatalogueEditor, { membershipId: agent, canEdit: true })).rejects.toThrow(/role/);
+    await expect(c.bm.query(api.staff.brandChoices, { tenantId: c.tenantId })).rejects.toThrow(/role/);
+    await expect(c.bm.query(api.access.listInvites, { tenantId: c.tenantId })).rejects.toThrow(/role/);
+    // Ordinary staff do not see the staff list at all.
     await expect(c.as("sm@acme.ug").query(api.staff.listStaff, { tenantId: c.tenantId })).rejects.toThrow(/role/);
-    // A brand manager can narrow a team member but not widen them past their own brands.
-    await expect(c.bm.mutation(api.staff.setBrands, { membershipId: agent, brands: ["lumina"] })).rejects.toThrow(/does not have lumina/);
-    // Within the team they can suspend and change roles.
-    expect(await c.bm.mutation(api.staff.setAccess, { membershipId: agent, status: "suspended" })).toEqual({ changed: true });
-    expect(await c.bm.mutation(api.staff.changeRole, { membershipId: agent, role: "technician" })).toEqual({ changed: true });
+    // The super admin keeps every right: narrowing, moving and suspending team members.
+    await expect(c.asOwner.mutation(api.staff.setBrands, { membershipId: agent, brands: ["lumina"] })).rejects.toThrow(/does not have lumina/);
+    expect(await c.asOwner.mutation(api.staff.changeRole, { membershipId: agent, role: "technician" })).toEqual({ changed: true });
     // A technician cannot report to a sales manager, so they move up to the brand manager.
     expect((await row(c, "agent@acme.ug")).managerUserId).toBe(c.people["deye@acme.ug"].profileId);
+    expect(await c.asOwner.mutation(api.staff.setAccess, { membershipId: tech, status: "suspended" })).toEqual({ changed: true });
   });
 
   test("edit their own brands' products, prices and files, and nobody else's", async () => {
@@ -162,19 +156,19 @@ describe("brand managers", () => {
     await expect(c.bm.mutation(api.products.setCost, { productId: c.products["DEYE-1"], currency: "UGX", amount: 100 })).rejects.toThrow(/role/);
   });
 
-  test("let chosen sales staff in the team edit products too", async () => {
+  test("the super admin can let chosen sales staff in the team edit products too", async () => {
     const c = await setup();
     await buildTeam(c);
     const sm = (await row(c, "sm@acme.ug")).membershipId as Id<"memberships">;
     const setPrice = (who: Ctx["bm"]) => who.mutation(api.stock.setSellingPrice, { productId: c.products["DEYE-1"], price: 400000 });
     await expect(setPrice(c.as("sm@acme.ug"))).rejects.toThrow(/role does not permit editing/);
-    await c.bm.mutation(api.staff.setCatalogueEditor, { membershipId: sm, canEdit: true });
+    await c.asOwner.mutation(api.staff.setCatalogueEditor, { membershipId: sm, canEdit: true });
     expect((await row(c, "sm@acme.ug")).canEditCatalogue).toBe(true);
     expect(await setPrice(c.as("sm@acme.ug"))).toEqual({ changed: true });
     await expect(c.as("sm@acme.ug").mutation(api.stock.setSellingPrice, { productId: c.products["LUM-1"], price: 1 })).rejects.toThrow(/not one of your brands/);
     // Technicians and company staff outside a brand team are not given product editing.
     const tech = (await row(c, "tech@acme.ug")).membershipId as Id<"memberships">;
-    await expect(c.bm.mutation(api.staff.setCatalogueEditor, { membershipId: tech, canEdit: true })).rejects.toThrow(/sales managers and sales agents/);
+    await expect(c.asOwner.mutation(api.staff.setCatalogueEditor, { membershipId: tech, canEdit: true })).rejects.toThrow(/sales managers and sales agents/);
     const other = (await row(c, "other@acme.ug")).membershipId as Id<"memberships">;
     await expect(c.asOwner.mutation(api.staff.setCatalogueEditor, { membershipId: other, canEdit: true })).rejects.toThrow(/brand manager's team/);
   });

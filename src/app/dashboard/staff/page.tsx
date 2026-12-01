@@ -85,11 +85,11 @@ function AddStaff({ tenantId, context }: { tenantId: Id<"tenants">; context: Tea
 
   return (
     <form className="panel-form" onSubmit={submit}>
-      <h2>{context.isAdmin ? "Add a staff member" : "Add someone to your team"}</h2>
+      <h2>Add a staff member</h2>
       <p className="hint">
         Enter their work email and role. If they already have an account they get access now; if not, the email is
         invited and only an invited email can create a staff login.
-        {context.isAdmin ? null : <> Your team sees your brands: <strong>{context.brands?.join(", ") || "none yet"}</strong>.</>}
+        {" "}To put someone in a brand manager&apos;s team, choose that brand manager under &quot;Reports to&quot;: they then see that brand manager&apos;s brands.
       </p>
       <label htmlFor="staff-email">Work email</label>
       <input
@@ -106,7 +106,7 @@ function AddStaff({ tenantId, context }: { tenantId: Id<"tenants">; context: Tea
         <>
           <label htmlFor="staff-manager">Reports to</label>
           <select id="staff-manager" value={manager} onChange={(e) => setManager(e.target.value)}>
-            <option value="">{context.isAdmin ? "Nobody (company staff)" : "Me"}</option>
+            <option value="">Nobody (company staff)</option>
             {managers.map((m) => (
               <option key={m.userId} value={m.userId}>{m.displayName} ({ROLE_LABELS[m.role]})</option>
             ))}
@@ -272,7 +272,8 @@ function StaffList({ tenantId, context }: { tenantId: Id<"tenants">; context: Te
   const setManager = useMutation(api.staff.setManager);
   const setBrands = useMutation(api.staff.setBrands);
   const setCatalogueEditor = useMutation(api.staff.setCatalogueEditor);
-  const brandChoices = useQuery(api.staff.brandChoices, { tenantId });
+  // Choosing brands is the super admin's; a brand manager only reads their team.
+  const brandChoices = useQuery(api.staff.brandChoices, context.isAdmin ? { tenantId } : "skip");
   const [error, setError] = useState("");
 
   async function run(action: () => Promise<unknown>) {
@@ -309,15 +310,30 @@ function StaffList({ tenantId, context }: { tenantId: Id<"tenants">; context: Te
                   Team: {staff.filter((p) => p.managerUserId === person.userId).map((p) => p.displayName).join(", ") || "nobody yet"}
                 </span>
               ) : null}
-              {(person.role === "sales_manager" || person.role === "sales_agent") && person.teamLeadUserId ? (
+              {context.isAdmin && (person.role === "sales_manager" || person.role === "sales_agent") && person.teamLeadUserId ? (
                 <label className="check-row">
                   <input
                     type="checkbox"
                     checked={person.canEditCatalogue}
                     onChange={(e) => run(() => setCatalogueEditor({ membershipId: person.membershipId, canEdit: e.target.checked }))}
                   />{" "}
-                  May edit our products (photos, prices, specs)
+                  May edit their brand manager's products (photos, prices, specs)
                 </label>
+              ) : null}
+              {!context.isAdmin ? (
+                <>
+                  {person.managerUserId && !person.isSelf ? (
+                    <span className="record-meta">
+                      Reports to {staff.find((m) => m.userId === person.managerUserId)?.displayName ?? "your team"}
+                    </span>
+                  ) : null}
+                  {person.brands ? (
+                    <span className="record-meta">
+                      <strong>Brands:</strong> {person.brands.effective === null ? "every brand" : person.brands.effective.join(", ") || "none yet"}
+                    </span>
+                  ) : null}
+                  {person.canEditCatalogue && !person.isSelf ? <span className="record-meta">May edit your brands&apos; products</span> : null}
+                </>
               ) : null}
               {person.status !== "active" ? (
                 <span className="pill pill-warn">{person.status}</span>
@@ -332,6 +348,7 @@ function StaffList({ tenantId, context }: { tenantId: Id<"tenants">; context: Te
                 />
               ) : null}
             </div>
+            {context.isAdmin ? (
             <div className="record-actions">
               <label className="visually-hidden" htmlFor={`role-${person.membershipId}`}>
                 Role for {person.displayName}
@@ -375,6 +392,7 @@ function StaffList({ tenantId, context }: { tenantId: Id<"tenants">; context: Te
                 </button>
               )}
             </div>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -389,7 +407,15 @@ function StaffScreens({ tenantId }: { tenantId: Id<"tenants"> }) {
   if (!context) return <p className="muted">Loading…</p>;
   return (
     <>
-      <AddStaff tenantId={tenantId} context={context} />
+      {context.isAdmin ? (
+        <AddStaff tenantId={tenantId} context={context} />
+      ) : (
+        <p className="hint">
+          These are the sales managers, agents and technicians the super admin assigned to you. They see your
+          brands: <strong>{context.brands?.join(", ") || "none yet"}</strong>. To add, move or remove someone, ask the
+          super admin.
+        </p>
+      )}
       <StaffList tenantId={tenantId} context={context} />
     </>
   );

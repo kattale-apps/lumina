@@ -49,7 +49,7 @@ async function setup() {
   const bmRow = (await asOwner.query(api.staff.listStaff, { tenantId })).find((s) => s.email === "deye@acme.ug")!;
   await asOwner.mutation(api.staff.setBrands, { membershipId: bmRow.membershipId, brands: ["deye"] });
   const bm = as("deye@acme.ug");
-  await bm.mutation(api.staff.grantAccess, { tenantId, email: "tech@acme.ug", role: "technician" });
+  await asOwner.mutation(api.staff.grantAccess, { tenantId, email: "tech@acme.ug", role: "technician", managerUserId: people["deye@acme.ug"].profileId });
 
   const buyer = as("buyer@mail.com");
   await buyer.mutation(api.shop.registerCustomer, { name: "Buyer", phone: "+256 700 000000" });

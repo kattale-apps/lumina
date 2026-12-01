@@ -12,7 +12,7 @@ import {
   managersOf,
   scopeFor,
   scopeForMembership,
-  TEAM_ROLES,
+
   validManagerRole
 } from "./lib/brandAccess";
 import { normaliseEmail } from "./lib/validation";
@@ -21,11 +21,11 @@ import { appRole } from "./schema";
 type Ctx = QueryCtx | MutationCtx;
 
 /**
- * Who manages staff: the super admin (everyone), or a brand manager (only their own team: the
- * sales managers, sales agents and technicians who report to them, directly or through one of
- * their sales managers). Anyone else is refused.
+ * Who sees the staff list: the super admin (everyone), or a brand manager (their own team, to
+ * look at only: the sales managers, sales agents and technicians the super admin assigned to
+ * them). Anyone else is refused. Only the super admin creates, assigns and changes staff.
  */
-async function requireStaffManager(ctx: Ctx, tenantId: Id<"tenants">) {
+async function requireStaffViewer(ctx: Ctx, tenantId: Id<"tenants">) {
   const access = await requireTenantMembership(ctx, tenantId);
   const { role } = access.membership;
   if (role !== "super_admin" && role !== "brand_manager") {
@@ -43,19 +43,21 @@ async function teamLeadOf(ctx: Ctx, membership: Doc<"memberships">) {
   return null;
 }
 
+/** Only the super admin creates, assigns and changes staff (brand managers included). */
+async function requireSuperAdmin(ctx: Ctx, tenantId: Id<"tenants">) {
+  return await requireTenantMembership(ctx, tenantId, ["super_admin"]);
+}
+
 /**
- * Loads a membership the caller may change. Callers may not edit their own membership; because
+ * Loads a membership the super admin is changing. They may not edit their own membership; because
  * a super admin can only be changed by another super admin, a company is never left without one.
  */
 async function loadManageableMembership(ctx: MutationCtx, membershipId: Id<"memberships">) {
   const target = await ctx.db.get(membershipId);
   if (!target) throw new ConvexError("Staff member not found.");
-  const access = await requireStaffManager(ctx, target.tenantId);
+  const access = await requireSuperAdmin(ctx, target.tenantId);
   if (target.userId === access.profile._id) {
     throw new ConvexError("You cannot change your own access. Ask another super administrator.");
-  }
-  if (!access.isAdmin && (await teamLeadOf(ctx, target)) !== access.profile._id) {
-    throw new ConvexError("You can only manage people in your own team.");
   }
   const targetProfile = await ctx.db.get(target.userId);
   return { ...access, actor: access.profile, target, targetLabel: targetProfile?.email ?? "user" };
@@ -69,17 +71,8 @@ async function activeMembership(ctx: Ctx, tenantId: Id<"tenants">, userId: Id<"u
   return m && m.status === "active" ? m : null;
 }
 
-/**
- * Checks the manager someone in `role` would report to. A brand manager may only place people
- * under themselves or under a sales manager in their own team.
- */
-async function checkManager(
-  ctx: Ctx,
-  tenantId: Id<"tenants">,
-  role: string,
-  managerUserId: Id<"userProfiles">,
-  actor: { profileId: Id<"userProfiles">; isAdmin: boolean }
-) {
+/** Checks the manager someone in `role` would report to (the super admin assigns them). */
+async function checkManager(ctx: Ctx, tenantId: Id<"tenants">, role: string, managerUserId: Id<"userProfiles">) {
   const manager = await activeMembership(ctx, tenantId, managerUserId);
   if (!manager || !validManagerRole(role, manager.role)) {
     throw new ConvexError(
@@ -87,9 +80,6 @@ async function checkManager(
         ? "A sales agent reports to an active sales manager or brand manager."
         : "Sales managers and technicians in a brand team report to an active brand manager."
     );
-  }
-  if (!actor.isAdmin && manager.userId !== actor.profileId && (await teamLeadOf(ctx, manager)) !== actor.profileId) {
-    throw new ConvexError("Choose yourself or a sales manager in your team.");
   }
   return manager;
 }
@@ -100,13 +90,14 @@ export const teamContext = query({
   handler: async (ctx, args) => {
     const { membership } = await requireTenantMembership(ctx, args.tenantId);
     const scope = await scopeForMembership(ctx, membership);
-    const canManage = membership.role === "super_admin" || membership.role === "brand_manager";
+    const isAdmin = membership.role === "super_admin";
     return {
       role: membership.role,
-      isAdmin: membership.role === "super_admin",
-      canManage,
+      isAdmin,
+      // Only the super admin creates, assigns and changes staff; a brand manager looks at their team.
+      canManage: isAdmin,
       brands: scope === null ? null : [...scope].sort(),
-      roleOptions: membership.role === "super_admin" ? null : canManage ? [...TEAM_ROLES] : []
+      roleOptions: isAdmin ? null : []
     };
   }
 });
@@ -114,7 +105,7 @@ export const teamContext = query({
 export const listStaff = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    const { profile, isAdmin } = await requireStaffManager(ctx, args.tenantId);
+    const { profile, isAdmin } = await requireStaffViewer(ctx, args.tenantId);
 
     const memberships = await ctx.db
       .query("memberships")
@@ -163,9 +154,9 @@ export const listStaff = query({
 });
 
 /**
- * Gives an already-registered user access to the company, or invites the address. A brand
- * manager adds people to their own team (sales managers, sales agents, technicians), reporting to
- * themselves or, for an agent, to one of their sales managers.
+ * Gives an already-registered user access to the company, or invites the address. Super admin
+ * only. Sales managers, sales agents and technicians can be assigned to a brand manager's team
+ * (an agent can also report to a sales manager), and then see that brand manager's brands.
  */
 export const grantAccess = mutation({
   args: {
@@ -175,19 +166,15 @@ export const grantAccess = mutation({
     managerUserId: v.optional(v.id("userProfiles"))
   },
   handler: async (ctx, args) => {
-    const { profile: actor, isAdmin } = await requireStaffManager(ctx, args.tenantId);
+    const { profile: actor } = await requireSuperAdmin(ctx, args.tenantId);
 
     const email = normaliseEmail(args.email);
     if (!email) throw new ConvexError("Email is required.");
 
-    let managerUserId = args.managerUserId;
-    if (!isAdmin) {
-      if (!isTeamRole(args.role)) throw new ConvexError("You can add sales managers, sales agents and technicians.");
-      managerUserId = managerUserId ?? actor._id;
-    }
+    const managerUserId = args.managerUserId;
     if (managerUserId) {
       if (!isTeamRole(args.role)) throw new ConvexError("Only sales managers, sales agents and technicians report to a manager.");
-      await checkManager(ctx, args.tenantId, args.role, managerUserId, { profileId: actor._id, isAdmin });
+      await checkManager(ctx, args.tenantId, args.role, managerUserId);
     }
 
     const matches = await ctx.db
@@ -199,12 +186,6 @@ export const grantAccess = mutation({
       const pending = (
         await ctx.db.query("staffInvites").withIndex("by_email", (q) => q.eq("email", email)).collect()
       ).find((i) => i.tenantId === args.tenantId && !i.acceptedAt);
-      if (pending && !isAdmin && pending.managerUserId !== managerUserId) {
-        const pendingLead = pending.managerUserId ? await activeMembership(ctx, args.tenantId, pending.managerUserId) : null;
-        if (!pendingLead || (pendingLead.userId !== actor._id && (await teamLeadOf(ctx, pendingLead)) !== actor._id)) {
-          throw new ConvexError(`${email} is already invited by someone else. Ask your administrator.`);
-        }
-      }
       const inviteId = pending
         ? (await ctx.db.patch(pending._id, { role: args.role, managerUserId }), pending._id)
         : await ctx.db.insert("staffInvites", {
@@ -237,10 +218,6 @@ export const grantAccess = mutation({
     }
 
     if (existing) {
-      // A brand manager may only bring back someone who was in their own team.
-      if (!isAdmin && (await teamLeadOf(ctx, existing)) !== actor._id) {
-        throw new ConvexError(`${email} used to work with another team. Ask your administrator to move them.`);
-      }
       const before = { role: existing.role, status: existing.status, managerUserId: existing.managerUserId ?? null };
       await ctx.db.patch(existing._id, { role: args.role, status: "active", managerUserId });
       await recordAudit(ctx, actor, {
@@ -278,11 +255,8 @@ export const grantAccess = mutation({
 export const changeRole = mutation({
   args: { membershipId: v.id("memberships"), role: appRole },
   handler: async (ctx, args) => {
-    const { actor, isAdmin, target, targetLabel } = await loadManageableMembership(ctx, args.membershipId);
+    const { actor, target, targetLabel } = await loadManageableMembership(ctx, args.membershipId);
     if (target.role === args.role) return { changed: false };
-    if (!isAdmin && !isTeamRole(args.role)) {
-      throw new ConvexError("You can make people sales managers, sales agents or technicians.");
-    }
 
     // Keep the manager only where the new role may report to them. In a brand team, people who
     // can no longer report to their sales manager move up to the brand manager.
@@ -294,7 +268,6 @@ export const changeRole = mutation({
         managerUserId = lead && isTeamRole(args.role) ? lead : undefined;
       }
     }
-    if (!isAdmin) managerUserId = managerUserId ?? actor._id;
     const salesRole = args.role === "sales_manager" || args.role === "sales_agent";
 
     await ctx.db.patch(target._id, {
@@ -322,16 +295,14 @@ export const changeRole = mutation({
 export const setManager = mutation({
   args: { membershipId: v.id("memberships"), managerUserId: v.union(v.id("userProfiles"), v.null()) },
   handler: async (ctx, args) => {
-    const { actor, isAdmin, target, targetLabel } = await loadManageableMembership(ctx, args.membershipId);
+    const { actor, target, targetLabel } = await loadManageableMembership(ctx, args.membershipId);
     if (!isTeamRole(target.role)) {
       throw new ConvexError("Only sales agents, sales managers and technicians report to a manager.");
     }
     let managerLabel = "no manager";
     if (args.managerUserId) {
-      const manager = await checkManager(ctx, target.tenantId, target.role, args.managerUserId, { profileId: actor._id, isAdmin });
+      const manager = await checkManager(ctx, target.tenantId, target.role, args.managerUserId);
       managerLabel = (await ctx.db.get(manager.userId))?.email ?? "manager";
-    } else if (!isAdmin) {
-      throw new ConvexError("Everyone in your team reports to you or one of your sales managers.");
     }
     const next = args.managerUserId ?? undefined;
     if (target.managerUserId === next) return { changed: false };
@@ -372,14 +343,12 @@ export const setAccess = mutation({
 
 /**
  * Every product brand in the catalogue, for choosing what someone may see. Brands that differ
- * only in capitals or spacing ("LUMINA", "Lumina") are one brand. A brand manager only gets
- * their own brands to choose from.
+ * only in capitals or spacing ("LUMINA", "Lumina") are one brand. Super admin only.
  */
 export const brandChoices = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    const { membership, isAdmin } = await requireStaffManager(ctx, args.tenantId);
-    const own = isAdmin ? null : await scopeForMembership(ctx, membership);
+    await requireSuperAdmin(ctx, args.tenantId);
     const products = await ctx.db
       .query("products")
       .withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId))
@@ -387,7 +356,6 @@ export const brandChoices = query({
     const brands = new Map<string, { key: string; spellings: Map<string, number>; products: number }>();
     for (const p of products) {
       if (p.status !== "active" || !p.brand.trim()) continue;
-      if (own && !brandCovered(own, p.brand)) continue;
       const key = brandKey(p.brand);
       const row = brands.get(key) ?? { key, spellings: new Map(), products: 0 };
       row.products += 1;
@@ -464,7 +432,7 @@ export const setBrands = mutation({
 
 /**
  * Lets a sales manager or agent in a brand team edit their brands' products (details, specs,
- * photos, spec sheets, selling price), or takes that away. Their brand manager or the super admin.
+ * photos, spec sheets, selling price), or takes that away. Super admin only.
  */
 export const setCatalogueEditor = mutation({
   args: { membershipId: v.id("memberships"), canEdit: v.boolean() },

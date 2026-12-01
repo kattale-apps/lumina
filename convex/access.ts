@@ -89,9 +89,9 @@ async function inviteVisibleTo(ctx: QueryCtx, invite: Doc<"staffInvites">, profi
   return manager?.managerUserId === profileId;
 }
 
-const INVITE_MANAGERS = ["super_admin", "brand_manager"] as const;
+const INVITE_MANAGERS = ["super_admin"] as const;
 
-/** Staff page: invitations not yet used (a brand manager sees their own team's). */
+/** Staff page: invitations not yet used. Super admin only. */
 export const listInvites = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
