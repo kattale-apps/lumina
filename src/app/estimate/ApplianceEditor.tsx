@@ -223,6 +223,14 @@ function RowCard({
   );
 }
 
+/** Scrolls an element to the top of the screen, just below the sticky page header. */
+function scrollBelowHeader(el: HTMLElement | null) {
+  if (!el) return;
+  const header = document.querySelector<HTMLElement>(".topbar, .topbar-float");
+  const covered = header && getComputedStyle(header).position === "sticky" ? header.getBoundingClientRect().height : 0;
+  window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - covered - 12, behavior: "smooth" });
+}
+
 export function ApplianceEditor({
   rows,
   setRows,
@@ -245,6 +253,7 @@ export function ApplianceEditor({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
   const listId = useId();
 
   const suggestions = useMemo<Suggestion[]>(() => {
@@ -276,10 +285,9 @@ export function ApplianceEditor({
     setQuery("");
     setOpen(false);
     setActive(0);
-    // From search, bring the new card into view; from the picker, stay put so several can be tapped in a row.
-    if (s.kind !== "guide" || query.trim()) {
-      setTimeout(() => document.getElementById(`card-${row.id}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
-    }
+    // The newest card is listed first: bring it into view so its size and hours can be set
+    // straight away. "Add another appliance" under the list leads back to the picker.
+    setTimeout(() => scrollBelowHeader(document.getElementById(`card-${row.id}`)), 50);
   }
 
   function onKey(e: KeyboardEvent<HTMLInputElement>) {
@@ -305,7 +313,7 @@ export function ApplianceEditor({
 
   return (
     <div className="appliance-editor">
-      <div className="picker">
+      <div className="picker" ref={pickerRef}>
         <div className="picker-tabs" role="tablist" aria-label={t("appliances.groups")}>
           {tabs.map((g) => (
             <button
@@ -401,8 +409,9 @@ export function ApplianceEditor({
         <p className="hint">{t("appliances.empty")}</p>
       ) : (
         <>
+          {/* Newest first, so the appliance just added is at the top of the list. */}
           <ul className="appliance-list">
-            {rows.map((r) => (
+            {[...rows].reverse().map((r) => (
                 <RowCard
                   key={r.id}
                   row={r}
@@ -415,6 +424,9 @@ export function ApplianceEditor({
           <p className="appliance-total" aria-live="polite">
             <Rich text={rows.length === 1 ? t("appliances.totalOne", { kwh: fmtKwh(total) }) : t("appliances.total", { count: rows.length, kwh: fmtKwh(total) })} />
           </p>
+          <button type="button" className="button button-secondary add-more" onClick={() => scrollBelowHeader(pickerRef.current)}>
+            <span aria-hidden="true">＋</span> {t("appliances.addMore")}
+          </button>
         </>
       )}
     </div>

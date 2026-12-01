@@ -46,6 +46,13 @@ function message(error: unknown, fallback: string) {
   return fallback;
 }
 
+/** Why the options could not be worked out: offline, or a problem on the server (not the answers). */
+function calculationError(error: unknown, t: (key: MessageKey) => string) {
+  if (error instanceof ConvexError) return message(error, t("estimate.errServer"));
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return t("estimate.errOffline");
+  return t("estimate.errServer");
+}
+
 /** Text for a fixed option template, translated when the key is known, else the server's English. */
 function optionText(t: (key: MessageKey) => string, key: string, fallback: string) {
   const k = key as MessageKey;
@@ -259,7 +266,7 @@ function Estimator() {
     } catch (e) {
       setResult(null);
       setSnapshot(null);
-      setError(message(e, t("common.genericError")));
+      setError(calculationError(e, t));
     } finally {
       setBusy(false);
     }
@@ -420,7 +427,15 @@ function Estimator() {
       ) : null}
 
       <form className="panel-form estimate-form" onSubmit={calculate} noValidate>
-        <StepProgress step={step} total={STEPS} label={t("wizard.progress", { step, total: STEPS })} />
+        <StepProgress
+          step={step}
+          total={STEPS}
+          label={t("wizard.progress", { step, total: STEPS })}
+          titles={[t("estimate.step1"), t("estimate.step2"), t("estimate.step3"), t("estimate.step4")]}
+          onJump={goToStep}
+          jumpLabel={(n, title) => t("wizard.jumpTo", { step: n, title })}
+          homeLabel={t("wizard.home")}
+        />
         <section className="step step-1" aria-labelledby="q1" hidden={step !== 1}>
           <h2 id="q1"><span className="step-num">1</span> {t("estimate.q1")}</h2>
           <div className="choice-row" role="radiogroup" aria-labelledby="q1">
@@ -468,7 +483,7 @@ function Estimator() {
                   role="radio"
                   aria-checked={yakaPeriod === value}
                   key={value}
-                  className={`chip ${yakaPeriod === value ? "chip-on" : ""}`}
+                  className={`chip ${yakaPeriod === value && !yakaUnknown ? "chip-on" : ""}`}
                   disabled={yakaUnknown}
                   onClick={() => { setYakaPeriod(value); setYakaUnknown(false); }}
                 >{label}</button>
@@ -476,10 +491,14 @@ function Estimator() {
             </div>
             <button
               type="button"
-              className={`button button-secondary${yakaUnknown ? " guide-glow" : ""}`}
+              className={`button dont-know${yakaUnknown ? " dont-know-on" : ""}`}
               aria-pressed={yakaUnknown}
               onClick={() => { setYakaUnknown((value) => !value); if (!yakaUnknown) setYakaUnits(""); }}
-            >I don't know</button>
+            >
+              <span className="dont-know-box" aria-hidden="true">{yakaUnknown ? "✓" : ""}</span>
+              I don't know
+            </button>
+            {yakaUnknown ? <p className="dont-know-note" role="status">✓ {t("estimate.dontKnowOn")}</p> : null}
           </div>
           <div className="yaka-paste">
             <p className="hint"><strong>Or paste Yaka/UEDCL token messages</strong></p>

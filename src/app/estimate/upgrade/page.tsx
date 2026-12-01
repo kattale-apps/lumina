@@ -96,6 +96,18 @@ function UpgradeCheck() {
     setStep(next);
     toTop();
   }
+  /** A tapped step: earlier questions are always open; a later one opens once those before it are answered. */
+  function jumpTo(target: number) {
+    for (let s = 1; s < target; s++) {
+      const problem = stepProblem(form, s, t);
+      if (problem) {
+        goToStep(s);
+        setError(problem);
+        return;
+      }
+    }
+    goToStep(target);
+  }
 
   /** Next: the following question, or the report after the last one. */
   async function calculate(event: FormEvent) {
@@ -279,7 +291,15 @@ function UpgradeCheck() {
       ) : null}
 
       <form className="panel-form estimate-form" onSubmit={calculate} noValidate>
-        <StepProgress step={step} total={STEPS} label={t("wizard.progress", { step, total: STEPS })} />
+        <StepProgress
+          step={step}
+          total={STEPS}
+          label={t("wizard.progress", { step, total: STEPS })}
+          titles={[t("upgrade.step1"), t("upgrade.step2"), t("upgrade.step3"), t("upgrade.step4")]}
+          onJump={jumpTo}
+          jumpLabel={(n, title) => t("wizard.jumpTo", { step: n, title })}
+          homeLabel={t("wizard.home")}
+        />
         <UpgradeForm
           state={form}
           setState={setForm}

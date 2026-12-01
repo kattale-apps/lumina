@@ -504,6 +504,9 @@ export function buildCandidates(
       reject(inv, null, null, `${inv.sku}: ${failed.detail}`);
       continue;
     }
+    // The array plan depends only on the inverter and the panel, so work it out once per pair
+    // rather than again for every battery (the catalogue has around 100 batteries).
+    const arrays = (needsPv ? panels : [null]).map((pan) => ({ pan, plan: pan ? planArray(inv, pan, req, a) : null }));
     for (const bat of needsBattery ? batteries : [null]) {
       const batPlan = bat ? planBattery(inv, bat, req, a) : null;
       if (typeof batPlan === "string") {
@@ -515,8 +518,7 @@ export function buildCandidates(
         reject(inv, bat, null, `${bat!.sku} with ${inv.sku}: ${batFail.detail}`);
         continue;
       }
-      for (const pan of needsPv ? panels : [null]) {
-        const arrPlan = pan ? planArray(inv, pan, req, a) : null;
+      for (const { pan, plan: arrPlan } of arrays) {
         if (typeof arrPlan === "string") {
           reject(inv, bat, pan, arrPlan);
           continue;
@@ -548,35 +550,39 @@ export function buildCandidates(
     }
   }
 
-  const skuOf = (id: string | null) => catalogue.find((c) => c.id === id)?.sku ?? "";
-  // Fully verified first, then designs needing a review, then designs built on estimated figures.
+  // Tens of thousands of combinations can pass, so every sort key is worked out once per
+  // candidate, with products looked up by id rather than by scanning the catalogue.
+  const byId = new Map(catalogue.map((c) => [c.id, c]));
+  const skuOf = (id: string | null) => (id === null ? undefined : byId.get(id))?.sku ?? "";
+  const keyed = candidates.map((c) => {
+    const inv = byId.get(c.inverterId);
+    return {
+      c,
+      // Priority brand first: designs made only of preferred parts, then partly, then none. Within
+      // each, the closest fit leads, so a preferred design is never chosen just for being bigger.
+      notPreferred: [c.inverterId, c.batteryId, c.panelId].filter((id) => id && !byId.get(id)?.preferred).length,
+      units: c.counts.panels + c.counts.batteries,
+      inverterW: (inv && num(inv, "rated_output_power")) ?? Number.MAX_SAFE_INTEGER,
+      // Fully verified first, then designs needing a review, then designs built on estimated
+      // figures. Verification only breaks ties, so a design on estimated figures (always marked
+      // for a technician) can lead when it fits the need best.
+      rank: c.status === "compatible" ? 0 : c.checks.some((k) => k.id.startsWith("estimated_")) ? 2 : 1,
+      skus: `${skuOf(c.inverterId)}${skuOf(c.batteryId)}${skuOf(c.panelId)}`
+    };
+  });
   // Closest fit first: fewest units, then the smallest inverter, array and battery that passed.
-  // Verification only breaks ties, so a design on estimated figures (always marked for a
-  // technician) can lead when it fits the need best.
-  const rank = (c: Candidate) =>
-    c.status === "compatible" ? 0 : c.checks.some((k) => k.id.startsWith("estimated_")) ? 2 : 1;
-  const inverterW = (c: Candidate) => {
-    const inv = catalogue.find((i) => i.id === c.inverterId);
-    return (inv && num(inv, "rated_output_power")) ?? Number.MAX_SAFE_INTEGER;
-  };
-  // Priority brand first: designs made only of preferred parts, then partly, then none. Within each,
-  // the closest fit leads, so a preferred design is never chosen just for being bigger.
-  const notPreferred = (c: Candidate) =>
-    [c.inverterId, c.batteryId, c.panelId].filter((id) => id && !catalogue.find((i) => i.id === id)?.preferred).length;
-  candidates.sort(
+  keyed.sort(
     (x, y) =>
-      notPreferred(x) - notPreferred(y) ||
-      x.counts.panels + x.counts.batteries - (y.counts.panels + y.counts.batteries) ||
-      inverterW(x) - inverterW(y) ||
-      x.counts.arrayWp - y.counts.arrayWp ||
-      x.counts.batteryNominalWh - y.counts.batteryNominalWh ||
-      rank(x) - rank(y) ||
-      `${skuOf(x.inverterId)}${skuOf(x.batteryId)}${skuOf(x.panelId)}`.localeCompare(
-        `${skuOf(y.inverterId)}${skuOf(y.batteryId)}${skuOf(y.panelId)}`
-      )
+      x.notPreferred - y.notPreferred ||
+      x.units - y.units ||
+      x.inverterW - y.inverterW ||
+      x.c.counts.arrayWp - y.c.counts.arrayWp ||
+      x.c.counts.batteryNominalWh - y.c.counts.batteryNominalWh ||
+      x.rank - y.rank ||
+      x.skus.localeCompare(y.skus)
   );
 
-  const top = candidates.slice(0, MAX_CANDIDATES);
+  const top = keyed.slice(0, MAX_CANDIDATES).map((k) => k.c);
   return {
     status: top.length > 0 ? "ok" : "no_candidates",
     messages: top.length > 0 ? [] : ["No combination of catalogue products passed every check."],

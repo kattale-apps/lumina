@@ -92,6 +92,15 @@ function BudgetCheck() {
     setStep(next);
     toTop();
   }
+  /** A tapped step: earlier questions are always open; later ones need a budget first. */
+  function jumpTo(target: number) {
+    if (target > 1 && budget <= 0) {
+      goToStep(1);
+      setError(t("budget.errAmount"));
+      return;
+    }
+    goToStep(target);
+  }
 
   async function next(event: FormEvent) {
     event.preventDefault();
@@ -311,7 +320,15 @@ function BudgetCheck() {
       <h1>{t("budget.title")}</h1>
       {step === 1 ? <p className="muted">{t("budget.intro")}</p> : null}
       <form className="panel-form estimate-form" onSubmit={next} noValidate>
-        <StepProgress step={step} total={STEPS} label={t("wizard.progress", { step, total: STEPS })} />
+        <StepProgress
+          step={step}
+          total={STEPS}
+          label={t("wizard.progress", { step, total: STEPS })}
+          titles={[t("budget.step1"), t("budget.step2"), t("budget.step3")]}
+          onJump={jumpTo}
+          jumpLabel={(n, title) => t("wizard.jumpTo", { step: n, title })}
+          homeLabel={t("wizard.home")}
+        />
 
         <section className="step step-1" aria-labelledby="bq1" hidden={step !== 1}>
           <h2 id="bq1"><span className="step-num">1</span> {t("budget.q1")}</h2>

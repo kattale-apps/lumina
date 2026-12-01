@@ -1653,6 +1653,28 @@ label.button:focus-within { outline: 3px solid #26a269; outline-offset: 2px; }
 .step-progress-bar { display: flex; gap: 6px; }
 .step-progress-dot { flex: 1; height: 6px; border-radius: 3px; background: #dfe7e3; }
 .step-progress-done { background: var(--green); }
+.step-progress-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.step-home {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  min-height: 40px; padding: 0 14px; border: 2px solid var(--green); border-radius: 999px;
+  background: #fff; color: var(--green); font-size: 15px; font-weight: 800; text-decoration: none;
+}
+.step-home:hover, .step-home:focus-visible { background: #eef7f2; }
+.step-jump { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 6px; margin: 2px 0 0; padding: 0; list-style: none; }
+.step-jump-button {
+  display: grid; justify-items: center; gap: 4px; width: 100%; min-height: 64px; padding: 6px 2px;
+  border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--muted); cursor: pointer;
+}
+.step-jump-num {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 999px;
+  border: 2px solid #c9d6cf; background: #fff; color: var(--muted); font-size: 15px; font-weight: 800;
+}
+.step-jump-title { font-size: 12px; font-weight: 700; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.step-jump-done .step-jump-num { border-color: var(--green); background: #e5f0ec; color: var(--green); }
+.step-jump-done { color: var(--green); }
+.step-jump-current { border: 2px solid var(--green); background: #eef7f2; color: var(--green-dark); }
+.step-jump-current .step-jump-num { border-color: var(--green); background: var(--green); color: #fff; }
+.step-jump-button:focus-visible { outline: 3px solid #26a269; outline-offset: 2px; }
 .step-buttons { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .step-buttons .step-next { margin-left: auto; }
 .step[hidden] { display: none; }
@@ -1900,6 +1922,21 @@ html { scroll-padding-top: 96px; }
 .yaka-options > input { width: 100%; max-width: 320px; min-height: 48px; }
 .yaka-options .quick-row { margin-top: 2px; }
 .yaka-options .button { justify-self: start; }
+/* "I don't know": a tick box that turns solid green when chosen, so the choice is obvious. */
+.dont-know {
+  display: inline-flex; align-items: center; gap: 12px; min-width: 220px;
+  border: 2px solid var(--green); background: #fff; color: var(--green-dark);
+}
+.dont-know-box {
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px;
+  border: 2px solid var(--green); background: #fff; color: var(--green); font-size: 17px; font-weight: 900;
+}
+.dont-know-on { border-color: #1f9d5c; background: #1f9d5c; color: #fff; box-shadow: 0 0 0 4px rgba(31, 157, 92, 0.25); }
+.dont-know-on .dont-know-box { border-color: #fff; background: #fff; color: #1f9d5c; }
+.dont-know-note {
+  margin: 0; padding: 10px 12px; border-radius: 10px; background: #e3f6ea; color: #13663c;
+  font-size: 15px; font-weight: 800;
+}
 .yaka-paste { margin-top: 14px; }
 
 /* Floating shop cart */
@@ -1986,3 +2023,7 @@ html { scroll-padding-top: 96px; }
   .app-update-notice { align-items: flex-start; }
   .app-update-notice span { line-height: 1.35; }
 }
+
+/* Energy check: back to the appliance picker after setting up the newest appliance. */
+.appliance-editor .add-more { justify-self: start; display: inline-flex; align-items: center; gap: 8px; border: 2px solid var(--green); color: var(--green); font-weight: 800; }
+.topbar-home { gap: 6px; }
