@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PUBLIC_APK, PUBLIC_SITE } from "@/lib/site";
 
 const DISMISS_KEY = "solar-switch-update-dismissed";
 
@@ -80,13 +81,13 @@ export function AppUpdateNotice() {
   if (!update) return null;
 
   const openInBrowser = () => {
-    if (hasPlugin.current) {
-      void withPlugin((p) => p.openInBrowser({ url: update.url })).catch(() => undefined);
+    if (window.location.origin === PUBLIC_SITE && hasPlugin.current) {
+      void withPlugin((p) => p.openInBrowser({ url: PUBLIC_APK })).catch(() => undefined);
     } else {
-      // Older apps keep every https address of this site inside the app, where nothing can
-      // download an APK. Capacitor sends any other address to the phone's browser, so use the
-      // http address: the browser follows the site's redirect to https and downloads the APK.
-      window.location.href = update.url.replace(/^https:/, "http:");
+      // Apps that load the original vercel.app address keep that address inside the app, but
+      // hand any other address to the phone's browser: so solarswitchapp.com opens in the browser,
+      // which downloads the APK from there.
+      window.location.href = PUBLIC_APK;
     }
   };
 
@@ -115,7 +116,7 @@ export function AppUpdateNotice() {
 
   let message = `Version ${update.name} is ready with the latest features and app logo.`;
   if (status === "downloading") message = `Downloading the update… ${percent}%`;
-  if (status === "installing") message = "Tap Update (or Install) on the Android screen to finish. If Android asks, allow Solar Switch to install apps, then go back.";
+  if (status === "installing") message = "Tap Update on the Android screen. If Android asks, allow Solar Switch to install apps, then go back. If Google Play Protect says \"App scan recommended\", tap Scan app, then Install: it is shown for apps not from the Play Store.";
   if (status === "failed") message = `${error} You can download it in your browser instead.`;
 
   return (

@@ -36,10 +36,8 @@ export const teo: Bundle = {
   "app.get": "Adumun app lo Android",
   "app.meta": "Mam etacio · {size} · Isimun lu Android",
   "app.howTo": "Epone lo aiwuakin app",
-  "app.step1": "Kicikak **Adumun app lo Android** kosodi kidar download edau.",
   "app.step2": "Kongaa fail na idumunit (Solar-Switch.apk) kotoma notification arai kotoma Downloads kon.",
   "app.step3": "Arai kingit esimu kon, kocamak aiwuakin apps kotoma browser kon, kosodi kobong.",
-  "app.step4": "Kicikak **Install**, kosodi **Open**.",
   "app.computer": "Ijai ijo kompyuta? Kongaa epej lo kotoma esimu kon lo Android tetere idumuni app.",
 
   // ------------------------------------------------------------ sign in / sign up

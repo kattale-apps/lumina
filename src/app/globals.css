@@ -2052,3 +2052,4 @@ body:has(.care-float) { padding-bottom: 76px; }
   display: inline; min-height: 0; padding: 0; border: 0; background: none;
   color: var(--green); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer;
 }
+.app-download-warning { margin: 6px 0 0; max-width: 520px; color: var(--muted); font-size: 13px; line-height: 1.5; }

@@ -36,10 +36,8 @@ export const ach: Bundle = {
   "app.get": "Nong app me Android",
   "app.meta": "Nono · {size} · Cim me Android",
   "app.howTo": "Kit me keto app i cim",
-  "app.step1": "Dii **Nong app me Android** ci ikur nio ka download otum.",
   "app.step2": "Yab fail ma idownload (Solar-Switch.apk) ki i notification nyo i Downloads mamegi.",
   "app.step3": "Ka cim ni openyo, ye ni browser ni oket app i cim, ci idok cen.",
-  "app.step4": "Dii **Install**, ci **Open**.",
   "app.computer": "Itye i kompiuta? Yab pot man i cim ni me Android me download app.",
 
   // ------------------------------------------------------------ sign in / sign up

@@ -1,5 +1,6 @@
 "use client";
 
+import { PUBLIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
@@ -44,7 +45,7 @@ function Certificate({ tenantId }: { tenantId: Id<"tenants"> }) {
       }
       // The QR code opens this certificate on the website, so anyone can check it is genuine.
       const code = c.verifyCode ?? (await link({ tenantId })).code;
-      const verifyUrl = `${window.location.origin}/verify/${code}`;
+      const verifyUrl = `${PUBLIC_SITE}/verify/${code}`;
       // The Solar Switch logo, cut out, for the header, seal and tiled background.
       const asset = async (path: string) => {
         try {

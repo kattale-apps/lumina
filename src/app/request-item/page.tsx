@@ -1,5 +1,6 @@
 "use client";
 
+import { PUBLIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
@@ -136,7 +137,7 @@ function RequestItem() {
       `Phone: ${who.phone}`,
       `Location: ${form.location}`,
       `Reference: ${requestReference(requestId)}`,
-      `Open in the app: ${window.location.origin}/dashboard/item-requests`
+      `Open in the app: ${PUBLIC_SITE}/dashboard/item-requests`
     ].filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n");
   }
 

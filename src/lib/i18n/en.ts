@@ -47,11 +47,12 @@ export const en = {
   "app.get": "Get the Android app",
   "app.meta": "Free · {size} · Android phones",
   "app.howTo": "How to install",
-  "app.step1": "Tap **Get the Android app** and wait for the download to finish.",
+  "app.step1": "Tap **Get the Android app**. Chrome says “File might be harmful” about every app that is not from the Play Store: tap **Download anyway**.",
   "app.step2": "Open the downloaded file (Solar-Switch.apk) from the notification or your Downloads.",
   "app.step3": "If your phone asks, allow installing apps from your browser, then go back.",
-  "app.step4": "Tap **Install**, then **Open**.",
+  "app.step4": "Tap **Install**. If Google Play Protect says “App scan recommended”, tap **Scan app**, then **Install**, then **Open**.",
   "app.computer": "On a computer? Open this page on your Android phone to download the app.",
+  "app.warningNote": "Android warns about every app that is not from the Play Store yet. Solar Switch comes straight from solarswitchapp.com, and Google Play Protect can scan it before it installs.",
 
   // ------------------------------------------------------------ sign in / sign up
   "auth.workspace": "SOLAR SWITCH WORKSPACE",

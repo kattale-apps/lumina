@@ -36,10 +36,8 @@ export const sw: Bundle = {
   "app.get": "Pata app ya Android",
   "app.meta": "Bure · {size} · Simu za Android",
   "app.howTo": "Jinsi ya kuiweka kwenye simu",
-  "app.step1": "Bonyeza **Pata app ya Android** kisha usubiri upakuaji umalizike.",
   "app.step2": "Fungua faili uliyopakua (Solar-Switch.apk) kutoka kwenye taarifa ya simu au kwenye Downloads.",
   "app.step3": "Simu yako ikiuliza, ruhusu kuweka app kutoka kwenye kivinjari chako, kisha urudi.",
-  "app.step4": "Bonyeza **Install**, kisha **Open**.",
   "app.computer": "Uko kwenye kompyuta? Fungua ukurasa huu kwenye simu yako ya Android ili kupakua app.",
 
   // ------------------------------------------------------------ sign in / sign up

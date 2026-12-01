@@ -36,10 +36,8 @@ export const nyn: Bundle = {
   "app.get": "Tunga app ya Android",
   "app.meta": "Ya busha · {size} · Esimu za Android",
   "app.howTo": "Oku orikugiteeka aha simu",
-  "app.step1": "Nyiga **Tunga app ya Android** otegyereze download ehwe.",
   "app.step2": "Igura fayiro ei waiha (Solar-Switch.apk) kuruga aha notification nari omu Downloads zaawe.",
   "app.step3": "Esimu yaawe ku eraakubuuze, ikiriza okuteekaho app kuruga omu browser yaawe, reero ogarukye enyima.",
-  "app.step4": "Nyiga **Install**, reero **Open**.",
   "app.computer": "Ori aha kompyuta? Igura orupapura oru aha simu yaawe ya Android kwiha app.",
 
   // ------------------------------------------------------------ sign in / sign up

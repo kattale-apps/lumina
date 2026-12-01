@@ -36,10 +36,8 @@ export const lg: Bundle = {
   "app.get": "Funa app ya Android",
   "app.meta": "Ya bwereere · {size} · Essimu za Android",
   "app.howTo": "Engeri y'okugiteeka ku ssimu",
-  "app.step1": "Nyiga **Funa app ya Android** olinde okuwanula kuggwe.",
   "app.step2": "Ggulawo fayiro gy'owanudde (Solar-Switch.apk) okuva mu notification oba mu Downloads zo.",
   "app.step3": "Essimu bw'ekubuuza, kkiriza okuteeka app okuva mu browser yo, olwo oddeyo.",
-  "app.step4": "Nyiga **Install**, oluvannyuma **Open**.",
   "app.computer": "Oli ku kompyuta? Ggulawo omuko guno ku ssimu yo eya Android owanule app.",
 
   // ------------------------------------------------------------ sign in / sign up

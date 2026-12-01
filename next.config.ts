@@ -5,7 +5,23 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   async redirects() {
     // The first release link. It now hands out the current APK rather than the old one.
-    return [{ source: "/download/solar-switch.apk", destination: "/download/Solar-Switch-latest.apk", permanent: false }];
+    return [
+      { source: "/download/solar-switch.apk", destination: "/download/Solar-Switch-latest.apk", permanent: false },
+      // Browsers on the original vercel.app address go to www.solarswitchapp.com. Android apps up
+      // to v1.2 load the vercel.app address inside the app, and a redirect to another address
+      // would push them out to the browser; their WebView ("; wv)" in its user agent, plus the
+      // app's package in X-Requested-With) and their updater (Dalvik) keep being served here.
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "lumina-xi-ochre-15.vercel.app" }],
+        missing: [
+          { type: "header", key: "user-agent", value: ".*(; wv\\)|Dalvik).*" },
+          { type: "header", key: "x-requested-with", value: "com\\.solarswitch\\.app" }
+        ],
+        destination: "https://www.solarswitchapp.com/:path*",
+        permanent: false
+      }
+    ];
   },
   async headers() {
     return [

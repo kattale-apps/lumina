@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { Rich, useT } from "@/lib/i18n";
 
-const APK = "https://lumina-xi-ochre-15.vercel.app/download/Solar-Switch-latest.apk";
-const SIZE = "5.1 MB";
+import { PUBLIC_APK as APK } from "@/lib/site";
+const SIZE = "4.8 MB";
 
 type Device = "android" | "iphone" | "other" | "app";
 
@@ -46,6 +46,7 @@ export function AppDownload() {
         <span aria-hidden="true">📲</span> {t("app.get")}
       </a>
       <p className="app-download-meta">{t("app.meta", { size: SIZE })}</p>
+      <p className="app-download-warning">{t("app.warningNote")}</p>
       <details className="app-download-help">
         <summary>{t("app.howTo")}</summary>
         <ol>

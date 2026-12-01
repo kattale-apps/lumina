@@ -80,7 +80,7 @@ final class AppUpdater {
     static synchronized String site(Context context) {
         if (site == null) {
             String url = CapConfig.loadDefault(context).getServerUrl();
-            site = (url == null ? "https://lumina-xi-ochre-15.vercel.app" : url).replaceAll("/+$", "");
+            site = (url == null ? "https://www.solarswitchapp.com" : url).replaceAll("/+$", "");
         }
         return site;
     }

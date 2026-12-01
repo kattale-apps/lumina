@@ -36,10 +36,8 @@ export const xog: Bundle = {
   "app.get": "Funa app ya Android",
   "app.meta": "Ya bwereere · {size} · Eisimu dha Android",
   "app.howTo": "Engeri y'okugitaamu",
-  "app.step1": "Nhiga ku **Funa app ya Android** kaisi olinde okugiwanula (download) kuwe.",
   "app.step2": "Igulagho fayiro gy'owanwire (Solar-Switch.apk) okuva ku notification oba mu Downloads dho.",
   "app.step3": "Eisimu yo bw'ekubuuza, ikiriza okutaamu app okuva mu browser yo, kaisi oire enhuma.",
-  "app.step4": "Nhiga ku **Install**, kaisi **Open**.",
   "app.computer": "Oli ku kompyuta? Igulagho omuko guno ku isimu yo eya Android ofune app.",
 
   // ------------------------------------------------------------ sign in / sign up

@@ -1,5 +1,6 @@
 "use client";
 
+import { PUBLIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
@@ -194,7 +195,7 @@ function UpgradeCheck() {
       ...(titles.length ? ["", "Options I chose:", ...titles] : ["", "Please recommend what fits."]),
       "",
       `Reference: ${requestReference(requestId)}`,
-      `Open in the app: ${window.location.origin}/dashboard/leads/${requestId}`
+      `Open in the app: ${PUBLIC_SITE}/dashboard/leads/${requestId}`
     ].filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n");
   }
 
