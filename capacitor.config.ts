@@ -16,6 +16,8 @@ const config: CapacitorConfig = {
     // Only the app's own address may load inside the shell.
     allowNavigation: []
   },
+  // White behind the page while it loads, so phones in dark mode do not flash black.
+  backgroundColor: "#ffffff",
   android: {
     allowMixedContent: false,
     webContentsDebuggingEnabled: false

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Rich, useT } from "@/lib/i18n";
 
 const APK = "https://lumina-xi-ochre-15.vercel.app/download/Solar-Switch-latest.apk";
-const SIZE = "7.7 MB";
+const SIZE = "5.1 MB";
 
 type Device = "android" | "iphone" | "other" | "app";
 

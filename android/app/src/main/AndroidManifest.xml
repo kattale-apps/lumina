@@ -40,4 +40,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Notifications put the unread badge on the app icon (asked for on Android 13 and later). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- In-app updates: hand a newer APK from the website to Android's installer. Google Play does not
+         allow this permission for apps like this one: remove it (and the AppUpdate plugin's install)
+         before a Play Store release, where Play handles updates. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>
