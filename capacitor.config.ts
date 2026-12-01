@@ -20,7 +20,10 @@ const config: CapacitorConfig = {
   backgroundColor: "#ffffff",
   android: {
     allowMixedContent: false,
-    webContentsDebuggingEnabled: false
+    webContentsDebuggingEnabled: false,
+    // Android 15+ draws apps under the status bar (time, signal, battery) and the navigation bar.
+    // Leave room for them so they never cover the site's header or bottom buttons.
+    adjustMarginsForEdgeToEdge: "auto"
   }
 };
 

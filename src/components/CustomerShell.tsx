@@ -48,6 +48,9 @@ function CustomerFrame({ children, signedIn }: { children: ReactNode; signedIn?:
           </Link>
           <div className="topbar-actions">
             <LanguagePicker />
+            {path !== "/" ? (
+              <Link className="button button-small button-secondary topbar-home" href="/"><span aria-hidden="true">🏠</span> {t("common.home")}</Link>
+            ) : null}
             {signedIn ? (
               <button className="button button-small button-secondary" type="button" onClick={() => void signOut()}>{t("common.signOut")}</button>
             ) : (
