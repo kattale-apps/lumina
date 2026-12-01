@@ -1,0 +1,431 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "../../../../convex/_generated/api";
+import type { Id } from "../../../../convex/_generated/dataModel";
+import { extractSpecs, type SpecSuggestion } from "../../../../convex/lib/specExtract";
+import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
+import { ProductFiles } from "../products/ProductFiles";
+
+type Data = FunctionReturnType<typeof api.brandCatalogue.myProducts>;
+type Product = Data["products"][number];
+type Category = Data["categories"][number];
+type Field = Category["specFields"][number];
+type SpecValue = number | string | boolean;
+type Notice = { ok: boolean; text: string } | null;
+
+const money = (minor: number | null, currency: string, exponent: number) =>
+  minor === null ? "no price yet" : `${currency} ${(minor / 10 ** exponent).toLocaleString("en-US", { maximumFractionDigits: exponent })}`;
+
+function NoticeText({ notice }: { notice: Notice }) {
+  if (!notice) return null;
+  return <p className={notice.ok ? "form-success" : "auth-message"} role="status">{notice.text}</p>;
+}
+
+/** Inputs for a category's spec fields, as text so people can type freely; converted on save. */
+function SpecFields({ fields, values, onChange }: {
+  fields: Field[];
+  values: Record<string, string>;
+  onChange: (key: string, value: string) => void;
+}) {
+  return (
+    <div className="spec-grid">
+      {fields.map((f) => {
+        const id = `spec-${f.key}`;
+        const label = `${f.label}${f.unit ? ` (${f.unit})` : ""}${f.required ? " *" : ""}`;
+        if (f.type === "boolean") {
+          return (
+            <label key={f.key} htmlFor={id} className="spec-check">
+              <input id={id} type="checkbox" checked={values[f.key] === "true"} onChange={(e) => onChange(f.key, e.target.checked ? "true" : "")} /> {f.label}
+            </label>
+          );
+        }
+        return (
+          <div key={f.key} className="spec-field">
+            <label htmlFor={id}>{label}</label>
+            {f.type === "choice" ? (
+              <select id={id} value={values[f.key] ?? ""} onChange={(e) => onChange(f.key, e.target.value)}>
+                <option value="">—</option>
+                {(f.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            ) : (
+              <input id={id} type={f.type === "number" ? "text" : "text"} inputMode={f.type === "number" ? "decimal" : undefined} value={values[f.key] ?? ""} onChange={(e) => onChange(f.key, e.target.value)} />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function toInputs(fields: Field[], specValues: Record<string, SpecValue>) {
+  const out: Record<string, string> = {};
+  for (const f of fields) {
+    const v = specValues[f.key];
+    if (v === undefined) continue;
+    out[f.key] = typeof v === "boolean" ? (v ? "true" : "") : String(v);
+  }
+  return out;
+}
+
+function fromInputs(fields: Field[], inputs: Record<string, string>) {
+  const out: Record<string, SpecValue> = {};
+  for (const f of fields) {
+    const raw = (inputs[f.key] ?? "").trim();
+    if (f.type === "boolean") {
+      if (raw === "true") out[f.key] = true;
+      continue;
+    }
+    if (!raw) continue;
+    if (f.type === "number") {
+      const n = Number(raw.replace(/,/g, ""));
+      if (!Number.isFinite(n)) throw new Error(`${f.label}: enter a number.`);
+      out[f.key] = n;
+    } else out[f.key] = raw;
+  }
+  return out;
+}
+
+/** Paste a spec sheet's text; the values found are shown with the line they came from to check. */
+function ReadSpecSheet({ fields, onUse }: { fields: Field[]; onUse: (found: SpecSuggestion[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [found, setFound] = useState<SpecSuggestion[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+
+  if (!open) {
+    return (
+      <button type="button" className="button button-secondary button-small" onClick={() => setOpen(true)}>
+        Fill specs from a spec sheet
+      </button>
+    );
+  }
+  return (
+    <div className="spec-reader">
+      <p className="hint">
+        Open the spec sheet (PDF), select all its text, copy it and paste it here. We find the values for this
+        product&apos;s fields. Check each one: when a sheet lists several models side by side, we take the first column.
+      </p>
+      <textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the spec sheet text here" />
+      <div className="record-actions">
+        <button
+          type="button"
+          className="button button-small"
+          disabled={!text.trim()}
+          onClick={() => {
+            const result = extractSpecs(text, fields);
+            setFound(result);
+            setPicked(new Set(result.map((r) => r.key)));
+          }}
+        >Find the values</button>
+        <button type="button" className="button button-small button-secondary" onClick={() => { setOpen(false); setFound(null); setText(""); }}>Close</button>
+      </div>
+      {found ? (
+        found.length === 0 ? (
+          <p className="auth-message" role="status">No values found. Type them in, or paste a larger part of the sheet.</p>
+        ) : (
+          <>
+            <table className="estimate-table">
+              <thead><tr><th>Use</th><th>Field</th><th>Value</th><th>From the line</th></tr></thead>
+              <tbody>
+                {found.map((s) => (
+                  <tr key={s.key}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`Use ${s.label}`}
+                        checked={picked.has(s.key)}
+                        onChange={(e) => {
+                          const next = new Set(picked);
+                          if (e.target.checked) next.add(s.key); else next.delete(s.key);
+                          setPicked(next);
+                        }}
+                      />
+                    </td>
+                    <td>{s.label}</td>
+                    <td><strong>{String(s.value)}</strong>{s.unit ? ` ${s.unit}` : ""}</td>
+                    <td className="muted">{s.source}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button type="button" className="button button-small" onClick={() => { onUse(found.filter((s) => picked.has(s.key))); setOpen(false); setFound(null); setText(""); }}>
+              Put the ticked values in the form
+            </button>
+          </>
+        )
+      ) : null}
+    </div>
+  );
+}
+
+function ProductEditor({ tenantId, product, category, data, brands }: {
+  tenantId: Id<"tenants">;
+  product: Product;
+  category: Category | undefined;
+  data: Data;
+  brands: string[] | null;
+}) {
+  const update = useMutation(api.products.updateProduct);
+  const setPrice = useMutation(api.stock.setSellingPrice);
+  const setAvailability = useMutation(api.stock.setProductAvailability);
+  const fields = category?.specFields ?? [];
+  const [form, setForm] = useState({
+    name: product.name, brand: product.brand, model: product.model, sku: product.sku,
+    warranty: product.warrantyMonths ? String(product.warrantyMonths) : "", description: product.description
+  });
+  const [specs, setSpecs] = useState(() => toInputs(fields, product.specValues as Record<string, SpecValue>));
+  const [price, setPriceText] = useState(product.sellingPrice !== null ? String(product.sellingPrice) : "");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [priceNotice, setPriceNotice] = useState<Notice>(null);
+
+  async function save() {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const warrantyMonths = form.warranty.trim() ? Number(form.warranty) : undefined;
+      if (warrantyMonths !== undefined && (!Number.isInteger(warrantyMonths) || warrantyMonths < 0)) throw new Error("Warranty: whole months, e.g. 24.");
+      const result = await update({
+        productId: product.id, name: form.name, brand: form.brand, model: form.model, sku: form.sku,
+        warrantyMonths, description: form.description || undefined, specValues: fromInputs(fields, specs), status: product.status
+      });
+      setNotice({ ok: true, text: result.changed ? "Saved. The shop shows the new details." : "Nothing changed." });
+    } catch (e) {
+      setNotice({ ok: false, text: e instanceof Error && !("data" in e) ? e.message : errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function savePrice(clear: boolean) {
+    setPriceNotice(null);
+    try {
+      const value = clear ? null : Number(price.replace(/,/g, ""));
+      if (value !== null && (!Number.isFinite(value) || value <= 0)) throw new Error("Enter a price above 0.");
+      const result = await setPrice({ productId: product.id, price: value });
+      setPriceNotice({ ok: true, text: !result.changed ? "Nothing changed." : clear ? "The price now comes from cost and margin." : "Price saved. The shop shows it now." });
+      if (clear) setPriceText("");
+    } catch (e) {
+      setPriceNotice({ ok: false, text: e instanceof Error && !("data" in e) ? e.message : errorMessage(e) });
+    }
+  }
+
+  return (
+    <div className="brand-editor">
+      <div className="spec-grid">
+        <div className="spec-field">
+          <label htmlFor={`n-${product.id}`}>Name *</label>
+          <input id={`n-${product.id}`} value={form.name} maxLength={120} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </div>
+        <div className="spec-field">
+          <label htmlFor={`b-${product.id}`}>Brand *</label>
+          <input id={`b-${product.id}`} value={form.brand} list={brands ? `brands-${product.id}` : undefined} maxLength={60} onChange={(e) => setForm({ ...form, brand: e.target.value })} />
+          {brands ? <datalist id={`brands-${product.id}`}>{brands.map((b) => <option key={b} value={b} />)}</datalist> : null}
+        </div>
+        <div className="spec-field">
+          <label htmlFor={`m-${product.id}`}>Model *</label>
+          <input id={`m-${product.id}`} value={form.model} maxLength={80} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+        </div>
+        <div className="spec-field">
+          <label htmlFor={`s-${product.id}`}>SKU *</label>
+          <input id={`s-${product.id}`} value={form.sku} maxLength={40} onChange={(e) => setForm({ ...form, sku: e.target.value })} />
+        </div>
+        <div className="spec-field">
+          <label htmlFor={`w-${product.id}`}>Warranty (months)</label>
+          <input id={`w-${product.id}`} inputMode="numeric" value={form.warranty} onChange={(e) => setForm({ ...form, warranty: e.target.value })} />
+        </div>
+      </div>
+      <label htmlFor={`d-${product.id}`}>Description customers see</label>
+      <textarea id={`d-${product.id}`} rows={3} maxLength={2000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+
+      <h4>Specifications {category ? <span className="muted">({category.name})</span> : null}</h4>
+      <ReadSpecSheet
+        fields={fields}
+        onUse={(found) => {
+          const next = { ...specs };
+          for (const s of found) next[s.key] = String(s.value);
+          setSpecs(next);
+          setNotice({ ok: true, text: `${found.length} value${found.length === 1 ? "" : "s"} put in the form. Check them, then Save.` });
+        }}
+      />
+      <SpecFields fields={fields} values={specs} onChange={(key, value) => setSpecs({ ...specs, [key]: value })} />
+      <div className="record-actions">
+        <button type="button" className="button" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save details and specs"}</button>
+      </div>
+      <NoticeText notice={notice} />
+
+      <h4>Selling price</h4>
+      <p className="hint">The shop shows {money(product.listPriceMinor, data.currency, data.exponent)} now.</p>
+      <div className="upload-row">
+        <label className="visually-hidden" htmlFor={`p-${product.id}`}>Selling price ({data.currency})</label>
+        <input id={`p-${product.id}`} inputMode="decimal" placeholder={`Price in ${data.currency}`} value={price} onChange={(e) => setPriceText(e.target.value)} />
+        <button type="button" className="button button-small" onClick={() => void savePrice(false)}>Save price</button>
+        {product.sellingPrice !== null ? (
+          <button type="button" className="button button-small button-secondary" onClick={() => void savePrice(true)}>Use cost and margin</button>
+        ) : null}
+      </div>
+      <NoticeText notice={priceNotice} />
+
+      <h4>On sale</h4>
+      <label>
+        <input
+          type="checkbox"
+          checked={product.status === "active"}
+          onChange={async (e) => {
+            try {
+              await setAvailability({ productId: product.id, forSale: e.target.checked });
+            } catch (err) {
+              setPriceNotice({ ok: false, text: errorMessage(err) });
+            }
+          }}
+        />{" "}
+        Shown in the shop and available to sell
+      </label>
+
+      <h4>Photos and spec sheets</h4>
+      <ProductFiles product={{ id: product.id, name: product.name }} tenantId={tenantId} canManage />
+    </div>
+  );
+}
+
+function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; data: Data; onCreated: (id: string) => void }) {
+  const create = useMutation(api.products.createProduct);
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ categoryId: "", name: "", brand: data.brands?.[0] ?? "", model: "", sku: "" });
+  const [specs, setSpecs] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<Notice>(null);
+  const fields = data.categories.find((c) => c.id === form.categoryId)?.specFields ?? [];
+  if (!open) return <button type="button" className="button button-secondary" onClick={() => setOpen(true)}>Add a product</button>;
+  return (
+    <div className="panel-form">
+      <h3>New product</h3>
+      <label htmlFor="np-cat">Category</label>
+      <select id="np-cat" value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })}>
+        <option value="">Choose…</option>
+        {data.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+      </select>
+      <label htmlFor="np-name">Name</label>
+      <input id="np-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      <label htmlFor="np-brand">Brand</label>
+      <input id="np-brand" value={form.brand} list="np-brands" onChange={(e) => setForm({ ...form, brand: e.target.value })} />
+      {data.brands ? <datalist id="np-brands">{data.brands.map((b) => <option key={b} value={b} />)}</datalist> : null}
+      <label htmlFor="np-model">Model</label>
+      <input id="np-model" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+      <label htmlFor="np-sku">SKU (your product code)</label>
+      <input id="np-sku" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} />
+      {fields.length ? (
+        <>
+          <h4>Specifications (* required)</h4>
+          <ReadSpecSheet
+            fields={fields}
+            onUse={(found) => {
+              const next = { ...specs };
+              for (const s of found) next[s.key] = String(s.value);
+              setSpecs(next);
+            }}
+          />
+          <SpecFields fields={fields} values={specs} onChange={(key, value) => setSpecs({ ...specs, [key]: value })} />
+        </>
+      ) : null}
+      <p className="hint">Add the price, photos and spec sheets after creating it.</p>
+      <div className="record-actions">
+        <button
+          type="button"
+          className="button"
+          disabled={!form.categoryId}
+          onClick={async () => {
+            setNotice(null);
+            try {
+              const { productId } = await create({
+                tenantId, categoryId: form.categoryId as Id<"productCategories">, name: form.name, brand: form.brand, model: form.model, sku: form.sku,
+                specValues: fromInputs(fields, specs)
+              });
+              setOpen(false);
+              setForm({ ...form, name: "", model: "", sku: "" });
+              setSpecs({});
+              onCreated(productId);
+            } catch (e) {
+              setNotice({ ok: false, text: e instanceof Error && !("data" in e) ? e.message : errorMessage(e) });
+            }
+          }}
+        >Create</button>
+        <button type="button" className="button button-secondary" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+      <NoticeText notice={notice} />
+    </div>
+  );
+}
+
+function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const data = useQuery(api.brandCatalogue.myProducts, { tenantId });
+  const [search, setSearch] = useState("");
+  const [onlyOnSale, setOnlyOnSale] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const categoryById = useMemo(() => new Map((data?.categories ?? []).map((c) => [c.id as string, c])), [data]);
+
+  if (!data) return <p className="muted">Loading your products…</p>;
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = data.products.filter((p) =>
+    (!onlyOnSale || p.status === "active") &&
+    words.every((w) => `${p.name} ${p.brand} ${p.model} ${p.sku} ${p.categoryName}`.toLowerCase().includes(w))
+  );
+
+  return (
+    <section className="workspace-section">
+      <h2>{data.admin ? "Brand catalogue" : "My brand catalogue"}</h2>
+      <p className="hint">
+        {data.brands
+          ? <>Your brands: <strong>{data.brands.length ? data.brands.join(", ") : "none yet: ask the super admin to give you your brands"}</strong>. </>
+          : "Every brand. "}
+        What you change here is what customers see in the shop: photos, price, specifications, warranty and spec sheets.
+      </p>
+      <NewProduct tenantId={tenantId} data={data} onCreated={(id) => setOpenId(id)} />
+      <div className="upload-row">
+        <label className="visually-hidden" htmlFor="bc-search">Search</label>
+        <input id="bc-search" type="search" placeholder="Search name, model or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <label><input type="checkbox" checked={onlyOnSale} onChange={(e) => setOnlyOnSale(e.target.checked)} /> On sale only</label>
+      </div>
+      <p className="muted">{shown.length} of {data.products.length} products</p>
+      <ul className="record-list">
+        {shown.map((p) => (
+          <li key={p.id}>
+            <div className="record-card brand-product">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {p.imageUrl ? <img className="brand-thumb" src={p.imageUrl} alt="" loading="lazy" /> : <span className="brand-thumb brand-thumb-empty" aria-hidden="true">📦</span>}
+              <div>
+                <span className="record-title">{p.name} {p.status !== "active" ? <span className="pill pill-warn">Off sale</span> : null}</span>
+                <span className="record-meta">{p.brand} · {p.model} · {p.sku} · {p.categoryName}</span>
+                <span className="record-meta">
+                  {money(p.listPriceMinor, data.currency, data.exponent)}
+                  {p.warrantyMonths ? ` · ${p.warrantyMonths} months warranty` : " · no warranty set"}
+                  {` · ${p.images} photo${p.images === 1 ? "" : "s"} · ${p.datasheets} spec sheet${p.datasheets === 1 ? "" : "s"}`}
+                </span>
+              </div>
+              <div className="record-actions">
+                <button type="button" className="button button-small button-secondary" aria-expanded={openId === p.id} onClick={() => setOpenId(openId === p.id ? null : p.id)}>
+                  {openId === p.id ? "Close" : "Edit"}
+                </button>
+              </div>
+            </div>
+            {openId === p.id ? (
+              <ProductEditor tenantId={tenantId} product={p} category={categoryById.get(p.categoryId)} data={data} brands={data.brands} />
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export default function BrandCataloguePage() {
+  return (
+    <ConfiguredOnly>
+      <CompanyPage title="Brand catalogue">
+        {(company) => <BrandCatalogue tenantId={company.tenantId} />}
+      </CompanyPage>
+    </ConfiguredOnly>
+  );
+}

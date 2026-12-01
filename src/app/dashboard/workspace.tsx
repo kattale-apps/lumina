@@ -16,6 +16,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 
 export const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super administrator",
+  brand_manager: "Brand manager",
   inventory_admin: "Inventory & pricing administrator",
   sales_manager: "Sales manager",
   technician: "Technician",
@@ -24,6 +25,7 @@ export const ROLE_LABELS: Record<string, string> = {
 
 export type Role =
   | "super_admin"
+  | "brand_manager"
   | "inventory_admin"
   | "sales_manager"
   | "technician"
@@ -85,15 +87,19 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen]);
-  // Inventory administrators have no access to customer data.
-  const crm = role !== undefined && role !== "inventory_admin";
+  // Inventory administrators and brand managers do not work with the company's customer records.
+  const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager";
+  const viewer = useQuery(api.users.viewerContext, role ? {} : "skip");
+  const canEditCatalogue = viewer?.state === "active" ? Boolean(viewer.companies[0]?.canEditCatalogue) : false;
+  const sales = role === "super_admin" || role === "brand_manager" || role === "sales_manager" || role === "sales_agent";
   const links = [
     { group: "Sales", href: "/dashboard", label: "Home", show: true },
     { group: "Sales", href: "/dashboard/field", label: "Field work", show: crm },
     { group: "Sales", href: "/dashboard/leads", label: "Quote requests", show: true },
     { group: "Sales", href: "/dashboard/item-requests", label: "Item price requests", show: true },
-    { group: "Sales", href: "/shop", label: "Shop (prices)", show: true },
-    { group: "Sales", href: "/dashboard/orders", label: "Orders", show: role === "super_admin" || role === "sales_manager" || role === "sales_agent" },
+    { group: "Sales", href: "/shop", label: "Shop", show: true },
+    { group: "Sales", href: "/dashboard/orders", label: "Orders", show: sales },
+    { group: "Sales", href: "/dashboard/issues", label: "Product problems", show: sales || role === "technician" },
     { group: "Sales", href: "/dashboard/invoices", label: "Invoices & receipts", show: role === "super_admin" || role === "sales_manager" || role === "sales_agent" },
     { group: "Sales", href: "/dashboard/record-book", label: "Sales record book", show: true },
     { group: "Sales", href: "/dashboard/sales-log", label: "Sales log", show: role === "super_admin" },
@@ -107,12 +113,14 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     { group: "Stock & catalogue", href: "/dashboard/appliances", label: "Appliances", show: crm },
     { group: "Stock & catalogue", href: "/dashboard/warehouses", label: "Warehouses", show: true },
     { group: "Stock & catalogue", href: "/dashboard/catalogue", label: "Catalogue", show: true },
+    { group: "Stock & catalogue", href: "/dashboard/brand-catalogue", label: role === "brand_manager" || (canEditCatalogue && role !== "super_admin" && role !== "inventory_admin") ? "My brand catalogue" : "Brand catalogue", show: canEditCatalogue },
     { group: "Stock & catalogue", href: "/dashboard/products", label: "Products", show: true },
     { group: "Stock & catalogue", href: "/dashboard/stock", label: "Stock", show: true },
     { group: "Stock & catalogue", href: "/dashboard/pricing", label: "Pricing", show: role === "super_admin" || role === "inventory_admin" },
     { group: "Team", href: "/dashboard/academy", label: "Academy", show: true },
     { group: "Team", href: "/dashboard/users", label: "Users", show: role === "super_admin" },
-    { group: "Team", href: "/dashboard/staff", label: "Staff", show: role === "super_admin" },
+    { group: "Team", href: "/dashboard/staff", label: role === "brand_manager" ? "My team" : "Staff", show: role === "super_admin" || role === "brand_manager" },
+    { group: "Team", href: "/dashboard/support", label: "Support numbers", show: role === "super_admin" || role === "brand_manager" },
     { group: "Team", href: "/dashboard/translations", label: "Translations", show: role === "super_admin" },
     { group: "Team", href: "/dashboard/settings", label: "Settings", show: role === "super_admin" }
   ];

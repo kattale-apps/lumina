@@ -28,6 +28,85 @@ function money(minor: number, exponent: number, currency: string) {
   return `${currency} ${(minor / 10 ** exponent).toLocaleString("en-US", { maximumFractionDigits: exponent })}`;
 }
 
+/** A product's storefront page: photos, price, specifications, warranty and spec sheets. */
+function ProductDetails({ productId, onClose, onAdd, inCart }: {
+  productId: string;
+  onClose: () => void;
+  onAdd: () => void;
+  inCart: boolean;
+}) {
+  const t = useT();
+  const page = useQuery(api.shop.productPage, { productId: productId as Id<"products"> });
+  const [photo, setPhoto] = useState(0);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="product-sheet-backdrop" onClick={onClose}>
+      <section className="product-sheet" role="dialog" aria-modal="true" aria-label={page?.name ?? t("shop.details")} onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="shop-cart-close product-sheet-close" aria-label={t("common.close")} onClick={onClose}>×</button>
+        {page === undefined ? <p className="muted">{t("shop.loading")}</p> : null}
+        {page === null ? <p className="muted">{t("shop.notAvailable")}</p> : null}
+        {page ? (
+          <>
+            {page.images.length ? (
+              <div className="product-sheet-photos">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className="product-sheet-photo" src={page.images[Math.min(photo, page.images.length - 1)]} alt={page.name} />
+                {page.images.length > 1 ? (
+                  <div className="quick-row">
+                    {page.images.map((url, i) => (
+                      <button key={url} type="button" className={`photo-thumb${i === photo ? " photo-thumb-on" : ""}`} aria-label={t("shop.photo", { n: i + 1 })} onClick={() => setPhoto(i)}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={url} alt="" />
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            <p className="eyebrow">{page.brand} · {page.category}</p>
+            <h2>{page.name}</h2>
+            <p className="muted">{page.model} · {page.sku}</p>
+            <p className="stat-value">{page.priceMinor !== null && page.currency ? money(page.priceMinor, page.exponent, page.currency) : t("shop.priceOnRequest")}</p>
+            <p><strong>{page.warrantyMonths ? t("shop.warrantyFull", { months: page.warrantyMonths }) : t("shop.warrantyAsk")}</strong></p>
+            {page.description ? <p>{page.description}</p> : null}
+            {page.specs.length ? (
+              <>
+                <h3>{t("shop.specs")}</h3>
+                <table className="estimate-table spec-table">
+                  <tbody>
+                    {page.specs.map((sp) => (
+                      <tr key={sp.label}><th scope="row">{sp.label}</th><td>{sp.value}{sp.unit ? ` ${sp.unit}` : ""}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            ) : null}
+            {page.datasheets.length ? (
+              <>
+                <h3>{t("shop.datasheets")}</h3>
+                <ul className="record-list">
+                  {page.datasheets.map((d) => (
+                    <li key={d.url}><a className="link-summary" href={d.url} target="_blank" rel="noopener noreferrer">📄 {d.name}</a></li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {page.priceMinor !== null ? (
+              <button type="button" className="button" disabled={inCart} onClick={() => { onAdd(); onClose(); }}>
+                {inCart ? t("shop.inBasket") : t("shop.add")}
+              </button>
+            ) : null}
+          </>
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
 function Page({ children, signedIn }: { children: ReactNode; signedIn?: boolean }) {
   return <CustomerShell signedIn={signedIn}>{children}</CustomerShell>;
 }
@@ -82,6 +161,14 @@ function Shop() {
   const [paging, setPaging] = useState({ key: "", page: 1 });
   const [known, setKnown] = useState<Record<string, Detail>>({});
   const [cartOpen, setCartOpen] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  // A brand's storefront link (/shop?brand=Deye) opens the shop on that brand.
+  const [linkedBrand] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("brand") ?? ""));
+  useEffect(() => {
+    if (!linkedBrand || !data) return;
+    const match = data.products.find((p) => p.brand.toLowerCase() === linkedBrand.toLowerCase());
+    if (match) setBrand(match.brand);
+  }, [linkedBrand, data]);
 
   const parts = useMemo(() => [...new Set((data?.products ?? []).map((p) => p.type))].sort(byPartOrder), [data]);
   // Brands follow the chosen part, so a brand chip never leads to an empty list.
@@ -161,6 +248,10 @@ function Shop() {
   }
   function pickBrand(next: string) {
     setBrand(next);
+    // Keep the address in step, so a brand's store can be shared as a link.
+    const url = new URL(window.location.href);
+    if (next) url.searchParams.set("brand", next); else url.searchParams.delete("brand");
+    window.history.replaceState(null, "", url.toString());
     toProducts();
   }
 
@@ -205,8 +296,8 @@ function Shop() {
   return (
     <>
       <p className="eyebrow">{data.companyName.toUpperCase()}</p>
-      <h1>{t("shop.title")}</h1>
-      <p className="muted">{t("shop.intro")}</p>
+      <h1>{brand ? t("shop.brandStore", { brand }) : t("shop.title")}</h1>
+      <p className="muted">{brand ? t("shop.brandStoreIntro", { brand }) : t("shop.intro")}</p>
 
       {placed ? (
         <>
@@ -261,7 +352,11 @@ function Shop() {
               const photo = variants.map((v) => known[v.id]?.imageUrl).find(Boolean);
               return (
                 <article className="option-card shop-card" key={first.id}>
-                  {photo ? <img className="shop-photo" src={photo} alt={first.name} loading="lazy" /> : null}
+                  {photo ? (
+                    <button type="button" className="shop-photo-button" aria-label={t("shop.detailsOf", { name: first.name })} onClick={() => setDetailId(first.id)}>
+                      <img className="shop-photo" src={photo} alt={first.name} loading="lazy" />
+                    </button>
+                  ) : null}
                   <h3>{first.name}</h3>
                   {variants.length === 1 && first.description ? <p className="hint">{first.description}</p> : null}
                   {variants.length > 1 ? <p className="muted">{t("shop.brandOptions", { count: variants.length })}</p> : null}
@@ -277,6 +372,7 @@ function Shop() {
                             {p.warrantyMonths ? t("shop.warranty", { months: p.warrantyMonths }) : ""}
                           </span>
                           {variants.length > 1 && p.description ? <span className="hint shop-variant-note">{p.description}</span> : null}
+                          <button type="button" className="link-button" onClick={() => setDetailId(p.id)}>{t("shop.details")}</button>
                           <p className="stat-value">
                             {!d ? "…" : d.priceMinor !== null && d.currency ? money(d.priceMinor, data.exponent, d.currency) : t("shop.priceOnRequest")}
                           </p>
@@ -304,6 +400,15 @@ function Shop() {
           </div>
         </section>
       ))}
+
+      {detailId ? (
+        <ProductDetails
+          productId={detailId}
+          inCart={Boolean(cart[detailId])}
+          onClose={() => setDetailId(null)}
+          onAdd={() => { setPlaced(null); setCart((c) => ({ ...c, [detailId]: c[detailId] ?? 1 })); }}
+        />
+      ) : null}
 
       <Pager
         page={page}

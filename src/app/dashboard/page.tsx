@@ -19,16 +19,21 @@ const REQUEST_HANDLERS = [...SALES, "technician", "inventory_admin"];
 
 /** Live sales tools on the home page, by role (the same rules as the menu). */
 function salesModules(role: Role) {
-  const crm = role !== undefined && role !== "inventory_admin";
+  const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager";
+  const brand = role === "brand_manager";
   return [
+    { href: "/dashboard/brand-catalogue", title: "My brand catalogue", text: "Photos, prices, specs, warranties and spec sheets customers see in the shop", show: brand },
+    { href: "/dashboard/staff", title: "My team", text: "Add sales managers, agents and technicians; they see your brands", show: brand },
+    { href: "/dashboard/support", title: "Support numbers", text: "Your technicians' WhatsApp numbers for customers' product problems", show: brand },
     { href: "/dashboard/leads", title: "Quote requests", text: "Energy and upgrade checks from customers", show: REQUEST_HANDLERS.includes(role ?? "") },
     { href: "/dashboard/item-requests", title: "Item price requests", text: "Parts people asked prices for", show: REQUEST_HANDLERS.includes(role ?? "") },
-    { href: "/dashboard/orders", title: "Orders", text: "Orders placed in the shop", show: SALES.includes(role ?? "") },
+    { href: "/dashboard/orders", title: "Orders", text: brand ? "Shop orders that include your brands" : "Orders placed in the shop", show: brand || SALES.includes(role ?? "") },
+    { href: "/dashboard/issues", title: "Product problems", text: "Problems customers reported with products they bought", show: brand || SALES.includes(role ?? "") || role === "technician" },
     { href: "/dashboard/quotations", title: "Quotations", text: "Priced quotations and approvals", show: crm },
     { href: "/dashboard/installations", title: "Installations", text: "Jobs from order to handover", show: crm },
     { href: "/dashboard/commissions", title: "Commissions", text: "What each agent has earned", show: SALES.includes(role ?? "") },
     { href: "/dashboard/overview", title: "Overview", text: "Sales and pipeline at a glance", show: role === "super_admin" || role === "sales_manager" },
-    { href: "/shop", title: "Shop", text: "Products with list prices (staff only: prices are confirmed before quoting)", show: true }
+    { href: "/shop", title: "Shop", text: "The public storefront: every brand with prices, specs and warranties", show: true }
   ].filter((m) => m.show);
 }
 

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
 import { findViewerProfile, listActiveMemberships, requireTenantMembership } from "./lib/auth";
+import { catalogueEditScope } from "./lib/brandAccess";
 import { profileComplete } from "./profile";
 
 /**
@@ -20,6 +21,17 @@ export const viewerContext = query({
     if (profile.status !== "active") return { state: "disabled" as const };
 
     const memberships = await listActiveMemberships(ctx, profile._id);
+    const companies = [];
+    for (const { membership, tenant } of memberships) {
+      companies.push({
+        tenantId: tenant._id,
+        companyName: tenant.name,
+        defaultCurrency: tenant.defaultCurrency,
+        role: membership.role,
+        // Brand managers, admins, and sales staff their brand manager lets edit products.
+        canEditCatalogue: (await catalogueEditScope(ctx, membership)) !== false
+      });
+    }
 
     return {
       state: memberships.length > 0 ? ("active" as const) : ("awaiting_access" as const),
@@ -30,12 +42,7 @@ export const viewerContext = query({
         photoUrl: profile.photoStorageId ? await ctx.storage.getUrl(profile.photoStorageId) : null,
         profileComplete: profileComplete(profile)
       },
-      companies: memberships.map(({ membership, tenant }) => ({
-        tenantId: tenant._id,
-        companyName: tenant.name,
-        defaultCurrency: tenant.defaultCurrency,
-        role: membership.role
-      }))
+      companies
     };
   }
 });

@@ -13,6 +13,7 @@ import { DraftNotice, LanguagePicker, useT, type MessageKey } from "@/lib/i18n";
 const TABS: { href: string; label: MessageKey }[] = [
   { href: "/", label: "customer.tabHome" },
   { href: "/my-requests", label: "customer.tabRecommendations" },
+  { href: "/my-orders", label: "customer.tabOrders" },
   { href: "/estimate", label: "customer.tabPowerCheck" },
   { href: "/estimate/upgrade", label: "customer.tabUpgradeCheck" },
   { href: "/profile", label: "customer.tabProfile" }

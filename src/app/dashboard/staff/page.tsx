@@ -18,13 +18,17 @@ function RoleSelect({
   id,
   value,
   onChange,
-  disabled
+  disabled,
+  options
 }: {
   id: string;
   value: string;
   onChange: (role: Role) => void;
   disabled?: boolean;
+  /** The roles this person may give (null: every role, for the super admin). */
+  options?: readonly string[] | null;
 }) {
+  const roles = (options ?? ROLE_OPTIONS) as Role[];
   return (
     <select
       id={id}
@@ -32,7 +36,8 @@ function RoleSelect({
       disabled={disabled}
       onChange={(e) => onChange(e.target.value as Role)}
     >
-      {ROLE_OPTIONS.map((role) => (
+      {!roles.includes(value as Role) ? <option value={value}>{ROLE_LABELS[value] ?? value}</option> : null}
+      {roles.map((role) => (
         <option key={role} value={role}>
           {ROLE_LABELS[role]}
         </option>
@@ -41,10 +46,19 @@ function RoleSelect({
   );
 }
 
-function AddStaff({ tenantId }: { tenantId: Id<"tenants"> }) {
+/** Who someone in a role can report to: sales agents to a sales or brand manager; sales managers and technicians to a brand manager. */
+function managerChoices(role: string, staff: StaffRow[] | undefined) {
+  const wanted = role === "sales_agent" ? ["sales_manager", "brand_manager"] : role === "sales_manager" || role === "technician" ? ["brand_manager"] : [];
+  return (staff ?? []).filter((p) => p.status === "active" && wanted.includes(p.role));
+}
+
+function AddStaff({ tenantId, context }: { tenantId: Id<"tenants">; context: TeamContext }) {
   const grant = useMutation(api.staff.grantAccess);
+  const staff = useQuery(api.staff.listStaff, { tenantId });
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("sales_agent");
+  const [manager, setManager] = useState("");
+  const managers = managerChoices(role, staff).filter((m) => !m.isSelf);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -53,7 +67,7 @@ function AddStaff({ tenantId }: { tenantId: Id<"tenants"> }) {
     setBusy(true);
     setNotice(null);
     try {
-      const result = await grant({ tenantId, email, role });
+      const result = await grant({ tenantId, email, role, managerUserId: (manager || undefined) as Id<"userProfiles"> | undefined });
       const who = email.trim().toLowerCase();
       setNotice({
         ok: true,
@@ -71,10 +85,11 @@ function AddStaff({ tenantId }: { tenantId: Id<"tenants"> }) {
 
   return (
     <form className="panel-form" onSubmit={submit}>
-      <h2>Add a staff member</h2>
+      <h2>{context.isAdmin ? "Add a staff member" : "Add someone to your team"}</h2>
       <p className="hint">
         Enter their work email and role. If they already have an account they get access now; if not, the email is
-        invited and only an invited email can create an account. Accounts are for staff only for now.
+        invited and only an invited email can create a staff login.
+        {context.isAdmin ? null : <> Your team sees your brands: <strong>{context.brands?.join(", ") || "none yet"}</strong>.</>}
       </p>
       <label htmlFor="staff-email">Work email</label>
       <input
@@ -86,7 +101,18 @@ function AddStaff({ tenantId }: { tenantId: Id<"tenants"> }) {
         onChange={(e) => setEmail(e.target.value)}
       />
       <label htmlFor="staff-role">Role</label>
-      <RoleSelect id="staff-role" value={role} onChange={setRole} />
+      <RoleSelect id="staff-role" value={role} onChange={(r) => { setRole(r); setManager(""); }} options={context.roleOptions} />
+      {managers.length > 0 ? (
+        <>
+          <label htmlFor="staff-manager">Reports to</label>
+          <select id="staff-manager" value={manager} onChange={(e) => setManager(e.target.value)}>
+            <option value="">{context.isAdmin ? "Nobody (company staff)" : "Me"}</option>
+            {managers.map((m) => (
+              <option key={m.userId} value={m.userId}>{m.displayName} ({ROLE_LABELS[m.role]})</option>
+            ))}
+          </select>
+        </>
+      ) : null}
       {notice ? (
         <p className={notice.ok ? "form-success" : "auth-message"} role="status">
           {notice.text}
@@ -161,12 +187,12 @@ function BrandAccess({
   if (!person.brands) return null;
 
   const nameOf = (key: string) => choices.find((c) => c.key === key)?.name ?? key;
-  const isAgent = person.role === "sales_agent";
-  const limit = isAgent && manager?.brands ? manager.brands.effective : null;
+  const limit = manager?.brands ? manager.brands.effective : null;
   const usingDefault = person.brands.chosen === null;
   const effective = person.brands.effective;
   const summary = effective === null ? "every brand" : effective.length ? effective.map(nameOf).join(", ") : "no brands";
-  const defaultLabel = isAgent && manager ? `same as ${manager.displayName}` : `${defaultBrands.map(nameOf).join(", ")} only`;
+  const defaultLabel = person.role === "brand_manager" ? "none" : manager ? `same as ${manager.displayName}` : `${defaultBrands.map(nameOf).join(", ")} only`;
+  if (person.role === "technician" && !manager) return null;
 
   function start() {
     setPicked(person.brands!.effective ?? []);
@@ -224,7 +250,7 @@ function BrandAccess({
             <button type="button" className="button button-small" disabled={busy || picked.length === 0} onClick={() => save(picked)}>
               {busy ? "Saving…" : "Save brands"}
             </button>
-            {!usingDefault ? (
+            {!usingDefault && person.role !== "brand_manager" ? (
               <button type="button" className="button button-small button-secondary" disabled={busy} onClick={() => save(null)}>
                 Use default ({defaultLabel})
               </button>
@@ -239,12 +265,13 @@ function BrandAccess({
   );
 }
 
-function StaffList({ tenantId }: { tenantId: Id<"tenants"> }) {
+function StaffList({ tenantId, context }: { tenantId: Id<"tenants">; context: TeamContext }) {
   const staff = useQuery(api.staff.listStaff, { tenantId });
   const changeRole = useMutation(api.staff.changeRole);
   const setAccess = useMutation(api.staff.setAccess);
   const setManager = useMutation(api.staff.setManager);
   const setBrands = useMutation(api.staff.setBrands);
+  const setCatalogueEditor = useMutation(api.staff.setCatalogueEditor);
   const brandChoices = useQuery(api.staff.brandChoices, { tenantId });
   const [error, setError] = useState("");
 
@@ -258,11 +285,10 @@ function StaffList({ tenantId }: { tenantId: Id<"tenants"> }) {
   }
 
   if (!staff) return <p className="muted">Loading staff…</p>;
-  const managers = staff.filter((p) => p.role === "sales_manager" && p.status === "active");
 
   return (
     <section aria-labelledby="staff-heading" className="workspace-section">
-      <h2 id="staff-heading">Staff ({staff.length})</h2>
+      <h2 id="staff-heading">{context.isAdmin ? "Staff" : "Your team"} ({staff.length})</h2>
       {error ? (
         <p className="auth-message" role="alert">
           {error}
@@ -277,10 +303,21 @@ function StaffList({ tenantId }: { tenantId: Id<"tenants"> }) {
                 {person.isSelf ? " (you)" : ""}
               </span>
               <span className="record-meta">{person.email}</span>
-              {person.role === "sales_manager" ? (
+              <span className="record-meta">{ROLE_LABELS[person.role] ?? person.role}</span>
+              {person.role === "sales_manager" || person.role === "brand_manager" ? (
                 <span className="record-meta">
-                  Team: {staff.filter((p) => p.managerUserId === person.userId).map((p) => p.displayName).join(", ") || "no agents yet"}
+                  Team: {staff.filter((p) => p.managerUserId === person.userId).map((p) => p.displayName).join(", ") || "nobody yet"}
                 </span>
+              ) : null}
+              {(person.role === "sales_manager" || person.role === "sales_agent") && person.teamLeadUserId ? (
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={person.canEditCatalogue}
+                    onChange={(e) => run(() => setCatalogueEditor({ membershipId: person.membershipId, canEdit: e.target.checked }))}
+                  />{" "}
+                  May edit our products (photos, prices, specs)
+                </label>
               ) : null}
               {person.status !== "active" ? (
                 <span className="pill pill-warn">{person.status}</span>
@@ -288,7 +325,7 @@ function StaffList({ tenantId }: { tenantId: Id<"tenants"> }) {
               {person.brands && brandChoices ? (
                 <BrandAccess
                   person={person}
-                  manager={staff.find((m) => m.userId === person.managerUserId && m.role === "sales_manager") ?? null}
+                  manager={staff.find((m) => m.userId === person.managerUserId && (m.role === "sales_manager" || m.role === "brand_manager")) ?? null}
                   choices={brandChoices.brands}
                   defaultBrands={brandChoices.defaultBrands}
                   onSave={async (brands) => { await setBrands({ membershipId: person.membershipId, brands }); }}
@@ -303,9 +340,10 @@ function StaffList({ tenantId }: { tenantId: Id<"tenants"> }) {
                 id={`role-${person.membershipId}`}
                 value={person.role}
                 disabled={person.isSelf}
+                options={context.roleOptions}
                 onChange={(role) => run(() => changeRole({ membershipId: person.membershipId, role }))}
               />
-              {person.role === "sales_agent" ? (
+              {managerChoices(person.role, staff).filter((m) => m.userId !== person.userId).length > 0 ? (
                 <>
                   <label className="visually-hidden" htmlFor={`mgr-${person.membershipId}`}>Manager for {person.displayName}</label>
                   <select
@@ -313,9 +351,9 @@ function StaffList({ tenantId }: { tenantId: Id<"tenants"> }) {
                     value={person.managerUserId ?? ""}
                     onChange={(e) => run(() => setManager({ membershipId: person.membershipId, managerUserId: (e.target.value || null) as Id<"userProfiles"> | null }))}
                   >
-                    <option value="">No manager</option>
-                    {managers.map((m) => (
-                      <option key={m.userId} value={m.userId}>Manager: {m.displayName}</option>
+                    {context.isAdmin || !person.managerUserId ? <option value="">No manager</option> : null}
+                    {managerChoices(person.role, staff).filter((m) => m.userId !== person.userId).map((m) => (
+                      <option key={m.userId} value={m.userId}>Reports to: {m.displayName}</option>
                     ))}
                   </select>
                 </>
@@ -344,16 +382,24 @@ function StaffList({ tenantId }: { tenantId: Id<"tenants"> }) {
   );
 }
 
+type TeamContext = FunctionReturnType<typeof api.staff.teamContext>;
+
+function StaffScreens({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const context = useQuery(api.staff.teamContext, { tenantId });
+  if (!context) return <p className="muted">Loading…</p>;
+  return (
+    <>
+      <AddStaff tenantId={tenantId} context={context} />
+      <StaffList tenantId={tenantId} context={context} />
+    </>
+  );
+}
+
 export default function StaffPage() {
   return (
     <ConfiguredOnly>
-      <CompanyPage title="Staff & roles" allowedRoles={["super_admin"]}>
-        {(company) => (
-          <>
-            <AddStaff tenantId={company.tenantId} />
-            <StaffList tenantId={company.tenantId} />
-          </>
-        )}
+      <CompanyPage title="Staff & roles" allowedRoles={["super_admin", "brand_manager"]}>
+        {(company) => <StaffScreens tenantId={company.tenantId} />}
       </CompanyPage>
     </ConfiguredOnly>
   );
