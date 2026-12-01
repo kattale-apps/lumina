@@ -18,6 +18,17 @@ const PART_EMOJI: [RegExp, string][] = [
   [/appliance|fridge|fan|tv/i, "📺"]
 ];
 
+/**
+ * Battery types are drawn as a full battery in their own colour (emojis cannot be recoloured):
+ * light blue lithium, green AGM, red gel, lead-acid and other batteries. Not battery chargers.
+ */
+export function partBattery(part: string): { fill: string; edge: string } | null {
+  if (/charger/i.test(part) || !/batter/i.test(part)) return null;
+  if (/lithium/i.test(part)) return { fill: "#7dd3fc", edge: "#0284c7" };
+  if (/agm/i.test(part)) return { fill: "#4ade80", edge: "#15803d" };
+  return { fill: "#f87171", edge: "#b91c1c" };
+}
+
 /** The emoji for a part category, e.g. "☀️" for Solar panels. */
 export function partEmoji(part: string) {
   for (const [pattern, emoji] of PART_EMOJI) if (pattern.test(part)) return emoji;
@@ -33,7 +44,8 @@ const BRAND_COLOURS = [
   "#a21caf", "#4d7c0f", "#4338ca", "#b45309", "#334155", "#9f1239"
 ];
 
-const keyOf = (brand: string) => brand.trim().replace(/\s+/g, " ").toLowerCase();
+/** The same key the server uses for a brand: "DEYE", "Deye" and "deye " are one brand. */
+export const keyOf = (brand: string) => brand.trim().replace(/\s+/g, " ").toLowerCase();
 
 function hashed(key: string) {
   let hash = 0;

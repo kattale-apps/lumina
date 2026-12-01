@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { CustomerShell } from "@/components/CustomerShell";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { brandColours, partEmoji } from "@/lib/shopLook";
+import { brandColours, keyOf } from "@/lib/shopLook";
+import { PartIcon } from "@/components/PartIcon";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../../convex/_generated/api";
@@ -30,12 +31,13 @@ function money(minor: number, exponent: number, currency: string) {
 }
 
 /** A product's storefront page: photos, price, specifications, warranty and spec sheets. */
-function ProductDetails({ productId, onClose, onAdd, inCart, brandColour }: {
+function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf }: {
   productId: string;
   onClose: () => void;
   onAdd: () => void;
   inCart: boolean;
   brandColour: (brand: string) => string;
+  logoOf: (brand: string) => string | undefined;
 }) {
   const t = useT();
   const page = useQuery(api.shop.productPage, { productId: productId as Id<"products"> });
@@ -69,7 +71,7 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour }: {
                 ) : null}
               </div>
             ) : null}
-            <p className="eyebrow"><span className="brand-name" style={{ "--brand": brandColour(page.brand) } as CSSProperties}>{page.brand}</span> · {partEmoji(page.category)} {page.category}</p>
+            <p className="eyebrow">{logoOf(page.brand) ? <img className="brand-logo-inline" src={logoOf(page.brand)} alt="" /> : null}<span className="brand-name" style={{ "--brand": brandColour(page.brand) } as CSSProperties}>{page.brand}</span> · <PartIcon part={page.category} /> {page.category}</p>
             <h2>{page.name}</h2>
             <p className="muted">{page.model} · {page.sku}</p>
             <p className="stat-value">{page.priceMinor !== null && page.currency ? money(page.priceMinor, page.exponent, page.currency) : t("shop.priceOnRequest")}</p>
@@ -175,6 +177,9 @@ function Shop() {
   const parts = useMemo(() => [...new Set((data?.products ?? []).map((p) => p.type))].sort(byPartOrder), [data]);
   // Every brand in the catalogue takes its own colour, kept while filtering.
   const brandColour = useMemo(() => brandColours((data?.products ?? []).map((p) => p.brand)), [data]);
+  // Brand logos set by the super admin or the brand's manager.
+  const logos = useQuery(api.brandLogos.shopLogos, {});
+  const logoOf = (b: string) => logos?.[keyOf(b)];
   // Brands follow the chosen part, so a brand chip never leads to an empty list.
   const brands = useMemo(
     () => [...new Set((data?.products ?? []).filter((p) => !part || p.type === part).map((p) => p.brand))].sort(),
@@ -300,7 +305,10 @@ function Shop() {
   return (
     <>
       <p className="eyebrow">{data.companyName.toUpperCase()}</p>
-      <h1>{brand ? t("shop.brandStore", { brand }) : t("shop.title")}</h1>
+      <h1 className={brand && logoOf(brand) ? "brand-store-title" : undefined}>
+        {brand && logoOf(brand) ? <img className="brand-store-logo" src={logoOf(brand)} alt="" /> : null}
+        {brand ? t("shop.brandStore", { brand }) : t("shop.title")}
+      </h1>
       <p className="muted">{brand ? t("shop.brandStoreIntro", { brand }) : t("shop.intro")}</p>
 
       {placed ? (
@@ -331,7 +339,7 @@ function Shop() {
         <div className="quick-row shop-parts" role="group" aria-label={t("shop.part")}>
           <button type="button" className={`chip part-chip${part === "" ? " chip-on" : ""}`} aria-pressed={part === ""} onClick={() => pickPart("")}><span aria-hidden="true">🛒</span> {t("shop.allParts")}</button>
           {parts.map((x) => (
-            <button key={x} type="button" className={`chip part-chip${part === x ? " chip-on" : ""}`} aria-pressed={part === x} onClick={() => pickPart(x)}><span aria-hidden="true">{partEmoji(x)}</span> {x}</button>
+            <button key={x} type="button" className={`chip part-chip${part === x ? " chip-on" : ""}`} aria-pressed={part === x} onClick={() => pickPart(x)}><PartIcon part={x} /> {x}</button>
           ))}
         </div>
       ) : null}
@@ -340,7 +348,7 @@ function Shop() {
         <div className="quick-row shop-brands" role="group" aria-label={t("shop.brand")}>
           <button type="button" className={`chip brand-chip brand-chip-all${brand === "" ? " brand-chip-on" : ""}`} aria-pressed={brand === ""} onClick={() => pickBrand("")}>{t("shop.allBrands")}</button>
           {brands.map((b) => (
-            <button key={b} type="button" className={`chip brand-chip${brand === b ? " brand-chip-on" : ""}`} style={{ "--brand": brandColour(b) } as CSSProperties} aria-pressed={brand === b} onClick={() => pickBrand(b)}>{b}</button>
+            <button key={b} type="button" className={`chip brand-chip${brand === b ? " brand-chip-on" : ""}`} style={{ "--brand": brandColour(b) } as CSSProperties} aria-pressed={brand === b} onClick={() => pickBrand(b)}>{logoOf(b) ? <img className="brand-chip-logo" src={logoOf(b)} alt="" /> : null}{b}</button>
           ))}
         </div>
       ) : null}
@@ -410,6 +418,7 @@ function Shop() {
           productId={detailId}
           inCart={Boolean(cart[detailId])}
           brandColour={brandColour}
+          logoOf={logoOf}
           onClose={() => setDetailId(null)}
           onAdd={() => { setPlaced(null); setCart((c) => ({ ...c, [detailId]: c[detailId] ?? 1 })); }}
         />

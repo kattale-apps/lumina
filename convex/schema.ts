@@ -1140,6 +1140,19 @@ export default defineSchema({
     .index("by_tenant_time", ["tenantId", "createdAt"])
     .index("by_customer_time", ["customerAccountId", "createdAt"])
     .index("by_tenant_phone_time", ["tenantId", "customerPhone", "createdAt"]),
+  // A brand's logo, shown on its shop buttons and store. Set by the super admin or the brand's manager.
+  brandLogos: defineTable({
+    tenantId: v.id("tenants"),
+    // Brand key (trimmed, single-spaced, lower case), so "DEYE" and "Deye" share one logo.
+    key: v.string(),
+    storageId: v.id("_storage"),
+    contentType: v.string(),
+    updatedAt: v.number(),
+    updatedBy: v.string()
+  })
+    .index("by_tenant", ["tenantId"])
+    .index("by_tenant_key", ["tenantId", "key"]),
+
   // A brand team's technicians' WhatsApp numbers, set by its brand manager. Customers' product
   // problems with the team's brands go to each technician in turn.
   brandSupport: defineTable({

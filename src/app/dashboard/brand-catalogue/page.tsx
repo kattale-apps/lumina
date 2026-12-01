@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -359,6 +359,74 @@ function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; da
   );
 }
 
+/** Brand logos for the shop's brand buttons and stores: the super admin for every brand, a brand manager for theirs. */
+function BrandLogos({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const brands = useQuery(api.brandLogos.editableBrands, { tenantId });
+  const uploadUrl = useMutation(api.brandLogos.logoUploadUrl);
+  const setLogo = useAction(api.brandLogos.setLogo);
+  const removeLogo = useMutation(api.brandLogos.removeLogo);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  if (!brands || brands.length === 0) return null;
+
+  async function upload(brand: string, file: File | undefined) {
+    if (!file) return;
+    setBusy(brand);
+    setNotice(null);
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error("A logo can be at most 2 MB.");
+      const url = await uploadUrl({ tenantId, brand });
+      const response = await fetch(url, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+      if (!response.ok) throw new Error("The upload failed. Please try again.");
+      const { storageId } = (await response.json()) as { storageId: Id<"_storage"> };
+      await setLogo({ tenantId, brand, storageId });
+      setNotice({ ok: true, text: `Logo saved for ${brand}. The shop shows it now.` });
+    } catch (e) {
+      setNotice({ ok: false, text: e instanceof Error && !("data" in e) ? e.message : errorMessage(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="workspace-section">
+      <h3>Brand logos</h3>
+      <p className="hint">Shown on each brand&apos;s button and store in the shop. PNG, JPEG or WebP up to 2 MB; a wide logo on a plain or see-through background looks best.</p>
+      <ul className="record-list">
+        {brands.map((b) => (
+          <li key={b.key} className="record-card brand-logo-row">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {b.logoUrl ? <img className="brand-logo-preview" src={b.logoUrl} alt={`${b.name} logo`} /> : <span className="brand-logo-preview brand-thumb-empty" aria-hidden="true">🏷️</span>}
+            <div>
+              <span className="record-title">{b.name}</span>
+              <span className="record-meta">{b.products} product{b.products === 1 ? "" : "s"}{b.logoUrl ? "" : " · no logo yet"}</span>
+            </div>
+            <div className="record-actions">
+              <label className="button button-small" aria-disabled={busy === b.name}>
+                {busy === b.name ? "Uploading…" : b.logoUrl ? "Change logo" : "Upload logo"}
+                <input
+                  className="visually-hidden"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={busy !== null}
+                  onChange={(e) => { void upload(b.name, e.target.files?.[0]); e.target.value = ""; }}
+                />
+              </label>
+              {b.logoUrl ? (
+                <button type="button" className="button button-small button-secondary" disabled={busy !== null} onClick={async () => {
+                  setNotice(null);
+                  try { await removeLogo({ tenantId, brand: b.name }); } catch (e) { setNotice({ ok: false, text: errorMessage(e) }); }
+                }}>Remove</button>
+              ) : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <NoticeText notice={notice} />
+    </section>
+  );
+}
+
 function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
   const data = useQuery(api.brandCatalogue.myProducts, { tenantId });
   const [search, setSearch] = useState("");
@@ -382,6 +450,7 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
           : "Every brand. "}
         What you change here is what customers see in the shop: photos, price, specifications, warranty and spec sheets.
       </p>
+      {data.role === "super_admin" || data.role === "brand_manager" ? <BrandLogos tenantId={tenantId} /> : null}
       <NewProduct tenantId={tenantId} data={data} onCreated={(id) => setOpenId(id)} />
       <div className="upload-row">
         <label className="visually-hidden" htmlFor="bc-search">Search</label>
