@@ -41,18 +41,29 @@ async function supportOwner(ctx: QueryCtx, tenantId: Id<"tenants">, ownerUserId:
     throw new ConvexError("You can only set your own team's support numbers.");
   }
   if (!owner || owner.role !== "brand_manager") throw new ConvexError("Choose a brand manager.");
-  return { profile, owner };
+  return { profile, owner, isAdmin: membership.role === "super_admin" };
 }
 
-/** A brand manager's technicians' numbers, and the technicians in their team who can be linked. */
+async function supportRow(ctx: QueryCtx, tenantId: Id<"tenants">, ownerUserId: Id<"userProfiles">) {
+  return await ctx.db
+    .query("brandSupport")
+    .withIndex("by_tenant_owner", (q) => q.eq("tenantId", tenantId).eq("ownerUserId", ownerUserId))
+    .unique();
+}
+
+const numberView = (t: Doc<"brandSupport">["technicians"][number]) => ({
+  name: t.name,
+  number: t.number,
+  userId: t.userId ?? null,
+  active: Boolean(t.active)
+});
+
+/** A brand manager's technicians' numbers (with which are active), and the technicians in their team. */
 export const getSupport = query({
   args: { tenantId: v.id("tenants"), ownerUserId: v.optional(v.id("userProfiles")) },
   handler: async (ctx, args) => {
-    const { owner } = await supportOwner(ctx, args.tenantId, args.ownerUserId);
-    const row = await ctx.db
-      .query("brandSupport")
-      .withIndex("by_tenant_owner", (q) => q.eq("tenantId", args.tenantId).eq("ownerUserId", owner.userId))
-      .unique();
+    const { owner, isAdmin } = await supportOwner(ctx, args.tenantId, args.ownerUserId);
+    const row = await supportRow(ctx, args.tenantId, owner.userId);
     const scope = await scopeForMembership(ctx, owner);
     const team = await ctx.db
       .query("memberships")
@@ -65,23 +76,38 @@ export const getSupport = query({
       if (p) technicians.push({ userId: p._id, name: p.displayName || p.email || "Technician" });
     }
     return {
+      // The super admin activates numbers; a brand manager sees whether theirs are active yet.
+      canActivate: isAdmin,
       brands: scope ? [...scope].sort() : [],
-      numbers: (row?.technicians ?? []).map((t) => ({ name: t.name, number: t.number, userId: t.userId ?? null })),
+      numbers: (row?.technicians ?? []).map(numberView),
       team: technicians.sort((a, b) => a.name.localeCompare(b.name))
     };
   }
 });
 
-/** Replaces a brand team's technician numbers. An empty list sends its customers to customer care. */
+/**
+ * Replaces a brand team's technician numbers. A brand manager's new or changed numbers wait for the
+ * super admin to activate them (an unchanged number keeps its state); numbers the super admin
+ * enters are active unless they untick them. An empty list sends customers to customer care.
+ */
 export const setSupport = mutation({
   args: {
     tenantId: v.id("tenants"),
     ownerUserId: v.optional(v.id("userProfiles")),
-    technicians: v.array(v.object({ name: v.string(), number: v.string(), userId: v.optional(v.id("userProfiles")) }))
+    technicians: v.array(v.object({
+      name: v.string(),
+      number: v.string(),
+      userId: v.optional(v.id("userProfiles")),
+      // Super admin only; ignored for a brand manager.
+      active: v.optional(v.boolean())
+    }))
   },
   handler: async (ctx, args) => {
-    const { profile, owner } = await supportOwner(ctx, args.tenantId, args.ownerUserId);
+    const { profile, owner, isAdmin } = await supportOwner(ctx, args.tenantId, args.ownerUserId);
     if (args.technicians.length > MAX_TECHNICIANS) throw new ConvexError(`At most ${MAX_TECHNICIANS} numbers.`);
+    const row = await supportRow(ctx, args.tenantId, owner.userId);
+    const before = new Map((row?.technicians ?? []).map((t) => [t.number, t]));
+    const now = Date.now();
     const seen = new Set<string>();
     const technicians = [];
     for (const [i, t] of args.technicians.entries()) {
@@ -97,24 +123,83 @@ export const setSupport = mutation({
       }
       const name = t.name.trim() || (t.userId ? (await ctx.db.get(t.userId))?.displayName ?? "" : "");
       if (!name) throw new ConvexError(`Number ${i + 1}: give it a name, e.g. the technician's name.`);
-      technicians.push({ name: name.slice(0, 60), number, userId: t.userId });
+      const previous = before.get(number);
+      const active = isAdmin ? t.active ?? true : Boolean(previous?.active);
+      technicians.push({
+        name: name.slice(0, 60),
+        number,
+        userId: t.userId,
+        active,
+        activatedAt: active ? (previous?.active ? previous.activatedAt : now) : undefined
+      });
     }
-    const row = await ctx.db
-      .query("brandSupport")
-      .withIndex("by_tenant_owner", (q) => q.eq("tenantId", args.tenantId).eq("ownerUserId", owner.userId))
-      .unique();
-    const fields = { technicians, updatedAt: Date.now(), updatedBy: profile.authSubject };
+    const fields = { technicians, updatedAt: now, updatedBy: profile.authSubject };
     const id = row
       ? (await ctx.db.patch(row._id, fields), row._id)
       : await ctx.db.insert("brandSupport", { tenantId: args.tenantId, ownerUserId: owner.userId, turn: 0, ...fields });
+    const waiting = technicians.filter((t) => !t.active).length;
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId,
       action: "support.numbers_set",
       entityType: "brandSupport",
       entityId: id,
-      summary: `${technicians.length} technician WhatsApp number(s) for customer support.`
+      summary: `${technicians.length} technician WhatsApp number(s) for customer support${waiting ? `, ${waiting} waiting for activation` : ""}.`
     });
-    return { count: technicians.length };
+    return { count: technicians.length, waiting };
+  }
+});
+
+/** The super admin activates (or deactivates) one technician number for customers' problems. */
+export const setNumberActive = mutation({
+  args: { tenantId: v.id("tenants"), ownerUserId: v.id("userProfiles"), number: v.string(), active: v.boolean() },
+  handler: async (ctx, args) => {
+    const { profile } = await requireTenantMembership(ctx, args.tenantId, ["super_admin"]);
+    const row = await supportRow(ctx, args.tenantId, args.ownerUserId);
+    const number = whatsappDigits(args.number);
+    const index = row && number ? row.technicians.findIndex((t) => t.number === number) : -1;
+    if (!row || index < 0) throw new ConvexError("That number is not in this team's list.");
+    const current = row.technicians[index];
+    if (Boolean(current.active) === args.active) return { changed: false };
+    const technicians = row.technicians.map((t, i) =>
+      i === index ? { ...t, active: args.active, activatedAt: args.active ? Date.now() : undefined } : t
+    );
+    await ctx.db.patch(row._id, { technicians, updatedAt: Date.now(), updatedBy: profile.authSubject });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId,
+      action: args.active ? "support.number_activated" : "support.number_deactivated",
+      entityType: "brandSupport",
+      entityId: row._id,
+      summary: `${current.name} (+${current.number}) ${args.active ? "activated" : "deactivated"} for customers' product problems.`
+    });
+    return { changed: true };
+  }
+});
+
+/** Super admin: every brand manager's support numbers, with how many wait for activation. */
+export const supportOverview = query({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    await requireTenantMembership(ctx, args.tenantId, ["super_admin"]);
+    const managers = await ctx.db
+      .query("memberships")
+      .withIndex("by_tenant_role", (q) => q.eq("tenantId", args.tenantId).eq("role", "brand_manager"))
+      .collect();
+    const out = [];
+    for (const m of managers) {
+      if (m.status !== "active") continue;
+      const p = await ctx.db.get(m.userId);
+      const row = await supportRow(ctx, args.tenantId, m.userId);
+      const scope = await scopeForMembership(ctx, m);
+      const numbers = (row?.technicians ?? []).map(numberView);
+      out.push({
+        userId: m.userId,
+        name: p?.displayName || p?.email || "Brand manager",
+        brands: scope ? [...scope].sort() : [],
+        numbers,
+        waiting: numbers.filter((n) => !n.active).length
+      });
+    }
+    return out.sort((a, b) => b.waiting - a.waiting || a.name.localeCompare(b.name));
   }
 });
 
@@ -133,19 +218,30 @@ async function customerContext(ctx: QueryCtx) {
   return { settings, tenant: tenant?.status === "active" ? tenant : null, profile, account };
 }
 
-/** The next technician of the brand team covering this brand (they take turns), if any. */
-async function nextTechnician(ctx: MutationCtx, tenantId: Id<"tenants">, brand: string) {
+/**
+ * The brand team covering this brand that has active (super-admin-activated) technician numbers,
+ * with those numbers. Read only.
+ */
+export async function activeSupportFor(ctx: QueryCtx, tenantId: Id<"tenants">, brand: string) {
   const rows = await ctx.db.query("brandSupport").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).collect();
   for (const row of rows) {
-    if (row.technicians.length === 0) continue;
+    const active = row.technicians.filter((t) => t.active);
+    if (active.length === 0) continue;
     const owner = await membershipOf(ctx, tenantId, row.ownerUserId);
     if (!owner || owner.status !== "active" || owner.role !== "brand_manager") continue;
     if (!inScope(await scopeForMembership(ctx, owner), { brand })) continue;
-    const technician = row.technicians[row.turn % row.technicians.length];
-    await ctx.db.patch(row._id, { turn: row.turn + 1 });
-    return technician;
+    return { row, active };
   }
   return null;
+}
+
+/** The next active technician of the brand team covering this brand (they take turns), if any. */
+async function nextTechnician(ctx: MutationCtx, tenantId: Id<"tenants">, brand: string) {
+  const found = await activeSupportFor(ctx, tenantId, brand);
+  if (!found) return null;
+  const technician = found.active[found.row.turn % found.active.length];
+  await ctx.db.patch(found.row._id, { turn: found.row.turn + 1 });
+  return { name: technician.name, number: technician.number, userId: technician.userId };
 }
 
 /**

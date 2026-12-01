@@ -68,11 +68,25 @@ describe("brand support and customers' product problems", () => {
       tenantId: c.tenantId,
       technicians: [{ name: "", number: "0772 000001", userId: c.people["tech@acme.ug"].profileId }, { name: "Field tech", number: "+256 772 000002" }]
     });
-    expect((await c.bm.query(api.support.getSupport, { tenantId: c.tenantId })).numbers.map((n) => [n.name, n.number])).toEqual([
-      ["tech", "256772000001"], ["Field tech", "256772000002"]
+    // A brand manager's numbers wait for the super admin before customers' problems reach them.
+    expect((await c.bm.query(api.support.getSupport, { tenantId: c.tenantId })).numbers.map((n) => [n.name, n.number, n.active])).toEqual([
+      ["tech", "256772000001", false], ["Field tech", "256772000002", false]
     ]);
-
     const report = (productId: Id<"products">) => c.buyer.mutation(api.support.reportIssue, { orderId: c.orderId, productId, description: "Not charging" });
+    expect((await report(c.deye)).whatsapp).toBe("256700999999");
+    const itemSupport = async () => (await c.buyer.query(api.shop.myOrders, {}))[0].items.map((i) => [i.brand, i.support]);
+    expect(await itemSupport()).toEqual([["Deye", "care"], ["Lumina", "care"]]);
+    expect(await c.asOwner.query(api.support.supportOverview, { tenantId: c.tenantId })).toEqual([
+      expect.objectContaining({ name: "deye", brands: ["deye"], waiting: 2 })
+    ]);
+    // Only the super admin activates.
+    const bmId = c.people["deye@acme.ug"].profileId;
+    await expect(c.bm.mutation(api.support.setNumberActive, { tenantId: c.tenantId, ownerUserId: bmId, number: "0772 000001", active: true })).rejects.toThrow(/role/);
+    for (const number of ["0772 000001", "0772 000002"]) {
+      await c.asOwner.mutation(api.support.setNumberActive, { tenantId: c.tenantId, ownerUserId: bmId, number, active: true });
+    }
+    expect(await itemSupport()).toEqual([["Deye", "technician"], ["Lumina", "care"]]);
+
     const first = await report(c.deye);
     expect(first).toMatchObject({ whatsapp: "256772000001", sentToName: "tech" });
     expect(first.text).toContain("Panel DEYE-1 (Deye DEYE-1)");
@@ -80,6 +94,23 @@ describe("brand support and customers' product problems", () => {
     expect(first.text).toContain("Problem: Not charging");
     expect((await report(c.deye)).whatsapp).toBe("256772000002");
     expect((await report(c.deye)).whatsapp).toBe("256772000001");
+    // The brand manager changes one number: the new one waits; the unchanged one stays active.
+    await c.bm.mutation(api.support.setSupport, {
+      tenantId: c.tenantId,
+      technicians: [{ name: "tech", number: "0772 000001", userId: c.people["tech@acme.ug"].profileId }, { name: "Field tech", number: "0772 000009" }]
+    });
+    expect((await c.bm.query(api.support.getSupport, { tenantId: c.tenantId })).numbers.map((n) => n.active)).toEqual([true, false]);
+    expect((await report(c.deye)).whatsapp).toBe("256772000001");
+    expect((await report(c.deye)).whatsapp).toBe("256772000001");
+    // Numbers the super admin enters are active at once, unless they untick them.
+    await c.asOwner.mutation(api.support.setSupport, {
+      tenantId: c.tenantId, ownerUserId: bmId,
+      technicians: [{ name: "HQ", number: "0772 000005" }, { name: "Spare", number: "0772 000006", active: false }]
+    });
+    expect((await c.asOwner.query(api.support.getSupport, { tenantId: c.tenantId, ownerUserId: bmId })).numbers.map((n) => [n.name, n.active])).toEqual([
+      ["HQ", true], ["Spare", false]
+    ]);
+    expect((await report(c.deye)).whatsapp).toBe("256772000005");
     // Lumina has no brand team with technicians: customer care.
     expect(await report(c.lumina)).toMatchObject({ whatsapp: "256700999999", sentToName: "Acme Solar customer care" });
   });
@@ -106,7 +137,7 @@ describe("brand support and customers' product problems", () => {
     // The super admin can set any brand manager's numbers.
     expect(await c.asOwner.mutation(api.support.setSupport, {
       tenantId: c.tenantId, ownerUserId: c.people["deye@acme.ug"].profileId, technicians: [{ name: "HQ", number: "0772 000004" }]
-    })).toEqual({ count: 1 });
+    })).toEqual({ count: 1, waiting: 0 });
   });
 
   test("each team sees and updates its own brands' problems; the customer sees where they stand", async () => {

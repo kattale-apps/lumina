@@ -109,6 +109,8 @@ export const en = {
   "orders.warranty": "Warranty: {months} months",
   "orders.noWarranty": "Ask us about the warranty",
   "orders.report": "Report a problem",
+  "orders.supportTechnician": "Problems with it go to {brand}'s technician on WhatsApp",
+  "orders.supportCare": "Problems with it go to our customer care on WhatsApp",
   "orders.whatIsWrong": "What is wrong with the {name}?",
   "orders.problemPlaceholder": "For example: it stopped charging yesterday and shows error F12.",
   "orders.sendReport": "Send to the brand's technician",

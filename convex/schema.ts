@@ -1146,7 +1146,15 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     // The brand manager whose team (and brands) this is.
     ownerUserId: v.id("userProfiles"),
-    technicians: v.array(v.object({ name: v.string(), number: v.string(), userId: v.optional(v.id("userProfiles")) })),
+    // Only numbers the super admin has activated receive customers' problems. A number a brand
+    // manager adds or changes waits for activation; numbers the super admin enters start active.
+    technicians: v.array(v.object({
+      name: v.string(),
+      number: v.string(),
+      userId: v.optional(v.id("userProfiles")),
+      active: v.optional(v.boolean()),
+      activatedAt: v.optional(v.number())
+    })),
     // Which technician is next (counts up; next = turn mod the number of technicians).
     turn: v.number(),
     updatedAt: v.number(),

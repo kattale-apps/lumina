@@ -98,6 +98,11 @@ function OrderCard({ order }: { order: Order }) {
               <span className="record-meta">
                 {item.warrantyMonths ? t("orders.warranty", { months: item.warrantyMonths }) : t("orders.noWarranty")}
               </span>
+              {item.support ? (
+                <span className="record-meta">
+                  💬 {item.support === "technician" ? t("orders.supportTechnician", { brand: item.brand }) : t("orders.supportCare")}
+                </span>
+              ) : null}
               {order.status !== "cancelled" ? (
                 reporting === item.productId ? (
                   <ReportProblem order={order} item={item} onDone={() => setReporting(null)} />

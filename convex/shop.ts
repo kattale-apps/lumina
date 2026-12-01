@@ -12,6 +12,7 @@ import { partType } from "./lib/shopParts";
 import { STILL_SIGNING_IN } from "./lib/signup";
 import { requireText } from "./lib/validation";
 import { requesterAccount } from "./lib/requester";
+import { activeSupportFor } from "./support";
 
 const MAX_LISTED = 3000;
 // Prices and photos are looked up for one page of cards (plus the basket) at a time.
@@ -367,12 +368,29 @@ export const myOrders = query({
       .withIndex("by_customer_time", (q) => q.eq("customerAccountId", found.account._id))
       .order("desc")
       .take(50);
+    // Where a problem with each purchased item goes: the brand's technicians (once the super admin
+    // has activated their numbers), else customer care, else nowhere on WhatsApp.
+    const settings = await ctx.db
+      .query("publicEstimatorSettings")
+      .withIndex("by_tenant", (q) => q.eq("tenantId", found.account.tenantId))
+      .unique();
+    const care = Boolean(settings?.supportWhatsappNumber ?? settings?.whatsappNumber);
+    const supportByBrand = new Map<string, "technician" | "care" | null>();
+    const supportFor = async (brand: string) => {
+      const key = brandKey(brand);
+      if (!supportByBrand.has(key)) {
+        const technicians = await activeSupportFor(ctx, found.account.tenantId, brand);
+        supportByBrand.set(key, technicians ? "technician" : care ? "care" : null);
+      }
+      return supportByBrand.get(key)!;
+    };
     const out = [];
     for (const o of rows) {
       const items = [];
       for (const i of o.items) {
         const product = await ctx.db.get(i.productId);
         items.push({
+          support: await supportFor(i.brand),
           productId: i.productId,
           name: i.name,
           brand: i.brand,
