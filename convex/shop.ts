@@ -1,10 +1,10 @@
 import { ConvexError, v } from "convex/values";
 import { isPriorityProduct } from "./lib/priority";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
-import { filterForViewer } from "./lib/brandAccess";
+import { brandKey, filterForViewer, inScope, scopeForMembership, type BrandScope } from "./lib/brandAccess";
 import { validatePhone } from "./lib/crm";
 import { currencyExponent } from "./lib/money";
 import { productPrice } from "./lib/pricing";
@@ -19,7 +19,6 @@ const MAX_DETAILS = 150;
 const MAX_LINES = 30;
 const MAX_ORDERS_PER_DAY = 10;
 const DAY = 24 * 60 * 60 * 1000;
-const ORDER_STAFF = ["super_admin", "sales_manager", "sales_agent"] as const;
 
 /** The company whose public side is open (the one with the public power check switched on). */
 async function openCompany(ctx: QueryCtx) {
@@ -205,6 +204,62 @@ export const catalogueDetails = query({
   }
 });
 
+/**
+ * One product's storefront page: photos, list price, specifications with units, warranty,
+ * description and downloadable spec sheets. Public. Cost and margin are never exposed.
+ */
+export const productPage = query({
+  args: { productId: v.id("products") },
+  handler: async (ctx, args) => {
+    const tenant = await openCompany(ctx);
+    if (!tenant) return null;
+    const product = await ctx.db.get(args.productId);
+    if (!product || product.tenantId !== tenant._id || product.status !== "active") return null;
+    const category = await ctx.db.get(product.categoryId);
+    if (!category || category.status !== "active") return null;
+    const price = await productPrice(ctx, product);
+    const files = await ctx.db
+      .query("productFiles")
+      .withIndex("by_product", (q) => q.eq("productId", product._id))
+      .collect();
+    const images: string[] = [];
+    const datasheets: { name: string; url: string }[] = [];
+    for (const file of files.sort((a, b) => a.createdAt - b.createdAt)) {
+      const url = await ctx.storage.getUrl(file.storageId);
+      if (!url) continue;
+      if (file.kind === "image") images.push(url);
+      else datasheets.push({ name: file.fileName, url });
+    }
+    const specs = [];
+    for (const field of category.specFields) {
+      if (field.retired) continue;
+      const value = product.specValues[field.key];
+      if (value === undefined || value === "") continue;
+      specs.push({
+        label: field.label,
+        value: typeof value === "boolean" ? (value ? "Yes" : "No") : String(value),
+        unit: typeof value === "number" ? field.unit ?? null : null
+      });
+    }
+    return {
+      id: product._id,
+      name: product.name,
+      brand: product.brand,
+      model: product.model,
+      sku: product.sku,
+      category: category.name,
+      description: product.description ?? "",
+      warrantyMonths: product.warrantyMonths ?? null,
+      priceMinor: price?.listMinor ?? null,
+      currency: price?.currency ?? null,
+      exponent: currencyExponent(price?.currency ?? tenant.defaultCurrency),
+      images,
+      datasheets,
+      specs
+    };
+  }
+});
+
 /** Places an order. Prices are recomputed here; nothing the browser sends about price is trusted. */
 export const placeOrder = mutation({
   args: {
@@ -225,7 +280,16 @@ export const placeOrder = mutation({
     // Staff place orders for customers, with the customer's name and phone.
     const viewer = await findViewerProfile(ctx);
     const signedIn = viewer?.profile && viewer.profile.status === "active" ? viewer.profile : null;
-    const account = await requesterAccount(ctx, tenant._id, signedIn, { name: args.name, phone: args.phone });
+    // A member of staff ordering for a customer types the customer's name and phone: the order is
+    // the customer's, not tied to the staff member's own account (placedByUserId records who did it).
+    const staffMembership = signedIn
+      ? await ctx.db
+          .query("memberships")
+          .withIndex("by_user_tenant", (q) => q.eq("userId", signedIn._id).eq("tenantId", tenant._id))
+          .unique()
+      : null;
+    const forCustomer = staffMembership?.status === "active" && Boolean(args.name?.trim() && args.phone?.trim());
+    const account = forCustomer ? null : await requesterAccount(ctx, tenant._id, signedIn, { name: args.name, phone: args.phone });
     const customerName = requireText(account?.name ?? args.name ?? "", "Name", 100);
     const customerPhone = validatePhone(account?.phone ?? args.phone ?? "");
 
@@ -284,6 +348,7 @@ export const placeOrder = mutation({
       items: lines,
       totalMinor: total,
       status: "new",
+      placedByUserId: signedIn?._id,
       createdAt: now,
       updatedAt: now
     });
@@ -291,6 +356,7 @@ export const placeOrder = mutation({
   }
 });
 
+/** The signed-in customer's orders, with each item's brand and warranty for "My orders". */
 export const myOrders = query({
   args: {},
   handler: async (ctx) => {
@@ -301,40 +367,176 @@ export const myOrders = query({
       .withIndex("by_customer_time", (q) => q.eq("customerAccountId", found.account._id))
       .order("desc")
       .take(50);
-    return rows.map((o) => ({
-      id: o._id,
-      createdAt: o.createdAt,
-      status: o.status,
-      currency: o.currency,
-      totalMinor: o.totalMinor,
-      items: o.items.map((i) => ({ name: i.name, quantity: i.quantity }))
-    }));
+    const out = [];
+    for (const o of rows) {
+      const items = [];
+      for (const i of o.items) {
+        const product = await ctx.db.get(i.productId);
+        items.push({
+          productId: i.productId,
+          name: i.name,
+          brand: i.brand,
+          model: i.model,
+          quantity: i.quantity,
+          unitPriceMinor: i.unitPriceMinor,
+          warrantyMonths: product?.warrantyMonths ?? null
+        });
+      }
+      out.push({
+        id: o._id,
+        createdAt: o.createdAt,
+        status: o.status,
+        currency: o.currency,
+        exponent: currencyExponent(o.currency),
+        totalMinor: o.totalMinor,
+        deliveryLocation: o.deliveryLocation,
+        items
+      });
+    }
+    return out;
   }
 });
 
-/** Staff: every order placed by customers. */
+/** Staff who handle shop orders. Brand teams see only the lines of their own brands. */
+export const ORDER_VIEWERS = ["super_admin", "brand_manager", "sales_manager", "sales_agent"] as const;
+
+/** The order lines a viewer with this brand scope handles (every line for an unlimited viewer). */
+function linesInScope(order: Doc<"shopOrders">, scope: BrandScope) {
+  return order.items.filter((i) => inScope(scope, i));
+}
+
+async function orderViewer(ctx: QueryCtx, tenantId: Id<"tenants">) {
+  const access = await requireTenantMembership(ctx, tenantId, ORDER_VIEWERS);
+  return { ...access, scope: await scopeForMembership(ctx, access.membership) };
+}
+
+async function loadVisibleOrder(ctx: MutationCtx, tenantId: Id<"tenants">, orderId: Id<"shopOrders">) {
+  const viewer = await orderViewer(ctx, tenantId);
+  const order = await ctx.db.get(orderId);
+  if (!order || order.tenantId !== tenantId) throw new ConvexError("Order not found.");
+  const lines = linesInScope(order, viewer.scope);
+  if (lines.length === 0) throw new ConvexError("This order has none of your brands.");
+  return { ...viewer, order, lines };
+}
+
+/**
+ * Staff: orders placed in the shop. Each viewer sees the orders that include their brands, with
+ * only those lines (a brand manager sees their products even when the order also has other
+ * brands' parts), who placed the order, and who on the team is handling it.
+ */
 export const listOrders = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    await requireTenantMembership(ctx, args.tenantId, ORDER_STAFF);
+    const { profile, scope } = await orderViewer(ctx, args.tenantId);
     const rows = await ctx.db
       .query("shopOrders")
       .withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId))
       .order("desc")
-      .take(200);
-    return rows.map((o) => ({
-      id: o._id,
-      createdAt: o.createdAt,
-      status: o.status,
-      customerName: o.customerName,
-      customerPhone: o.customerPhone,
-      deliveryLocation: o.deliveryLocation,
-      note: o.note ?? null,
-      currency: o.currency,
-      exponent: currencyExponent(o.currency),
-      totalMinor: o.totalMinor,
-      items: o.items
-    }));
+      .take(300);
+    const names = new Map<string, string>();
+    const nameOf = async (userId: Id<"userProfiles">) => {
+      if (!names.has(userId)) {
+        const p = await ctx.db.get(userId);
+        names.set(userId, p?.displayName || p?.email || "Someone");
+      }
+      return names.get(userId)!;
+    };
+    const staffCache = new Map<string, boolean>();
+    const isStaff = async (userId: Id<"userProfiles">) => {
+      if (!staffCache.has(userId)) {
+        const m = await ctx.db
+          .query("memberships")
+          .withIndex("by_user_tenant", (q) => q.eq("userId", userId).eq("tenantId", args.tenantId))
+          .unique();
+        staffCache.set(userId, m?.status === "active");
+      }
+      return staffCache.get(userId)!;
+    };
+    const out = [];
+    for (const o of rows) {
+      const lines = linesInScope(o, scope);
+      if (lines.length === 0) continue;
+      // Who placed it: a customer with an account, a member of staff for a customer, or a guest.
+      const account = o.customerAccountId ? await ctx.db.get(o.customerAccountId) : null;
+      const accountProfile = account ? await ctx.db.get(account.userId) : null;
+      const placedBy = o.placedByUserId ? await ctx.db.get(o.placedByUserId) : null;
+      // Staff who order get a customer account of their own, so tell them apart by membership.
+      const byStaff = placedBy ? await isStaff(placedBy._id) : false;
+      const originator = {
+        kind: byStaff ? ("staff" as const) : account ? ("customer" as const) : ("guest" as const),
+        name: o.customerName,
+        phone: o.customerPhone,
+        email: accountProfile?.email ?? null,
+        staffName: byStaff && placedBy ? placedBy.displayName || placedBy.email || "Staff" : null
+      };
+      const claims = [];
+      for (const c of o.claims ?? []) {
+        claims.push({ userId: c.userId, name: await nameOf(c.userId), brands: c.brands, at: c.at, isMe: c.userId === profile._id });
+      }
+      out.push({
+        id: o._id,
+        createdAt: o.createdAt,
+        status: o.status,
+        originator,
+        // Kept for older screens.
+        customerName: o.customerName,
+        customerPhone: o.customerPhone,
+        deliveryLocation: o.deliveryLocation,
+        note: o.note ?? null,
+        currency: o.currency,
+        exponent: currencyExponent(o.currency),
+        items: lines,
+        totalMinor: lines.reduce((sum, i) => sum + i.unitPriceMinor * i.quantity, 0),
+        orderTotalMinor: o.totalMinor,
+        // Lines of other brands in the same order, which this viewer does not handle.
+        otherItems: o.items.length - lines.length,
+        claims,
+        claimedByMe: claims.some((c) => c.isMe)
+      });
+    }
+    return out;
+  }
+});
+
+/**
+ * Takes on an order: the viewer handles its lines of their brands, and the rest of the team sees
+ * who is on it. Taking it again changes nothing.
+ */
+export const claimOrder = mutation({
+  args: { tenantId: v.id("tenants"), orderId: v.id("shopOrders") },
+  handler: async (ctx, args) => {
+    const { profile, order, lines } = await loadVisibleOrder(ctx, args.tenantId, args.orderId);
+    const claims = order.claims ?? [];
+    if (claims.some((c) => c.userId === profile._id)) return { changed: false };
+    const brands = [...new Set(lines.map((i) => brandKey(i.brand)))].sort();
+    await ctx.db.patch(order._id, { claims: [...claims, { userId: profile._id, brands, at: Date.now() }], updatedAt: Date.now() });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId,
+      action: "shopOrder.claimed",
+      entityType: "shopOrders",
+      entityId: order._id,
+      summary: `${profile.displayName || profile.email} is handling ${brands.join(", ")} in the order from ${order.customerName}.`
+    });
+    return { changed: true };
+  }
+});
+
+/** Hands an order back: the viewer no longer handles it. */
+export const releaseOrder = mutation({
+  args: { tenantId: v.id("tenants"), orderId: v.id("shopOrders") },
+  handler: async (ctx, args) => {
+    const { profile, order } = await loadVisibleOrder(ctx, args.tenantId, args.orderId);
+    const claims = order.claims ?? [];
+    if (!claims.some((c) => c.userId === profile._id)) return { changed: false };
+    await ctx.db.patch(order._id, { claims: claims.filter((c) => c.userId !== profile._id), updatedAt: Date.now() });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId,
+      action: "shopOrder.released",
+      entityType: "shopOrders",
+      entityId: order._id,
+      summary: `${profile.displayName || profile.email} is no longer handling the order from ${order.customerName}.`
+    });
+    return { changed: true };
   }
 });
 
@@ -345,9 +547,8 @@ export const setOrderStatus = mutation({
     status: v.union(v.literal("new"), v.literal("confirmed"), v.literal("cancelled"))
   },
   handler: async (ctx, args) => {
-    const { profile } = await requireTenantMembership(ctx, args.tenantId, ORDER_STAFF);
-    const order = await ctx.db.get(args.orderId);
-    if (!order || order.tenantId !== args.tenantId) throw new ConvexError("Order not found.");
+    // Anyone who handles at least one of its lines.
+    const { profile, order } = await loadVisibleOrder(ctx, args.tenantId, args.orderId);
     await ctx.db.patch(order._id, { status: args.status, updatedAt: Date.now() });
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId,

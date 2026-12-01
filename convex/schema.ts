@@ -1129,6 +1129,11 @@ export default defineSchema({
     ),
     totalMinor: v.number(),
     status: v.union(v.literal("new"), v.literal("confirmed"), v.literal("cancelled")),
+    // Who placed it when signed in: the customer themself, or a member of staff for a customer.
+    placedByUserId: v.optional(v.id("userProfiles")),
+    // Staff handling it: each claims the lines of their own brands, so a brand team coordinates
+    // and an order with several brands is shared between their teams.
+    claims: v.optional(v.array(v.object({ userId: v.id("userProfiles"), brands: v.array(v.string()), at: v.number() }))),
     createdAt: v.number(),
     updatedAt: v.number()
   })

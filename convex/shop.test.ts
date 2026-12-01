@@ -38,38 +38,53 @@ async function setup() {
   return { t, tenantId, asOwner, productId, asCustomer: t.withIdentity({ subject: customer.subject }) };
 }
 
-describe("shop (staff only)", () => {
-  test("list prices are for staff only: not the public, not customers; never cost or margin", async () => {
-    const { t, asOwner, asCustomer, productId } = await setup();
-    // Prices are not confirmed until an agent confirms them, so nobody outside the team sees them.
-    expect(await t.query(api.shop.shopAccess, {})).toEqual({ staff: false });
-    await expect(t.query(api.shop.catalogue, {})).rejects.toThrow(/staff only/);
-    await expect(t.query(api.shop.catalogueDetails, { ids: [productId] })).rejects.toThrow(/staff only/);
-    await asCustomer.mutation(api.shop.registerCustomer, { name: "Buyer", phone: "+256 700 000000" });
-    expect(await asCustomer.query(api.shop.shopAccess, {})).toEqual({ staff: false });
-    await expect(asCustomer.query(api.shop.catalogue, {})).rejects.toThrow(/staff only/);
-    await expect(asCustomer.query(api.shop.catalogueDetails, { ids: [productId] })).rejects.toThrow(/staff only/);
-
-    expect(await asOwner.query(api.shop.shopAccess, {})).toEqual({ staff: true });
-    const cat = await asOwner.query(api.shop.catalogue, {});
+describe("shop: the public storefront", () => {
+  test("anyone sees products with list prices, specs and warranty; never cost or margin", async () => {
+    const { t, asOwner, asCustomer, productId, tenantId } = await setup();
+    // Decided 2026-12-01: the shop is the brands' public storefront, prices included.
+    expect(await t.query(api.shop.shopAccess, {})).toMatchObject({ public: true });
+    const cat = await t.query(api.shop.catalogue, {});
     expect(cat.products).toHaveLength(1);
-    const details = await asOwner.query(api.shop.catalogueDetails, { ids: [cat.products[0].id] });
+    const details = await t.query(api.shop.catalogueDetails, { ids: [productId] });
     expect(details[0].priceMinor).toBe(125_000);
-    expect(JSON.stringify(cat) + JSON.stringify(details)).not.toMatch(/cost|margin|floor/i);
+    expect((await asCustomer.query(api.shop.catalogueDetails, { ids: [productId] }))[0].priceMinor).toBe(125_000);
+
+    await asOwner.mutation(api.products.updateProduct, {
+      productId, name: "Panel", brand: "B", model: "M1", sku: "P-1", warrantyMonths: 300, description: "Mono PERC",
+      specValues: { rated_power: 550, voc: 49.9, vmp: 41.8, isc: 14, imp: 13.2, voc_temp_coeff: -0.27, max_system_voltage: 1500 }, status: "active"
+    });
+    const page = await t.query(api.shop.productPage, { productId });
+    expect(page).toMatchObject({ name: "Panel", brand: "B", warrantyMonths: 300, description: "Mono PERC", priceMinor: 125_000 });
+    expect(page!.specs).toContainEqual(expect.objectContaining({ value: "550", unit: expect.any(String) }));
+    expect(JSON.stringify(cat) + JSON.stringify(details) + JSON.stringify(page)).not.toMatch(/cost|margin|floor/i);
+    // Products taken off sale disappear from the storefront.
+    await asOwner.mutation(api.stock.setProductAvailability, { productId, forSale: false });
+    expect(await t.query(api.shop.productPage, { productId })).toBeNull();
+    expect((await t.query(api.shop.catalogue, {})).products).toHaveLength(0);
+    void tenantId;
   });
 
-  test("only staff place orders, and the server sets the price", async () => {
+  test("guests and customers order; the server sets the price; staff see who placed it", async () => {
     const { t, asOwner, asCustomer, tenantId, productId } = await setup();
-    await expect(
-      t.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 1 }], deliveryLocation: "Jinja", name: "Guest", phone: "+256 700 000222" })
-    ).rejects.toThrow(/staff only/);
+    await t.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 1 }], deliveryLocation: "Jinja", name: "Guest", phone: "+256 700 000222" });
     await asCustomer.mutation(api.shop.registerCustomer, { name: "Buyer", phone: "+256 700 000000" });
-    await expect(asCustomer.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 1 }], deliveryLocation: "Jinja" })).rejects.toThrow(/staff only/);
+    await asCustomer.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 3 }], deliveryLocation: "Mbale" });
+    await asOwner.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 2 }], deliveryLocation: "Gulu", name: "Walk-in", phone: "+256 700 000333" });
 
-    const placed = await asOwner.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 3 }], deliveryLocation: "Jinja", name: "Owner", phone: "+256 700 000222" });
-    expect(placed.orderId).toBeTruthy();
     const orders = await asOwner.query(api.shop.listOrders, { tenantId });
-    expect(orders[0]).toMatchObject({ deliveryLocation: "Jinja", totalMinor: 375_000 });
+    expect(orders.map((o) => [o.deliveryLocation, o.originator.kind, o.totalMinor])).toEqual([
+      ["Gulu", "staff", 250_000],
+      ["Mbale", "customer", 375_000],
+      ["Jinja", "guest", 125_000]
+    ]);
+    expect(orders[0].originator).toMatchObject({ staffName: "owner", name: "Walk-in", phone: "+256 700 000333" });
+    expect(orders[1].originator).toMatchObject({ name: "Buyer", email: "buyer@mail.com" });
+    // The customer sees their own order with its warranty.
+    const mine = await asCustomer.query(api.shop.myOrders, {});
+    expect(mine).toHaveLength(1);
+    expect(mine[0].items[0]).toMatchObject({ name: "Panel", quantity: 3 });
+
+    // Bots fill the hidden field; nothing is stored. Bad quantities are refused.
     expect(await asOwner.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 1 }], deliveryLocation: "x", website: "spam" })).toEqual({ orderId: null });
     await expect(asOwner.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 0 }], deliveryLocation: "x" })).rejects.toThrow();
 
@@ -77,5 +92,47 @@ describe("shop (staff only)", () => {
     expect((await asOwner.query(api.shop.listOrders, { tenantId }))[0].status).toBe("confirmed");
     // A customer is not staff.
     await expect(asCustomer.query(api.shop.listOrders, { tenantId })).rejects.toThrow();
+  });
+
+  test("a brand team sees only its own lines of an order, and claims it to coordinate", async () => {
+    const { t, asOwner, tenantId, productId } = await setup();
+    const cats = (await asOwner.query(api.catalogue.listCategories, { tenantId })).categories;
+    const { productId: deye } = await asOwner.mutation(api.products.createProduct, {
+      tenantId, categoryId: cats.find((c) => c.key === "pv_panel")!.id, name: "Deye panel", brand: "Deye", model: "D1", sku: "D-1",
+      specValues: { rated_power: 550, voc: 49.9, vmp: 41.8, isc: 14, imp: 13.2, voc_temp_coeff: -0.27, max_system_voltage: 1500 }
+    });
+    await asOwner.mutation(api.stock.setSellingPrice, { productId: deye, price: 200_000 });
+    const bm = await registerUser(t, "bm@acme.ug");
+    const agent = await registerUser(t, "agent@acme.ug");
+    await asOwner.mutation(api.staff.grantAccess, { tenantId, email: "bm@acme.ug", role: "brand_manager" });
+    const bmRow = (await asOwner.query(api.staff.listStaff, { tenantId })).find((s) => s.email === "bm@acme.ug")!;
+    await asOwner.mutation(api.staff.setBrands, { membershipId: bmRow.membershipId, brands: ["deye"] });
+    const asBm = t.withIdentity({ subject: bm.subject });
+    const asAgent = t.withIdentity({ subject: agent.subject });
+    await asBm.mutation(api.staff.grantAccess, { tenantId, email: "agent@acme.ug", role: "sales_agent" });
+
+    // One order for a whole system: a Deye panel with another brand's panel.
+    await t.mutation(api.shop.placeOrder, {
+      items: [{ productId, quantity: 1 }, { productId: deye, quantity: 4 }], deliveryLocation: "Jinja", name: "Guest", phone: "+256 700 000222"
+    });
+    const seen = await asAgent.query(api.shop.listOrders, { tenantId });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].items.map((i) => i.sku)).toEqual(["D-1"]);
+    expect(seen[0]).toMatchObject({ totalMinor: 800_000, otherItems: 1, claims: [] });
+    expect((await asOwner.query(api.shop.listOrders, { tenantId }))[0].items).toHaveLength(2);
+
+    await asAgent.mutation(api.shop.claimOrder, { tenantId, orderId: seen[0].id });
+    const forBm = await asBm.query(api.shop.listOrders, { tenantId });
+    expect(forBm[0].claims).toEqual([expect.objectContaining({ name: "agent", brands: ["deye"], isMe: false })]);
+    expect((await asAgent.query(api.shop.listOrders, { tenantId }))[0].claimedByMe).toBe(true);
+    await asAgent.mutation(api.shop.releaseOrder, { tenantId, orderId: seen[0].id });
+    expect((await asBm.query(api.shop.listOrders, { tenantId }))[0].claims).toEqual([]);
+
+    // An order without the team's brands is not theirs.
+    await t.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 1 }], deliveryLocation: "Mbale", name: "Guest", phone: "+256 700 000222" });
+    const other = (await asOwner.query(api.shop.listOrders, { tenantId }))[0];
+    expect((await asAgent.query(api.shop.listOrders, { tenantId }))).toHaveLength(1);
+    await expect(asAgent.mutation(api.shop.claimOrder, { tenantId, orderId: other.id })).rejects.toThrow(/none of your brands/);
+    await expect(asAgent.mutation(api.shop.setOrderStatus, { tenantId, orderId: other.id, status: "cancelled" })).rejects.toThrow(/none of your brands/);
   });
 });
