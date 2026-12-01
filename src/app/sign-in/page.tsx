@@ -126,28 +126,34 @@ function SignInForm() {
       <button type="submit" disabled={busy}>
         {busy ? t("common.pleaseWait") : mode === "signIn" ? t("common.signIn") : t("auth.createAccount")}
       </button>
-      <button
-        className="auth-mode"
-        type="button"
-        onClick={() => {
-          setMode(mode === "signIn" ? "signUp" : "signIn");
-          setMessage("");
-        }}
-      >
-        {mode === "signIn" ? t("auth.staffRegister") : t("auth.alreadyRegistered")}
-      </button>
-      {mode === "signIn" && signUp?.publicSignUpOpen ? (
-        <p className="auth-note">
-          <Rich text={t("auth.customerNote")} link={(label) => <Link href="/sign-up"><u>{label}</u></Link>} />
-        </p>
-      ) : mode === "signUp" ? (
-        <p className="auth-note">{t("auth.inviteOnly")}</p>
-      ) : null}
       {mode === "signUp" ? (
-        <p className="auth-note">
-          {t("auth.staffNote")}
-        </p>
-      ) : null}
+        <>
+          <button className="auth-mode" type="button" onClick={() => { setMode("signIn"); setMessage(""); }}>
+            {t("auth.alreadyRegistered")}
+          </button>
+          <p className="auth-note">{t("auth.inviteOnly")}</p>
+          <p className="auth-note">{t("auth.staffNote")}</p>
+        </>
+      ) : (
+        <>
+          {signUp?.publicSignUpOpen ? (
+            <p className="auth-note auth-note-customer">
+              <Rich text={t("auth.customerNote")} link={(label) => <Link href="/sign-up"><u>{label}</u></Link>} />
+            </p>
+          ) : null}
+          {/* Staff joining for the first time: readable, but quiet, at the very bottom. */}
+          <p className="auth-staff-join">
+            <Rich
+              text={t("auth.staffJoin")}
+              link={(label) => (
+                <button type="button" className="auth-staff-link" onClick={() => { setMode("signUp"); setMessage(""); }}>
+                  {label}
+                </button>
+              )}
+            />
+          </p>
+        </>
+      )}
     </form>
   );
 }

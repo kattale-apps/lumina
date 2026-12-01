@@ -298,6 +298,33 @@ describe("public power check", () => {
     const off = await t.query(api.estimator.publicConfig, {});
     expect(off.enabled && off.whatsappNumber).toBeNull();
   });
+
+  test("customer care WhatsApp: its own number, else the requests number, else hidden", async () => {
+    const { t, tenantId, asOwner } = await setup();
+    const base = { tenantId, enabled: true, tariffPerKwh: 800 };
+    await asOwner.mutation(api.estimator.updateEstimatorSettings, { ...base, whatsappNumber: "" });
+    expect(await t.query(api.estimator.customerCare, {})).toBeNull();
+
+    // Without its own number, customer care uses the requests number.
+    await asOwner.mutation(api.estimator.updateEstimatorSettings, { ...base, whatsappNumber: "0782 872796" });
+    expect(await t.query(api.estimator.customerCare, {})).toEqual({ companyName: expect.any(String), whatsapp: "256782872796" });
+
+    await expect(asOwner.mutation(api.estimator.updateEstimatorSettings, { ...base, supportWhatsappNumber: "123" }))
+      .rejects.toThrow(/customer care WhatsApp/);
+    await asOwner.mutation(api.estimator.updateEstimatorSettings, { ...base, whatsappNumber: "0782 872796", supportWhatsappNumber: "+256 700 111222" });
+    expect((await t.query(api.estimator.customerCare, {}))?.whatsapp).toBe("256700111222");
+    expect((await asOwner.query(api.estimator.getEstimatorSettings, { tenantId })).supportWhatsappNumber).toBe("256700111222");
+
+    // Saving without the field (older screens) keeps it; an empty value clears it.
+    await asOwner.mutation(api.estimator.updateEstimatorSettings, { ...base, whatsappNumber: "0782 872796" });
+    expect((await t.query(api.estimator.customerCare, {}))?.whatsapp).toBe("256700111222");
+    await asOwner.mutation(api.estimator.updateEstimatorSettings, { ...base, whatsappNumber: "0782 872796", supportWhatsappNumber: "" });
+    expect((await t.query(api.estimator.customerCare, {}))?.whatsapp).toBe("256782872796");
+
+    // Closed public side: nothing to show.
+    await asOwner.mutation(api.estimator.updateEstimatorSettings, { ...base, enabled: false });
+    expect(await t.query(api.estimator.customerCare, {})).toBeNull();
+  });
 });
 
 describe("recommendations follow the need", () => {

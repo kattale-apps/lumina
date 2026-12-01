@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { ConvexClientProvider } from "./ConvexClientProvider";
 import { RegisterServiceWorker } from "./RegisterServiceWorker";
 import { AppUpdateNotice } from "@/components/AppUpdateNotice";
+import { CustomerCareButton } from "@/components/CustomerCareButton";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -31,6 +32,7 @@ export default function RootLayout({
         <RegisterServiceWorker />
         <ConvexClientProvider>
           {children}
+          <CustomerCareButton />
           <AppUpdateNotice />
         </ConvexClientProvider>
       </body>

@@ -10,7 +10,7 @@ import { DraftNotice, LanguagePicker, useT } from "@/lib/i18n";
 
 /**
  * Frame for the energy and upgrade checks. A signed-in customer keeps their account tabs, so the
- * checks feel part of the account; everyone else sees the public header with staff sign-in.
+ * checks feel part of the account; everyone else sees the public header with Sign in.
  */
 export function PublicShell({ children }: { children: ReactNode }) {
   const t = useT();
@@ -30,7 +30,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
           <div className="topbar-actions">
             <LanguagePicker />
             <Link className="button button-small button-secondary topbar-home" href="/"><span aria-hidden="true">🏠</span> {t("common.home")}</Link>
-            <Link className="button button-small button-secondary" href="/sign-in">{t("estimate.staffSignIn")}</Link>
+            <Link className="button button-small button-secondary" href="/sign-in">{t("common.signIn")}</Link>
           </div>
         </header>
         <DraftNotice />

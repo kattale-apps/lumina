@@ -58,7 +58,7 @@ function AddStaff({ tenantId }: { tenantId: Id<"tenants"> }) {
       setNotice({
         ok: true,
         text: result && "invited" in result
-          ? `Invitation saved for ${who}. Ask them to open the app, tap Staff sign in, then "Create your staff account" with this email. They get access as soon as they sign up.`
+          ? `Invitation saved for ${who}. Ask them to open the app, tap Sign in, then "create your staff login" at the bottom, with this email. They get access as soon as they sign up.`
           : `Access granted to ${who}.`
       });
       setEmail("");

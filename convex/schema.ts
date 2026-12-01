@@ -787,6 +787,9 @@ export default defineSchema({
     contactEmail: v.optional(v.string()),
     // Where public requests for a recommendation can also be sent on WhatsApp, international digits.
     whatsappNumber: v.optional(v.string()),
+    // Customer care / support WhatsApp, shown on the home page and public pages for general help.
+    // Empty: those pages use whatsappNumber.
+    supportWhatsappNumber: v.optional(v.string()),
     // Sales agents' WhatsApp numbers. Public requests go to each in turn; empty: whatsappNumber.
     whatsappAgents: v.optional(v.array(whatsappRoute)),
     // Which agent is next (counts up; next = whatsappTurn mod the number of agents).

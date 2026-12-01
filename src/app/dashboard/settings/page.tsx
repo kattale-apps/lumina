@@ -98,6 +98,7 @@ function EstimatorForm({ tenantId }: { tenantId: Id<"tenants"> }) {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
+  const [supportWhatsapp, setSupportWhatsapp] = useState("");
   const [publicSignUp, setPublicSignUp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -109,6 +110,7 @@ function EstimatorForm({ tenantId }: { tenantId: Id<"tenants"> }) {
     setPhone(settings.contactPhone);
     setEmail(settings.contactEmail);
     setWhatsapp(settings.whatsappNumber ? `+${settings.whatsappNumber}` : "");
+    setSupportWhatsapp(settings.supportWhatsappNumber ? `+${settings.supportWhatsappNumber}` : "");
     setPublicSignUp(settings.publicSignUp);
   }, [settings]);
 
@@ -119,7 +121,7 @@ function EstimatorForm({ tenantId }: { tenantId: Id<"tenants"> }) {
     setBusy(true);
     setNotice(null);
     try {
-      await update({ tenantId, enabled, tariffPerKwh: Number(tariff || 0), contactPhone: phone, contactEmail: email, whatsappNumber: whatsapp, publicSignUp });
+      await update({ tenantId, enabled, tariffPerKwh: Number(tariff || 0), contactPhone: phone, contactEmail: email, whatsappNumber: whatsapp, supportWhatsappNumber: supportWhatsapp, publicSignUp });
       setNotice({ ok: true, text: "Power check settings saved." });
     } catch (error) {
       setNotice({ ok: false, text: errorMessage(error) });
@@ -151,6 +153,12 @@ function EstimatorForm({ tenantId }: { tenantId: Id<"tenants"> }) {
       <p className="hint">
         When set, customers who ask for a recommendation or an upgrade can also send it to this number on WhatsApp,
         with their details and a link that opens the request in the app. Leave empty to switch this off.
+      </p>
+      <label htmlFor="pc-support-whatsapp">Customer care WhatsApp (optional)</label>
+      <input id="pc-support-whatsapp" type="tel" maxLength={30} placeholder="+256 700 000000" value={supportWhatsapp} onChange={(e) => setSupportWhatsapp(e.target.value)} />
+      <p className="hint">
+        For general help and support. A &quot;Chat with customer care&quot; button with this number shows on the home page and the
+        other public pages. Leave empty to use the requests number above instead; if both are empty, the button is hidden.
       </p>
       <label htmlFor="pc-signup">
         <input id="pc-signup" type="checkbox" checked={publicSignUp} onChange={(e) => setPublicSignUp(e.target.checked)} />{" "}

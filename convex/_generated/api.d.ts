@@ -40,6 +40,8 @@ import type * as lib_applianceDefaults from "../lib/applianceDefaults.js";
 import type * as lib_applianceGuide from "../lib/applianceGuide.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_auth from "../lib/auth.js";
+import type * as lib_brandAccess from "../lib/brandAccess.js";
+import type * as lib_brands from "../lib/brands.js";
 import type * as lib_budget from "../lib/budget.js";
 import type * as lib_catalogueDefaults from "../lib/catalogueDefaults.js";
 import type * as lib_crm from "../lib/crm.js";
@@ -127,6 +129,8 @@ declare const fullApi: ApiFromModules<{
   "lib/applianceGuide": typeof lib_applianceGuide;
   "lib/audit": typeof lib_audit;
   "lib/auth": typeof lib_auth;
+  "lib/brandAccess": typeof lib_brandAccess;
+  "lib/brands": typeof lib_brands;
   "lib/budget": typeof lib_budget;
   "lib/catalogueDefaults": typeof lib_catalogueDefaults;
   "lib/crm": typeof lib_crm;

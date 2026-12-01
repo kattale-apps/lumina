@@ -312,6 +312,21 @@ export const publicConfig = query({
   }
 });
 
+/**
+ * Customer care contact for the home page and other public pages: the support WhatsApp number,
+ * or the requests number when no support number is set. Public, and holds no private data.
+ */
+export const customerCare = query({
+  args: {},
+  handler: async (ctx) => {
+    const company = await publicCompany(ctx);
+    if (!company) return null;
+    const { settings, tenant } = company;
+    const whatsapp = settings.supportWhatsappNumber ?? settings.whatsappNumber ?? null;
+    return whatsapp ? { companyName: tenant.name, whatsapp } : null;
+  }
+});
+
 /** Power use, running cost and solar options for a customer. Components only, never prices. */
 export const recommend = query({
   args: { input: estimateInput, grid: gridArg },
@@ -470,6 +485,7 @@ export const getEstimatorSettings = query({
       contactPhone: row?.contactPhone ?? "",
       contactEmail: row?.contactEmail ?? "",
       whatsappNumber: row?.whatsappNumber ?? "",
+      supportWhatsappNumber: row?.supportWhatsappNumber ?? "",
       publicSignUp: row?.publicSignUp ?? false
     };
   }
@@ -485,6 +501,8 @@ export const updateEstimatorSettings = mutation({
     contactEmail: v.optional(v.string()),
     // Optional WhatsApp number that public requests can be sent to.
     whatsappNumber: v.optional(v.string()),
+    // Optional customer care WhatsApp for general help on public pages. Left out: unchanged.
+    supportWhatsappNumber: v.optional(v.string()),
     // Let the public create accounts. Off (the default): only invited staff can.
     publicSignUp: v.optional(v.boolean())
   },
@@ -493,6 +511,10 @@ export const updateEstimatorSettings = mutation({
     const whatsappNumber = args.whatsappNumber?.trim() ? whatsappDigits(args.whatsappNumber) : undefined;
     if (args.whatsappNumber?.trim() && !whatsappNumber) {
       throw new ConvexError("Enter the WhatsApp number with its country code, e.g. +256 700 000000.");
+    }
+    const supportWhatsappNumber = args.supportWhatsappNumber?.trim() ? whatsappDigits(args.supportWhatsappNumber) : undefined;
+    if (args.supportWhatsappNumber?.trim() && !supportWhatsappNumber) {
+      throw new ConvexError("Enter the customer care WhatsApp number with its country code, e.g. +256 700 000000.");
     }
     const tariffMinorPerKwh = toMinorUnits(args.tariffPerKwh, tenant.defaultCurrency);
     if (args.enabled && tariffMinorPerKwh <= 0) {
@@ -521,6 +543,8 @@ export const updateEstimatorSettings = mutation({
       contactPhone: optionalText(contactPhone, "Phone", 30),
       contactEmail,
       whatsappNumber: whatsappNumber ?? undefined,
+      supportWhatsappNumber:
+        args.supportWhatsappNumber === undefined ? existing?.supportWhatsappNumber : supportWhatsappNumber ?? undefined,
       publicSignUp: args.publicSignUp ?? existing?.publicSignUp ?? false,
       updatedAt: Date.now(),
       updatedBy: profile.authSubject
