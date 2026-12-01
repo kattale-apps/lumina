@@ -9,7 +9,17 @@ const DISMISS_KEY = "solar-switch-update-dismissed";
  * reinstallBelow: apps with a lower version code were signed with a different key, so Android
  * refuses to update them in place; they need a one-time fresh install (download, uninstall, install).
  */
-type Latest = { versionCode?: number; versionName?: string; apkUrl?: string; reinstallBelow?: number };
+type Latest = {
+  versionCode?: number;
+  versionName?: string;
+  apkUrl?: string;
+  reinstallBelow?: number;
+  /**
+   * Apps from this version code on can install an update themselves. Left out: none can (the
+   * install-apps permission made Play Protect block the app), so updates download in the browser.
+   */
+  inAppInstallFrom?: number;
+};
 type Listener = { remove(): Promise<void> };
 type AppUpdatePlugin = {
   getInfo(): Promise<{ versionCode: number; versionName: string }>;
@@ -47,7 +57,7 @@ async function withPlugin<T>(call: (p: AppUpdatePlugin) => Promise<T>): Promise<
  * Shown only inside the app, and only when the installed version really is older.
  */
 export function AppUpdateNotice() {
-  const [update, setUpdate] = useState<{ name: string; url: string; code: number; reinstall: boolean } | null>(null);
+  const [update, setUpdate] = useState<{ name: string; url: string; code: number; reinstall: boolean; inApp: boolean } | null>(null);
   const [status, setStatus] = useState<"idle" | "downloading" | "installing" | "failed">("idle");
   const [percent, setPercent] = useState(0);
   const [error, setError] = useState("");
@@ -76,7 +86,8 @@ export function AppUpdateNotice() {
         name: latest.versionName ?? String(latest.versionCode),
         url: apkUrl(latest.apkUrl),
         code: latest.versionCode,
-        reinstall: installed < (latest.reinstallBelow ?? 0)
+        reinstall: installed < (latest.reinstallBelow ?? 0),
+        inApp: hasPlugin.current && latest.inAppInstallFrom !== undefined && installed >= latest.inAppInstallFrom
       });
     })().catch(() => undefined);
 
@@ -97,7 +108,7 @@ export function AppUpdateNotice() {
   };
 
   const install = async () => {
-    if (!hasPlugin.current || update.reinstall) return openInBrowser();
+    if (!update.inApp || update.reinstall) return openInBrowser();
     setStatus("downloading");
     setPercent(0);
     setError("");
@@ -139,7 +150,9 @@ export function AppUpdateNotice() {
     );
   }
 
-  let message = `Version ${update.name} is ready with the latest features and app logo.`;
+  let message = update.inApp
+    ? `Version ${update.name} is ready with the latest features and app logo.`
+    : `Version ${update.name} is ready. Tap Update app to download it. If Chrome says "File might be harmful", tap Download anyway (it says that about every app not from the Play Store), then open Solar-Switch.apk and tap Update. If Play Protect says "App scan recommended", tap Scan app, then Update.`;
   if (status === "downloading") message = `Downloading the update… ${percent}%`;
   if (status === "installing") message = "Tap Update on the Android screen. If Android asks, allow Solar Switch to install apps, then go back. If Google Play Protect says \"App scan recommended\", tap Scan app, then Install: it is shown for apps not from the Play Store.";
   if (status === "failed") message = `${error} You can download it in your browser instead.`;
