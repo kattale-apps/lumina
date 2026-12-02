@@ -20,7 +20,7 @@ import {
 } from "./lib/stock";
 import { requireText } from "./lib/validation";
 import { formatMinorUnits, toMinorUnits } from "./lib/money";
-import { productPrice } from "./lib/pricing";
+import { PRICING_ADMINS, productPrice } from "./lib/pricing";
 import { isPriorityProduct } from "./lib/priority";
 
 const MAX_ROWS = 3000;
@@ -43,7 +43,8 @@ export const stockOverview = query({
         .withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId))
         .collect()
     )
-      .filter((w) => admin || w.status === "active")
+      // The company's own warehouses; suppliers' warehouses and shops are on the Supplier prices page.
+      .filter((w) => !w.ownerUserId && (admin || w.status === "active"))
       .sort((a, b) => a.name.localeCompare(b.name));
     const warehouseIds = new Set(warehouses.map((w) => w._id));
 
@@ -456,16 +457,16 @@ export const listReservations = query({
 });
 
 /**
- * Sets a fixed selling price for a product, replacing cost plus margin, or clears it (price null)
- * so the product goes back to cost plus margin. Stock administrators only.
+ * Sets the shop price for a product, replacing cost plus margin, or clears it (price null) so the
+ * product goes back to cost plus margin. The super admin (and inventory and pricing administrator)
+ * only: brand managers and distributors give their cost price instead (suppliers.setMyCost).
  */
 export const setSellingPrice = mutation({
   args: { productId: v.id("products"), price: v.union(v.number(), v.null()) },
   handler: async (ctx, args) => {
     const product = await ctx.db.get(args.productId);
     if (!product) throw new ConvexError("Product not found.");
-    // Stock administrators, or a brand team for its own brands' products.
-    const { profile, tenant } = await requireProductEditor(ctx, product);
+    const { profile, tenant } = await requireTenantMembership(ctx, product.tenantId, PRICING_ADMINS);
     const currency = tenant.defaultCurrency;
     let fixedPrice: { amountMinor: number; currency: string; setAt: number; setBy: string } | undefined;
     if (args.price !== null) {

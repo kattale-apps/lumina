@@ -10,7 +10,13 @@ import type { Doc } from "../_generated/dataModel";
  * directly under them) inherits those brands and can only be narrowed. Company sales managers and
  * agents outside a brand team see Lumina until brands are chosen; company technicians see all.
  */
-export const LIMITED_ROLES = ["brand_manager", "sales_manager", "sales_agent", "technician"] as const;
+export const LIMITED_ROLES = ["brand_manager", "distributor", "sales_manager", "sales_agent", "technician"] as const;
+/** Roles that supply products to the app: their own cost prices, stock and warehouses or shops. */
+export const SUPPLIER_ROLES = ["brand_manager", "distributor"] as const;
+
+export function isSupplierRole(role: string) {
+  return (SUPPLIER_ROLES as readonly string[]).includes(role);
+}
 /** The roles a brand manager may give the people in their team. */
 export const TEAM_ROLES = ["sales_manager", "sales_agent", "technician"] as const;
 /** What a company manager, or an agent without a manager, sees until the super admin chooses. */
@@ -46,7 +52,8 @@ type Member = Pick<Doc<"memberships">, "role" | "allowedBrands"> & { status?: Do
  */
 export function scopeFor(membership: Member, ...managers: (Member | null | undefined)[]): BrandScope {
   const { role } = membership;
-  if (role === "brand_manager") return new Set(membership.allowedBrands ?? []);
+  // Brand managers and distributors see exactly the brands the super admin gave them.
+  if (isSupplierRole(role)) return new Set(membership.allowedBrands ?? []);
   if (!isTeamRole(role)) return null;
   const [manager, ...above] = managers;
   if (manager && (manager.status ?? "active") === "active" && validManagerRole(role, manager.role)) {

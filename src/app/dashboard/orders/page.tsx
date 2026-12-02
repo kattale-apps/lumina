@@ -2,26 +2,25 @@
 
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
+import { CompanyPage, ConfiguredOnly, ROLE_LABELS, errorMessage } from "../workspace";
+
+type Listing = FunctionReturnType<typeof api.shop.listOrders>;
+type AdminOrder = Extract<Listing, { admin: true }>["orders"][number];
+type MyOrder = Listing["mine"][number];
+type Staff = FunctionReturnType<typeof api.staff.listStaff>;
 
 const STATUS_LABEL = { new: "New", confirmed: "Confirmed", cancelled: "Cancelled" } as const;
-type Filter = "open" | "mine" | "unclaimed" | "all";
+const PROGRESS_LABEL = { ready: "Ready", delivered: "Delivered" } as const;
+type Filter = "open" | "unassigned" | "all";
 
 const money = (minor: number, currency: string, exponent: number) =>
   `${currency} ${(minor / 10 ** exponent).toLocaleString("en-US", { maximumFractionDigits: exponent })}`;
 
-function OrderList({ tenantId, role }: { tenantId: Id<"tenants">; role: string }) {
-  const orders = useQuery(api.shop.listOrders, { tenantId });
-  const setStatus = useMutation(api.shop.setOrderStatus);
-  const claim = useMutation(api.shop.claimOrder);
-  const release = useMutation(api.shop.releaseOrder);
+function useRun() {
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>("open");
-
-  if (!orders) return <p className="muted">Loading orders…</p>;
-
   async function run(action: () => Promise<unknown>) {
     setError(null);
     try {
@@ -30,84 +29,58 @@ function OrderList({ tenantId, role }: { tenantId: Id<"tenants">; role: string }
       setError(errorMessage(e));
     }
   }
+  return { error, run };
+}
 
-  const shown = orders.filter((o) =>
-    filter === "all" ? true
-      : filter === "mine" ? o.claimedByMe
-      : filter === "unclaimed" ? o.status === "new" && o.claims.length === 0
-      : o.status === "new"
-  );
-  const unclaimed = orders.filter((o) => o.status === "new" && o.claims.length === 0).length;
+function ProgressPill({ progress }: { progress: "ready" | "delivered" | null }) {
+  if (!progress) return <span className="pill pill-warn">Not ready</span>;
+  return <span className={progress === "delivered" ? "pill pill-ok" : "pill pill-info"}>{PROGRESS_LABEL[progress]}</span>;
+}
 
+/** The items the super admin gave the viewer: order number, cost, where to deliver. No shop price. */
+function MyItems({ tenantId, orders }: { tenantId: Id<"tenants">; orders: MyOrder[] }) {
+  const setProgress = useMutation(api.shop.setItemProgress);
+  const { error, run } = useRun();
   return (
     <section className="workspace-section">
-      <h2>Shop orders</h2>
-      <p className="hint">
-        {role === "super_admin"
-          ? "Every order placed in the shop."
-          : "Orders that include your brands. You see only your brands' items; items of other brands in the same order are handled by their teams."}{" "}
-        Tap <strong>I&apos;ll handle this</strong> so your team knows who is on it, and call the customer before you confirm.
-      </p>
-      <div className="quick-row" role="radiogroup" aria-label="Show orders">
-        {([["open", "New"], ["unclaimed", `Nobody handling (${unclaimed})`], ["mine", "Mine"], ["all", "All"]] as const).map(([value, label]) => (
-          <button key={value} type="button" role="radio" aria-checked={filter === value} className={`chip ${filter === value ? "chip-on" : ""}`} onClick={() => setFilter(value)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <h2>My order items</h2>
+      <p className="hint">Items of shop orders the super admin gave you to handle. Mark each one ready, then delivered.</p>
       {error ? <p className="auth-message" role="alert">{error}</p> : null}
-      {shown.length === 0 ? <p className="muted">No orders here.</p> : null}
+      {orders.length === 0 ? <p className="muted">Nothing given to you yet.</p> : null}
       <ul className="record-list">
-        {shown.map((o) => (
-          <li key={o.id}>
-            <div className="record-card order-card">
-              <div>
-                <span className="record-title">
-                  {o.originator.name} · <a href={`tel:${o.originator.phone}`}>{o.originator.phone}</a>{" "}
-                  <span className={o.status === "new" ? "pill pill-warn" : "pill pill-info"}>{STATUS_LABEL[o.status]}</span>
-                </span>
-                <span className="record-meta">
-                  {o.originator.kind === "customer"
-                    ? `Customer account${o.originator.email ? ` · ${o.originator.email}` : ""}`
-                    : o.originator.kind === "staff"
-                      ? `Placed by ${o.originator.staffName} (staff) for the customer`
-                      : "Guest order (no account)"}
-                </span>
-                <span className="record-meta">
-                  Deliver to {o.deliveryLocation} · {new Date(o.createdAt).toLocaleString()}
-                </span>
-                <ul className="order-lines">
-                  {o.items.map((i) => (
-                    <li key={i.productId}>
-                      {i.quantity} × {i.name} <span className="muted">({i.brand} · {i.sku})</span> · {money(i.unitPriceMinor * i.quantity, o.currency, o.exponent)}
-                    </li>
-                  ))}
-                </ul>
-                <span className="record-meta">
-                  {o.otherItems > 0
-                    ? `Your items: ${money(o.totalMinor, o.currency, o.exponent)} · plus ${o.otherItems} item${o.otherItems === 1 ? "" : "s"} of other brands (order total ${money(o.orderTotalMinor, o.currency, o.exponent)})`
-                    : `Total ${money(o.totalMinor, o.currency, o.exponent)}`}
-                </span>
-                {o.note ? <span className="record-meta">Note: {o.note}</span> : null}
-                <span className="record-meta">
-                  {o.claims.length === 0
-                    ? "Nobody is handling this yet."
-                    : `Handled by ${o.claims.map((c) => `${c.isMe ? "you" : c.name} (${c.brands.join(", ")})`).join("; ")}`}
-                </span>
-              </div>
-              <div className="record-actions">
-                {o.claimedByMe ? (
-                  <button className="button button-small button-secondary" type="button" onClick={() => run(() => release({ tenantId, orderId: o.id }))}>Hand back</button>
-                ) : (
-                  <button className="button button-small" type="button" onClick={() => run(() => claim({ tenantId, orderId: o.id }))}>I&apos;ll handle this</button>
-                )}
-                {o.status !== "confirmed" ? (
-                  <button className="button button-small button-secondary" type="button" onClick={() => run(() => setStatus({ tenantId, orderId: o.id, status: "confirmed" }))}>Confirm</button>
-                ) : null}
-                {o.status !== "cancelled" ? (
-                  <button className="button button-small button-secondary" type="button" onClick={() => run(() => setStatus({ tenantId, orderId: o.id, status: "cancelled" }))}>Cancel</button>
-                ) : null}
-              </div>
+        {orders.map((o) => (
+          <li key={o.id} className="record-card order-card">
+            <div>
+              <span className="record-title">
+                Order {o.number} <span className={o.status === "cancelled" ? "pill pill-warn" : "pill pill-info"}>{STATUS_LABEL[o.status]}</span>
+              </span>
+              <span className="record-meta">Deliver to {o.deliveryLocation} · {new Date(o.createdAt).toLocaleString()}</span>
+              <ul className="order-lines">
+                {o.items.map((i) => (
+                  <li key={i.productId}>
+                    <strong>{i.quantity} × {i.name}</strong> <span className="muted">({i.brand} · {i.sku})</span> <ProgressPill progress={i.progress} />
+                    <br />
+                    <span className="record-meta">
+                      {i.costMinor !== null && i.currency
+                        ? `Cost ${money(i.costMinor, i.currency, o.exponent)} each · ${money(i.costMinor * i.quantity, i.currency, o.exponent)} in all`
+                        : "Cost not set yet"}
+                    </span>
+                    {o.status !== "cancelled" ? (
+                      <span className="record-actions">
+                        {i.progress !== "ready" && i.progress !== "delivered" ? (
+                          <button type="button" className="button button-small" onClick={() => run(() => setProgress({ tenantId, orderId: o.id, productId: i.productId, progress: "ready" }))}>Ready</button>
+                        ) : null}
+                        {i.progress !== "delivered" ? (
+                          <button type="button" className="button button-small" onClick={() => run(() => setProgress({ tenantId, orderId: o.id, productId: i.productId, progress: "delivered" }))}>Delivered</button>
+                        ) : null}
+                        {i.progress ? (
+                          <button type="button" className="button button-small button-secondary" onClick={() => run(() => setProgress({ tenantId, orderId: o.id, productId: i.productId, progress: null }))}>Undo</button>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
             </div>
           </li>
         ))}
@@ -116,11 +89,225 @@ function OrderList({ tenantId, role }: { tenantId: Id<"tenants">; role: string }
   );
 }
 
+/** Where each item of an order could come from, cheapest first, with the margin each leaves. */
+function CostOptions({ tenantId, order }: { tenantId: Id<"tenants">; order: AdminOrder }) {
+  const options = useQuery(api.shop.orderOptions, { tenantId, orderId: order.id });
+  const choose = useMutation(api.shop.chooseSource);
+  const { error, run } = useRun();
+  if (!options) return <p className="muted">Comparing costs…</p>;
+  return (
+    <div className="panel-form">
+      <h4>Cost comparison</h4>
+      <p className="hint">Cheapest first. Margin is per piece at the price the customer was given. Choosing a supplier also gives them the item to handle, unless someone has it.</p>
+      {error ? <p className="auth-message" role="alert">{error}</p> : null}
+      {order.items.map((item) => {
+        const line = options.lines.find((l) => l.productId === item.productId);
+        return (
+          <div key={item.productId}>
+            <p className="record-title">
+              {item.quantity} × {item.name} <span className="muted">· shop price {money(item.unitPriceMinor, order.currency, order.exponent)} each</span>
+            </p>
+            {!line || line.options.length === 0 ? (
+              <p className="muted">No supplier has given a cost or stock for this item yet.</p>
+            ) : (
+              <div className="table-scroll">
+                <table className="estimate-table">
+                  <thead>
+                    <tr><th>From</th><th>Cost each</th><th>Margin each</th><th>Pieces</th><th>Where</th><th></th></tr>
+                  </thead>
+                  <tbody>
+                    {line.options.map((o) => {
+                      const chosen = (item.source?.supplierUserId ?? null) === o.supplierUserId && item.source !== null;
+                      return (
+                        <tr key={o.supplierUserId ?? "company"}>
+                          <td>{o.name}{o.role ? <span className="muted"> · {ROLE_LABELS[o.role] ?? o.role}</span> : null}</td>
+                          <td>{o.costMinor !== null && o.currency ? money(o.costMinor, o.currency, options.exponent) : "—"}</td>
+                          <td>{o.marginMinor !== null ? money(o.marginMinor, options.currency, options.exponent) : "—"}</td>
+                          <td>{o.onHand}{o.enough ? "" : <span className="pill pill-warn"> short</span>}</td>
+                          <td>{o.locations.map((l) => `${l.name} (${l.location || "no address"}): ${l.onHand}`).join("; ") || "—"}</td>
+                          <td>
+                            {o.locations.length > 1 ? (
+                              <select
+                                aria-label={`Use ${o.name} from`}
+                                value=""
+                                onChange={(e) => run(() => choose({ tenantId, orderId: order.id, productId: item.productId, source: { supplierUserId: o.supplierUserId ?? undefined, warehouseId: e.target.value as Id<"warehouses"> } }))}
+                              >
+                                <option value="">{chosen ? "Chosen · change place" : "Use from…"}</option>
+                                {o.locations.map((l) => <option key={l.warehouseId} value={l.warehouseId}>{l.name}</option>)}
+                              </select>
+                            ) : (
+                              <button
+                                type="button"
+                                className={chosen ? "button button-small button-secondary" : "button button-small"}
+                                disabled={chosen}
+                                onClick={() => run(() => choose({ tenantId, orderId: order.id, productId: item.productId, source: { supplierUserId: o.supplierUserId ?? undefined } }))}
+                              >{chosen ? "Chosen" : "Use"}</button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function StaffPicker({ staff, value, label, onPick }: { staff: Staff; value: string; label: string; onPick: (userId: Id<"userProfiles"> | null) => void }) {
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onPick(e.target.value ? (e.target.value as Id<"userProfiles">) : null)}>
+      <option value="">Nobody</option>
+      {staff.map((p) => (
+        <option key={p.userId} value={p.userId}>{p.displayName} · {ROLE_LABELS[p.role] ?? p.role}</option>
+      ))}
+    </select>
+  );
+}
+
+/** The super admin: every order in full, with cost, margin, source and handler for each item. */
+function AdminOrders({ tenantId, orders }: { tenantId: Id<"tenants">; orders: AdminOrder[] }) {
+  const staffAll = useQuery(api.staff.listStaff, { tenantId });
+  const assign = useMutation(api.shop.assignItems);
+  const setStatus = useMutation(api.shop.setOrderStatus);
+  const { error, run } = useRun();
+  const [filter, setFilter] = useState<Filter>("open");
+  const [comparing, setComparing] = useState<string | null>(null);
+  const staff = (staffAll ?? []).filter((p) => p.status === "active");
+
+  const unassigned = (o: AdminOrder) => o.status !== "cancelled" && o.items.some((i) => !i.handler);
+  const shown = orders.filter((o) => (filter === "all" ? true : filter === "unassigned" ? unassigned(o) : o.status === "new"));
+
+  return (
+    <section className="workspace-section">
+      <h2>Shop orders</h2>
+      <p className="hint">
+        Every order placed in the shop. Compare suppliers&apos; costs for each item, choose where it comes from, and give each item to someone to
+        handle. They see only their own items, with the order number and cost, never the shop price or the customer.
+      </p>
+      <div className="quick-row" role="radiogroup" aria-label="Show orders">
+        {([["open", "New"], ["unassigned", `Items not given out (${orders.filter(unassigned).length})`], ["all", "All"]] as const).map(([value, label]) => (
+          <button key={value} type="button" role="radio" aria-checked={filter === value} className={`chip ${filter === value ? "chip-on" : ""}`} onClick={() => setFilter(value)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {error ? <p className="auth-message" role="alert">{error}</p> : null}
+      {shown.length === 0 ? <p className="muted">No orders here.</p> : null}
+      <ul className="record-list">
+        {shown.map((o) => {
+          const costKnown = o.items.every((i) => i.source?.costMinor != null && i.source.currency === o.currency);
+          const cost = o.items.reduce((s, i) => s + (i.source?.costMinor ?? 0) * i.quantity, 0);
+          return (
+            <li key={o.id}>
+              <div className="record-card order-card">
+                <div>
+                  <span className="record-title">
+                    {o.number} · {o.originator.name} · <a href={`tel:${o.originator.phone}`}>{o.originator.phone}</a>{" "}
+                    <span className={o.status === "new" ? "pill pill-warn" : "pill pill-info"}>{STATUS_LABEL[o.status]}</span>
+                  </span>
+                  <span className="record-meta">
+                    {o.originator.kind === "customer"
+                      ? `Customer account${o.originator.email ? ` · ${o.originator.email}` : ""}`
+                      : o.originator.kind === "staff"
+                        ? `Placed by ${o.originator.staffName} (staff) for the customer`
+                        : "Guest order (no account)"}
+                    {" · "}Deliver to {o.deliveryLocation} · {new Date(o.createdAt).toLocaleString()}
+                  </span>
+                  {o.note ? <span className="record-meta">Note: {o.note}</span> : null}
+                  <div className="table-scroll">
+                    <table className="estimate-table">
+                      <thead>
+                        <tr><th>Item</th><th>Shop price</th><th>From · cost</th><th>Margin</th><th>Handled by</th><th>Progress</th></tr>
+                      </thead>
+                      <tbody>
+                        {o.items.map((i) => {
+                          const margin = i.source?.costMinor != null && i.source.currency === o.currency ? (i.unitPriceMinor - i.source.costMinor) * i.quantity : null;
+                          return (
+                            <tr key={i.productId}>
+                              <td>{i.quantity} × {i.name}<br /><span className="muted">{i.brand} · {i.sku}</span></td>
+                              <td>{money(i.unitPriceMinor * i.quantity, o.currency, o.exponent)}</td>
+                              <td>
+                                {i.source
+                                  ? <>{i.source.name}{i.source.location ? <span className="muted"> · {i.source.location}</span> : null}<br />{i.source.costMinor !== null && i.source.currency ? money(i.source.costMinor * i.quantity, i.source.currency, o.exponent) : "no cost given"}</>
+                                  : <span className="muted">Not chosen</span>}
+                              </td>
+                              <td>{margin !== null ? money(margin, o.currency, o.exponent) : "—"}</td>
+                              <td>
+                                <StaffPicker
+                                  staff={staff}
+                                  label={`Who handles ${i.name}`}
+                                  value={i.handler?.userId ?? ""}
+                                  onPick={(userId) => run(() => assign({ tenantId, orderId: o.id, productIds: [i.productId], userId }))}
+                                />
+                              </td>
+                              <td><ProgressPill progress={i.progress} /></td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <th>Total</th>
+                          <th>{money(o.totalMinor, o.currency, o.exponent)}</th>
+                          <th>{costKnown ? money(cost, o.currency, o.exponent) : "—"}</th>
+                          <th>{costKnown ? money(o.totalMinor - cost, o.currency, o.exponent) : "—"}</th>
+                          <th colSpan={2}></th>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                  {comparing === o.id ? <CostOptions tenantId={tenantId} order={o} /> : null}
+                </div>
+                <div className="record-actions">
+                  <button type="button" className="button button-small" onClick={() => setComparing(comparing === o.id ? null : o.id)}>
+                    {comparing === o.id ? "Close comparison" : "Compare costs"}
+                  </button>
+                  <label className="visually-hidden" htmlFor={`all-${o.id}`}>Give every item to</label>
+                  <select
+                    id={`all-${o.id}`}
+                    value=""
+                    onChange={(e) => e.target.value && run(() => assign({ tenantId, orderId: o.id, userId: e.target.value as Id<"userProfiles"> }))}
+                  >
+                    <option value="">Give every item to…</option>
+                    {staff.map((p) => <option key={p.userId} value={p.userId}>{p.displayName} · {ROLE_LABELS[p.role] ?? p.role}</option>)}
+                  </select>
+                  {o.status !== "confirmed" ? (
+                    <button className="button button-small button-secondary" type="button" onClick={() => run(() => setStatus({ tenantId, orderId: o.id, status: "confirmed" }))}>Confirm</button>
+                  ) : null}
+                  {o.status !== "cancelled" ? (
+                    <button className="button button-small button-secondary" type="button" onClick={() => run(() => setStatus({ tenantId, orderId: o.id, status: "cancelled" }))}>Cancel</button>
+                  ) : null}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function Orders({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const listing = useQuery(api.shop.listOrders, { tenantId });
+  if (!listing) return <p className="muted">Loading orders…</p>;
+  return (
+    <>
+      {listing.admin ? <AdminOrders tenantId={tenantId} orders={listing.orders} /> : null}
+      {!listing.admin || listing.mine.length > 0 ? <MyItems tenantId={tenantId} orders={listing.mine} /> : null}
+    </>
+  );
+}
+
 export default function OrdersPage() {
   return (
     <ConfiguredOnly>
-      <CompanyPage title="Shop orders" allowedRoles={["super_admin", "brand_manager", "sales_manager", "sales_agent"]}>
-        {(company) => <OrderList tenantId={company.tenantId} role={company.role} />}
+      <CompanyPage title="Orders">
+        {(company) => <Orders tenantId={company.tenantId} />}
       </CompanyPage>
     </ConfiguredOnly>
   );

@@ -81,7 +81,9 @@ export const listWarehouses = query({
 
     return {
       canManage: (WAREHOUSE_ADMINS as readonly string[]).includes(membership.role),
+      // The company's own; suppliers keep their warehouses and shops themselves.
       warehouses: warehouses
+        .filter((w) => !w.ownerUserId)
         .map((w) => ({
           id: w._id,
           name: w.name,
@@ -158,6 +160,7 @@ export const updateWarehouse = mutation({
   handler: async (ctx, args) => {
     const warehouse = await ctx.db.get(args.warehouseId);
     if (!warehouse) throw new ConvexError("Warehouse not found.");
+    if (warehouse.ownerUserId) throw new ConvexError("This is a supplier's location. The supplier changes it.");
     const { profile } = await requireTenantMembership(
       ctx,
       warehouse.tenantId,

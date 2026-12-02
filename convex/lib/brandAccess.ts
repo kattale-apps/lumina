@@ -17,7 +17,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { findViewerProfile, requireTenantMembership } from "./auth";
-import { inScope, isLimitedRole, scopeFor, type BrandScope } from "./brands";
+import { inScope, isLimitedRole, isSupplierRole, scopeFor, type BrandScope } from "./brands";
 
 export {
   brandCovered,
@@ -25,8 +25,10 @@ export {
   DEFAULT_BRANDS,
   inScope,
   isLimitedRole,
+  isSupplierRole,
   isTeamRole,
   LIMITED_ROLES,
+  SUPPLIER_ROLES,
   scopeFor,
   TEAM_ROLES,
   validManagerRole,
@@ -91,7 +93,8 @@ export async function filterForViewer<T extends { brand: string }>(ctx: Ctx, ten
 /** Whether a membership may edit catalogue entries (details, specs, files, selling price) at all. */
 export async function catalogueEditScope(ctx: Ctx, membership: Doc<"memberships">): Promise<BrandScope | false> {
   if ((CATALOGUE_ADMINS as readonly string[]).includes(membership.role)) return null;
-  if (membership.role === "brand_manager") return await scopeForMembership(ctx, membership);
+  // Brand managers and distributors edit every product of their brands.
+  if (isSupplierRole(membership.role)) return await scopeForMembership(ctx, membership);
   // A brand manager can let sales staff in their team edit their brands' products.
   if (membership.canEditCatalogue && (await brandManagerAbove(ctx, membership))) {
     return await scopeForMembership(ctx, membership);

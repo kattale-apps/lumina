@@ -8,6 +8,7 @@ import {
   brandKey,
   DEFAULT_BRANDS,
   isLimitedRole,
+  isSupplierRole,
   isTeamRole,
   managersOf,
   scopeFor,
@@ -145,7 +146,7 @@ export const listStaff = query({
         brands: isLimitedRole(membership.role)
           ? { chosen: membership.allowedBrands ?? null, effective: scope ? [...scope].sort() : null }
           : null,
-        canEditCatalogue: membership.role === "brand_manager" || Boolean(membership.canEditCatalogue && teamLead),
+        canEditCatalogue: isSupplierRole(membership.role) || Boolean(membership.canEditCatalogue && teamLead),
         isSelf: membership.userId === profile._id
       });
     }
@@ -387,7 +388,7 @@ export const setBrands = mutation({
   handler: async (ctx, args) => {
     const { actor, target, targetLabel } = await loadManageableMembership(ctx, args.membershipId);
     if (!isLimitedRole(target.role)) {
-      throw new ConvexError("Only brand managers, sales managers, sales agents and brand technicians are limited to brands. Everyone else sees every brand.");
+      throw new ConvexError("Only brand managers, distributors, sales managers, sales agents and brand technicians are limited to brands. Everyone else sees every brand.");
     }
     const managers = await managersOf(ctx, target);
     const inTeam = Boolean(await teamLeadOf(ctx, target));
@@ -396,6 +397,9 @@ export const setBrands = mutation({
     }
     if (target.role === "brand_manager" && args.brands === null) {
       throw new ConvexError("Choose the brands this brand manager runs.");
+    }
+    if (target.role === "distributor" && args.brands === null) {
+      throw new ConvexError("Choose the brands this distributor supplies.");
     }
     let next: string[] | undefined;
     if (args.brands !== null) {

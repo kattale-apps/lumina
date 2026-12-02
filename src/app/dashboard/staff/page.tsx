@@ -182,8 +182,13 @@ function BrandAccess({
 }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
+  const [newBrand, setNewBrand] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Brand managers and distributors may bring a brand that has no products in the catalogue yet.
+  const supplier = person.role === "brand_manager" || person.role === "distributor";
+  const brandKeyOf = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+  const extra = picked.filter((k) => !choices.some((c) => c.key === k));
   if (!person.brands) return null;
 
   const nameOf = (key: string) => choices.find((c) => c.key === key)?.name ?? key;
@@ -191,7 +196,7 @@ function BrandAccess({
   const usingDefault = person.brands.chosen === null;
   const effective = person.brands.effective;
   const summary = effective === null ? "every brand" : effective.length ? effective.map(nameOf).join(", ") : "no brands";
-  const defaultLabel = person.role === "brand_manager" ? "none" : manager ? `same as ${manager.displayName}` : `${defaultBrands.map(nameOf).join(", ")} only`;
+  const defaultLabel = supplier ? "none" : manager ? `same as ${manager.displayName}` : `${defaultBrands.map(nameOf).join(", ")} only`;
   if (person.role === "technician" && !manager) return null;
 
   function start() {
@@ -245,12 +250,40 @@ function BrandAccess({
               </label>
             );
           })}
+          {extra.map((k) => (
+            <label key={k} className="check-row">
+              <input type="checkbox" checked disabled={busy} onChange={() => setPicked((all) => all.filter((x) => x !== k))} />
+              {k} <span className="record-meta">(no products yet)</span>
+            </label>
+          ))}
+          {supplier ? (
+            <div className="upload-row">
+              <label className="visually-hidden" htmlFor={`new-brand-${person.membershipId}`}>A brand not in the catalogue yet</label>
+              <input
+                id={`new-brand-${person.membershipId}`}
+                placeholder="A brand not in the catalogue yet"
+                value={newBrand}
+                maxLength={60}
+                onChange={(e) => setNewBrand(e.target.value)}
+              />
+              <button
+                type="button"
+                className="button button-small button-secondary"
+                disabled={busy || !brandKeyOf(newBrand)}
+                onClick={() => {
+                  const key = brandKeyOf(newBrand);
+                  setPicked((all) => (all.includes(key) ? all : [...all, key]));
+                  setNewBrand("");
+                }}
+              >Add brand</button>
+            </div>
+          ) : null}
           {error ? <p className="auth-message" role="alert">{error}</p> : null}
           <div className="response-actions">
             <button type="button" className="button button-small" disabled={busy || picked.length === 0} onClick={() => save(picked)}>
               {busy ? "Saving…" : "Save brands"}
             </button>
-            {!usingDefault && person.role !== "brand_manager" ? (
+            {!usingDefault && !supplier ? (
               <button type="button" className="button button-small button-secondary" disabled={busy} onClick={() => save(null)}>
                 Use default ({defaultLabel})
               </button>

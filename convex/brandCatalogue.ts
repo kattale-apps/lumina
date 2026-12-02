@@ -1,14 +1,17 @@
 /**
- * The Brand catalogue page: everything a brand team edits about its own products (details, specs,
- * warranty, photos, spec sheets, selling price, on sale or not). Admins see every brand. Cost and
- * margin are never returned here; they stay on the admin Products and Pricing pages.
+ * The Brand catalogue page: everything a brand team or distributor edits about its own brands'
+ * products (details, specs, warranty, photos, spec sheets, on sale or not), and, for a supplier,
+ * their own cost price and stock at each of their warehouses and shops. Admins see every brand and
+ * set the shop price. Other suppliers' costs and the company's cost are never returned here.
  */
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import { inScope, requireCatalogueEditor } from "./lib/brandAccess";
 import { currencyExponent } from "./lib/money";
-import { productPrice } from "./lib/pricing";
+import { isPricingAdmin, productPrice } from "./lib/pricing";
+import { getBalance } from "./lib/stock";
+import { locationView, locationsOf, supplierFor } from "./suppliers";
 
 const MAX_PRODUCTS = 1500;
 
@@ -27,6 +30,18 @@ export const myProducts = query({
       .withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId))
       .collect();
     const categoryName = new Map<Id<"productCategories">, string>(categories.map((c) => [c._id, c.name]));
+
+    // A supplier (or a team member working for their brand manager): their own cost and stock.
+    const supplier = await supplierFor(ctx, membership);
+    const locations = supplier ? await locationsOf(ctx, args.tenantId, supplier.userId) : [];
+    const myCosts = new Map<string, number>();
+    if (supplier) {
+      const rows = await ctx.db
+        .query("supplierCosts")
+        .withIndex("by_tenant_supplier", (q) => q.eq("tenantId", args.tenantId).eq("supplierUserId", supplier.userId))
+        .collect();
+      for (const r of rows) myCosts.set(r.productId, r.amountMinor);
+    }
 
     const products = [];
     for (const p of mine) {
@@ -52,6 +67,11 @@ export const myProducts = query({
         sellingPrice: p.fixedPrice ? p.fixedPrice.amountMinor / 10 ** currencyExponent(p.fixedPrice.currency) : null,
         // What the shop shows now.
         listPriceMinor: price?.listMinor ?? null,
+        // The supplier's own cost price (minor units) and pieces at each of their locations.
+        myCostMinor: myCosts.get(p._id) ?? null,
+        myStock: Object.fromEntries(
+          await Promise.all(locations.map(async (l) => [l._id as string, (await getBalance(ctx, p._id, l._id))?.onHand ?? 0] as const))
+        ) as Record<string, number>,
         imageUrl: image ? await ctx.storage.getUrl(image.storageId) : null,
         images: files.filter((f) => f.kind === "image").length,
         datasheets: files.filter((f) => f.kind === "datasheet").length
@@ -60,6 +80,9 @@ export const myProducts = query({
     return {
       admin,
       role: membership.role,
+      // Only the super admin (and pricing administrator) sets the shop price.
+      setsShopPrice: isPricingAdmin(membership.role),
+      supplier: supplier ? { name: supplier.userId === membership.userId ? null : "your brand manager", locations: locations.map(locationView) } : null,
       brands: scope === null ? null : [...scope].sort(),
       currency: tenant.defaultCurrency,
       exponent: currencyExponent(tenant.defaultCurrency),

@@ -89,6 +89,7 @@ import type * as shopBrands from "../shopBrands.js";
 import type * as sizing from "../sizing.js";
 import type * as staff from "../staff.js";
 import type * as stock from "../stock.js";
+import type * as suppliers from "../suppliers.js";
 import type * as support from "../support.js";
 import type * as sync from "../sync.js";
 import type * as upgrades from "../upgrades.js";
@@ -183,6 +184,7 @@ declare const fullApi: ApiFromModules<{
   sizing: typeof sizing;
   staff: typeof staff;
   stock: typeof stock;
+  suppliers: typeof suppliers;
   support: typeof support;
   sync: typeof sync;
   upgrades: typeof upgrades;

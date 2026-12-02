@@ -4,9 +4,9 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
-import { brandKey, filterForViewer, inScope, scopeForMembership, type BrandScope } from "./lib/brandAccess";
+import { brandKey, filterForViewer } from "./lib/brandAccess";
 import { validatePhone } from "./lib/crm";
-import { currencyExponent } from "./lib/money";
+import { currencyExponent, formatMinorUnits } from "./lib/money";
 import { productPrice } from "./lib/pricing";
 import { partType } from "./lib/shopParts";
 import { STILL_SIGNING_IN } from "./lib/signup";
@@ -14,6 +14,7 @@ import { requireText } from "./lib/validation";
 import { requesterAccount } from "./lib/requester";
 import { activeSupportFor } from "./support";
 import { hiddenShopBrands, shownInShop } from "./shopBrands";
+import { offerBook } from "./suppliers";
 
 const MAX_LISTED = 3000;
 // Prices and photos are looked up for one page of cards (plus the basket) at a time.
@@ -278,7 +279,7 @@ export const placeOrder = mutation({
     website: v.optional(v.string())
   },
   handler: async (ctx, args) => {
-    if (args.website) return { orderId: null };
+    if (args.website) return { orderId: null, number: null };
     const tenant = await openCompany(ctx);
     if (!tenant) throw new ConvexError("The public shop is not open right now.");
     // Public and staff customers can place shop orders for the open company.
@@ -343,6 +344,7 @@ export const placeOrder = mutation({
       });
     }
 
+    const number = await nextOrderNumber(ctx, tenant._id);
     const id = await ctx.db.insert("shopOrders", {
       tenantId: tenant._id,
       customerAccountId: account?._id,
@@ -354,11 +356,12 @@ export const placeOrder = mutation({
       items: lines,
       totalMinor: total,
       status: "new",
+      number,
       placedByUserId: signedIn?._id,
       createdAt: now,
       updatedAt: now
     });
-    return { orderId: id };
+    return { orderId: id, number };
   }
 });
 
@@ -407,6 +410,7 @@ export const myOrders = query({
       }
       out.push({
         id: o._id,
+        number: orderNumber(o),
         createdAt: o.createdAt,
         status: o.status,
         currency: o.currency,
@@ -420,50 +424,115 @@ export const myOrders = query({
   }
 });
 
-/** Staff who handle shop orders. Brand teams see only the lines of their own brands. */
-export const ORDER_VIEWERS = ["super_admin", "brand_manager", "sales_manager", "sales_agent"] as const;
+/**
+ * Shop orders, handled item by item.
+ *
+ *  - The super admin sees every order in full: the customer, each item's shop price, and where it
+ *    could come from (every supplier's cost, pieces and location, and the company's own stock).
+ *  - For each item they choose where it comes from and who handles it (anyone on the staff).
+ *    Different people can handle different items of the same order.
+ *  - A handler sees only their own items: the order number, where to deliver, what it costs (the
+ *    cost price of the chosen source), and marks each item ready and delivered. They never see the
+ *    shop price, the customer's details or the other items.
+ */
+export const ORDER_ADMINS = ["super_admin"] as const;
 
-/** The order lines a viewer with this brand scope handles (every line for an unlimited viewer). */
-function linesInScope(order: Doc<"shopOrders">, scope: BrandScope) {
-  return order.items.filter((i) => inScope(scope, i));
+async function requireOrderAdmin(ctx: QueryCtx, tenantId: Id<"tenants">) {
+  return await requireTenantMembership(ctx, tenantId, ORDER_ADMINS);
 }
 
-async function orderViewer(ctx: QueryCtx, tenantId: Id<"tenants">) {
-  const access = await requireTenantMembership(ctx, tenantId, ORDER_VIEWERS);
-  return { ...access, scope: await scopeForMembership(ctx, access.membership) };
-}
-
-async function loadVisibleOrder(ctx: MutationCtx, tenantId: Id<"tenants">, orderId: Id<"shopOrders">) {
-  const viewer = await orderViewer(ctx, tenantId);
+async function loadOrder(ctx: QueryCtx, tenantId: Id<"tenants">, orderId: Id<"shopOrders">) {
   const order = await ctx.db.get(orderId);
   if (!order || order.tenantId !== tenantId) throw new ConvexError("Order not found.");
-  const lines = linesInScope(order, viewer.scope);
-  if (lines.length === 0) throw new ConvexError("This order has none of your brands.");
-  return { ...viewer, order, lines };
+  return order;
+}
+
+/** The order number; a short reference for orders placed before order numbers. */
+export function orderNumber(order: Doc<"shopOrders">) {
+  return order.number ?? `SO-${String(order._id).slice(-6).toUpperCase()}`;
+}
+
+async function nextOrderNumber(ctx: MutationCtx, tenantId: Id<"tenants">) {
+  const seq = await ctx.db
+    .query("numberSequences")
+    .withIndex("by_tenant_key", (q) => q.eq("tenantId", tenantId).eq("key", "shop_order"))
+    .unique();
+  const n = seq?.next ?? 1;
+  if (seq) await ctx.db.patch(seq._id, { next: n + 1 });
+  else await ctx.db.insert("numberSequences", { tenantId, key: "shop_order", next: 2 });
+  return `SO-${new Date().getUTCFullYear()}-${String(n).padStart(5, "0")}`;
+}
+
+function nameCache(ctx: QueryCtx) {
+  const names = new Map<string, string>();
+  return async (userId: Id<"userProfiles">) => {
+    if (!names.has(userId)) {
+      const p = await ctx.db.get(userId);
+      names.set(userId, p?.displayName || p?.email || "Someone");
+    }
+    return names.get(userId)!;
+  };
+}
+
+type MyItem = {
+  productId: Id<"products">;
+  name: string;
+  brand: string;
+  model: string;
+  sku: string;
+  quantity: number;
+  costMinor: number | null;
+  currency: string | null;
+  progress: "ready" | "delivered" | null;
+};
+
+/** An item as its handler sees it: what it costs from where it comes from, never the shop price. */
+function myItem(i: Doc<"shopOrders">["items"][number]): MyItem {
+  return {
+    productId: i.productId,
+    name: i.name,
+    brand: i.brand,
+    model: i.model,
+    sku: i.sku,
+    quantity: i.quantity,
+    costMinor: i.source?.costMinor ?? null,
+    currency: i.source?.currency ?? null,
+    progress: i.progress ?? null
+  };
 }
 
 /**
- * Staff: orders placed in the shop. Each viewer sees the orders that include their brands, with
- * only those lines (a brand manager sees their products even when the order also has other
- * brands' parts), who placed the order, and who on the team is handling it.
+ * Staff: the shop orders the viewer works on. Everyone gets the items given to them ("mine"),
+ * without shop prices or customer details; the super admin also gets every order in full.
  */
 export const listOrders = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    const { profile, scope } = await orderViewer(ctx, args.tenantId);
+    const { profile, membership } = await requireTenantMembership(ctx, args.tenantId);
+    const admin = (ORDER_ADMINS as readonly string[]).includes(membership.role);
     const rows = await ctx.db
       .query("shopOrders")
       .withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId))
       .order("desc")
       .take(300);
-    const names = new Map<string, string>();
-    const nameOf = async (userId: Id<"userProfiles">) => {
-      if (!names.has(userId)) {
-        const p = await ctx.db.get(userId);
-        names.set(userId, p?.displayName || p?.email || "Someone");
-      }
-      return names.get(userId)!;
-    };
+    const nameOf = nameCache(ctx);
+
+    const mine = [];
+    for (const o of rows) {
+      const items = o.items.filter((i) => i.handlerUserId === profile._id);
+      if (items.length === 0) continue;
+      mine.push({
+        id: o._id,
+        number: orderNumber(o),
+        createdAt: o.createdAt,
+        status: o.status,
+        deliveryLocation: o.deliveryLocation,
+        exponent: currencyExponent(o.currency),
+        items: items.map(myItem)
+      });
+    }
+    if (!admin) return { admin: false as const, orders: [], mine };
+
     const staffCache = new Map<string, boolean>();
     const isStaff = async (userId: Id<"userProfiles">) => {
       if (!staffCache.has(userId)) {
@@ -475,94 +544,247 @@ export const listOrders = query({
       }
       return staffCache.get(userId)!;
     };
-    const out = [];
+    const locations = new Map<string, string>();
+    const locationName = async (id: Id<"warehouses"> | undefined) => {
+      if (!id) return null;
+      if (!locations.has(id)) {
+        const w = await ctx.db.get(id);
+        locations.set(id, w ? `${w.name}${w.location ? `, ${w.location}` : ""}` : "");
+      }
+      return locations.get(id) || null;
+    };
+    const orders = [];
     for (const o of rows) {
-      const lines = linesInScope(o, scope);
-      if (lines.length === 0) continue;
       // Who placed it: a customer with an account, a member of staff for a customer, or a guest.
       const account = o.customerAccountId ? await ctx.db.get(o.customerAccountId) : null;
       const accountProfile = account ? await ctx.db.get(account.userId) : null;
       const placedBy = o.placedByUserId ? await ctx.db.get(o.placedByUserId) : null;
       // Staff who order get a customer account of their own, so tell them apart by membership.
       const byStaff = placedBy ? await isStaff(placedBy._id) : false;
-      const originator = {
-        kind: byStaff ? ("staff" as const) : account ? ("customer" as const) : ("guest" as const),
-        name: o.customerName,
-        phone: o.customerPhone,
-        email: accountProfile?.email ?? null,
-        staffName: byStaff && placedBy ? placedBy.displayName || placedBy.email || "Staff" : null
-      };
-      const claims = [];
-      for (const c of o.claims ?? []) {
-        claims.push({ userId: c.userId, name: await nameOf(c.userId), brands: c.brands, at: c.at, isMe: c.userId === profile._id });
+      const items = [];
+      for (const i of o.items) {
+        items.push({
+          productId: i.productId,
+          name: i.name,
+          brand: i.brand,
+          model: i.model,
+          sku: i.sku,
+          quantity: i.quantity,
+          unitPriceMinor: i.unitPriceMinor,
+          source: i.source
+            ? {
+                supplierUserId: i.source.supplierUserId ?? null,
+                name: i.source.supplierUserId ? await nameOf(i.source.supplierUserId) : "Company stock",
+                location: await locationName(i.source.warehouseId),
+                costMinor: i.source.costMinor ?? null,
+                currency: i.source.currency ?? null
+              }
+            : null,
+          handler: i.handlerUserId ? { userId: i.handlerUserId, name: await nameOf(i.handlerUserId) } : null,
+          progress: i.progress ?? null
+        });
       }
-      out.push({
+      orders.push({
         id: o._id,
+        number: orderNumber(o),
         createdAt: o.createdAt,
         status: o.status,
-        originator,
-        // Kept for older screens.
-        customerName: o.customerName,
-        customerPhone: o.customerPhone,
+        originator: {
+          kind: byStaff ? ("staff" as const) : account ? ("customer" as const) : ("guest" as const),
+          name: o.customerName,
+          phone: o.customerPhone,
+          email: accountProfile?.email ?? null,
+          staffName: byStaff && placedBy ? placedBy.displayName || placedBy.email || "Staff" : null
+        },
         deliveryLocation: o.deliveryLocation,
         note: o.note ?? null,
         currency: o.currency,
         exponent: currencyExponent(o.currency),
-        items: lines,
-        totalMinor: lines.reduce((sum, i) => sum + i.unitPriceMinor * i.quantity, 0),
-        orderTotalMinor: o.totalMinor,
-        // Lines of other brands in the same order, which this viewer does not handle.
-        otherItems: o.items.length - lines.length,
-        claims,
-        claimedByMe: claims.some((c) => c.isMe)
+        totalMinor: o.totalMinor,
+        items
       });
     }
-    return out;
+    return { admin: true as const, orders, mine };
   }
 });
 
 /**
- * Takes on an order: the viewer handles its lines of their brands, and the rest of the team sees
- * who is on it. Taking it again changes nothing.
+ * Super admin: for each item of an order, where it could come from, cheapest first: every
+ * supplier's cost, pieces and locations, and the company's own stock, with the margin each leaves
+ * at the price the customer was given.
  */
-export const claimOrder = mutation({
+export const orderOptions = query({
   args: { tenantId: v.id("tenants"), orderId: v.id("shopOrders") },
   handler: async (ctx, args) => {
-    const { profile, order, lines } = await loadVisibleOrder(ctx, args.tenantId, args.orderId);
-    const claims = order.claims ?? [];
-    if (claims.some((c) => c.userId === profile._id)) return { changed: false };
-    const brands = [...new Set(lines.map((i) => brandKey(i.brand)))].sort();
-    await ctx.db.patch(order._id, { claims: [...claims, { userId: profile._id, brands, at: Date.now() }], updatedAt: Date.now() });
+    const { tenant } = await requireOrderAdmin(ctx, args.tenantId);
+    const order = await loadOrder(ctx, args.tenantId, args.orderId);
+    const offersFor = await offerBook(ctx, tenant);
+    const lines = [];
+    for (const i of order.items) {
+      const product = await ctx.db.get(i.productId);
+      const offers = product ? await offersFor(product) : [];
+      lines.push({
+        productId: i.productId,
+        options: offers.map((o) => ({
+          ...o,
+          // Margin per piece at the customer's price, when the cost is in the order's currency.
+          marginMinor: o.costMinor !== null && o.currency === order.currency ? i.unitPriceMinor - o.costMinor : null,
+          enough: o.onHand >= i.quantity
+        }))
+      });
+    }
+    return { currency: order.currency, exponent: currencyExponent(order.currency), lines };
+  }
+});
+
+function lineIndex(order: Doc<"shopOrders">, productId: Id<"products">) {
+  const index = order.items.findIndex((i) => i.productId === productId);
+  if (index < 0) throw new ConvexError("This item is not in the order.");
+  return index;
+}
+
+/**
+ * Super admin: where an item comes from (a supplier, or the company's own stock), with the cost
+ * at this moment. Choosing a supplier also gives them the item to handle, unless someone already
+ * has it. Null clears the choice.
+ */
+export const chooseSource = mutation({
+  args: {
+    tenantId: v.id("tenants"),
+    orderId: v.id("shopOrders"),
+    productId: v.id("products"),
+    source: v.union(
+      v.null(),
+      v.object({ supplierUserId: v.optional(v.id("userProfiles")), warehouseId: v.optional(v.id("warehouses")) })
+    )
+  },
+  handler: async (ctx, args) => {
+    const { profile, tenant } = await requireOrderAdmin(ctx, args.tenantId);
+    const order = await loadOrder(ctx, args.tenantId, args.orderId);
+    const index = lineIndex(order, args.productId);
+    const items = [...order.items];
+    const line = items[index];
+    let summary: string;
+    if (args.source === null) {
+      items[index] = { ...line, source: undefined };
+      summary = `Source cleared for ${line.sku} in ${orderNumber(order)}.`;
+    } else {
+      const product = await ctx.db.get(args.productId);
+      if (!product) throw new ConvexError("Product not found.");
+      const supplierUserId = args.source.supplierUserId;
+      const wanted = args.source.warehouseId;
+      const offersFor = await offerBook(ctx, tenant);
+      const offer = (await offersFor(product)).find((o) => (o.supplierUserId ?? undefined) === supplierUserId);
+      if (!offer) throw new ConvexError("This supplier no longer offers the item.");
+      if (wanted && !offer.locations.some((l) => l.warehouseId === wanted)) {
+        throw new ConvexError("That location has none of this item.");
+      }
+      const now = Date.now();
+      items[index] = {
+        ...line,
+        source: {
+          supplierUserId,
+          warehouseId: wanted ?? (offer.locations.length === 1 ? offer.locations[0].warehouseId : undefined),
+          costMinor: offer.costMinor ?? undefined,
+          currency: offer.currency ?? undefined,
+          chosenAt: now,
+          chosenBy: profile.authSubject
+        },
+        ...(supplierUserId && !line.handlerUserId
+          ? { handlerUserId: supplierUserId, assignedAt: now, progress: undefined, progressAt: undefined }
+          : {})
+      };
+      const cost = offer.costMinor !== null && offer.currency ? ` at ${formatMinorUnits(offer.costMinor, offer.currency)}` : "";
+      summary = `${line.sku} in ${orderNumber(order)} to come from ${offer.name}${cost}.`;
+    }
+    await ctx.db.patch(order._id, { items, updatedAt: Date.now() });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId, action: "shopOrder.source_chosen", entityType: "shopOrders", entityId: order._id, summary
+    });
+    return { ok: true };
+  }
+});
+
+/**
+ * Super admin: gives items of an order to a member of staff (any role) to handle, or takes them
+ * back (userId null). Without productIds: every item of the order.
+ */
+export const assignItems = mutation({
+  args: {
+    tenantId: v.id("tenants"),
+    orderId: v.id("shopOrders"),
+    productIds: v.optional(v.array(v.id("products"))),
+    userId: v.union(v.id("userProfiles"), v.null())
+  },
+  handler: async (ctx, args) => {
+    const { profile } = await requireOrderAdmin(ctx, args.tenantId);
+    const order = await loadOrder(ctx, args.tenantId, args.orderId);
+    let handlerName = "nobody";
+    if (args.userId) {
+      const userId = args.userId;
+      const member = await ctx.db
+        .query("memberships")
+        .withIndex("by_user_tenant", (q) => q.eq("userId", userId).eq("tenantId", args.tenantId))
+        .unique();
+      if (!member || member.status !== "active") throw new ConvexError("Choose an active member of staff.");
+      handlerName = await nameCache(ctx)(userId);
+    }
+    const chosen = args.productIds ? new Set<string>(args.productIds) : null;
+    if (args.productIds) for (const id of args.productIds) lineIndex(order, id);
+    const now = Date.now();
+    let changed = 0;
+    const items = order.items.map((i) => {
+      if (chosen && !chosen.has(i.productId)) return i;
+      if ((i.handlerUserId ?? null) === args.userId) return i;
+      changed++;
+      // A new handler starts afresh.
+      return { ...i, handlerUserId: args.userId ?? undefined, assignedAt: args.userId ? now : undefined, progress: undefined, progressAt: undefined };
+    });
+    if (changed === 0) return { changed: 0 };
+    await ctx.db.patch(order._id, { items, updatedAt: now });
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId,
-      action: "shopOrder.claimed",
+      action: "shopOrder.items_assigned",
       entityType: "shopOrders",
       entityId: order._id,
-      summary: `${profile.displayName || profile.email} is handling ${brands.join(", ")} in the order from ${order.customerName}.`
+      summary: `${changed} item${changed === 1 ? "" : "s"} of ${orderNumber(order)} given to ${handlerName}.`
+    });
+    return { changed };
+  }
+});
+
+/** The handler of an item (or the super admin) marks it ready or delivered; null goes back. */
+export const setItemProgress = mutation({
+  args: {
+    tenantId: v.id("tenants"),
+    orderId: v.id("shopOrders"),
+    productId: v.id("products"),
+    progress: v.union(v.literal("ready"), v.literal("delivered"), v.null())
+  },
+  handler: async (ctx, args) => {
+    const { profile, membership } = await requireTenantMembership(ctx, args.tenantId);
+    const order = await loadOrder(ctx, args.tenantId, args.orderId);
+    const index = lineIndex(order, args.productId);
+    const line = order.items[index];
+    const admin = (ORDER_ADMINS as readonly string[]).includes(membership.role);
+    if (!admin && line.handlerUserId !== profile._id) throw new ConvexError("This item is not one of yours.");
+    if (order.status === "cancelled") throw new ConvexError("This order was cancelled.");
+    if ((line.progress ?? null) === args.progress) return { changed: false };
+    const items = [...order.items];
+    items[index] = { ...line, progress: args.progress ?? undefined, progressAt: args.progress ? Date.now() : undefined };
+    await ctx.db.patch(order._id, { items, updatedAt: Date.now() });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId,
+      action: "shopOrder.item_progress",
+      entityType: "shopOrders",
+      entityId: order._id,
+      summary: `${line.sku} in ${orderNumber(order)}: ${args.progress ?? "back to not ready"}.`
     });
     return { changed: true };
   }
 });
 
-/** Hands an order back: the viewer no longer handles it. */
-export const releaseOrder = mutation({
-  args: { tenantId: v.id("tenants"), orderId: v.id("shopOrders") },
-  handler: async (ctx, args) => {
-    const { profile, order } = await loadVisibleOrder(ctx, args.tenantId, args.orderId);
-    const claims = order.claims ?? [];
-    if (!claims.some((c) => c.userId === profile._id)) return { changed: false };
-    await ctx.db.patch(order._id, { claims: claims.filter((c) => c.userId !== profile._id), updatedAt: Date.now() });
-    await recordAudit(ctx, profile, {
-      tenantId: args.tenantId,
-      action: "shopOrder.released",
-      entityType: "shopOrders",
-      entityId: order._id,
-      summary: `${profile.displayName || profile.email} is no longer handling the order from ${order.customerName}.`
-    });
-    return { changed: true };
-  }
-});
-
+/** Super admin: confirms or cancels an order. */
 export const setOrderStatus = mutation({
   args: {
     tenantId: v.id("tenants"),
@@ -570,15 +792,16 @@ export const setOrderStatus = mutation({
     status: v.union(v.literal("new"), v.literal("confirmed"), v.literal("cancelled"))
   },
   handler: async (ctx, args) => {
-    // Anyone who handles at least one of its lines.
-    const { profile, order } = await loadVisibleOrder(ctx, args.tenantId, args.orderId);
+    const { profile } = await requireOrderAdmin(ctx, args.tenantId);
+    const order = await loadOrder(ctx, args.tenantId, args.orderId);
+    if (order.status === args.status) return { ok: true };
     await ctx.db.patch(order._id, { status: args.status, updatedAt: Date.now() });
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId,
       action: "setOrderStatus",
       entityType: "shopOrder",
       entityId: String(order._id),
-      summary: `Shop order status changed to ${args.status}`,
+      summary: `Shop order ${orderNumber(order)} status changed to ${args.status}`,
       metadata: { status: args.status }
     });
     return { ok: true };

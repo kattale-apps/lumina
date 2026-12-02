@@ -663,7 +663,7 @@ export const issueQuotation = mutation({
     const holds: { product: Doc<"products">; warehouse: Id<"warehouses">; quantity: number }[] = [];
     const warehouses = (
       await ctx.db.query("warehouses").withIndex("by_tenant", (q) => q.eq("tenantId", quotation.tenantId)).collect()
-    ).filter((w) => w.status === "active");
+    ).filter((w) => w.status === "active" && !w.ownerUserId);
 
     for (const line of revision.lines) {
       if (line.kind !== "product" || !line.productId) continue;

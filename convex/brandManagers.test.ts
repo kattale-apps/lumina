@@ -127,7 +127,7 @@ describe("brand managers", () => {
     expect(await c.asOwner.mutation(api.staff.setAccess, { membershipId: tech, status: "suspended" })).toEqual({ changed: true });
   });
 
-  test("edit their own brands' products, prices and files, and nobody else's", async () => {
+  test("edit their own brands' products, cost prices and files, and nobody else's", async () => {
     const c = await setup();
     await buildTeam(c);
     const update = (who: Ctx["bm"], sku: string, brand: string, extra: Record<string, unknown> = {}) =>
@@ -138,8 +138,10 @@ describe("brand managers", () => {
     expect(await update(c.bm, "DEYE-1", "DEYE")).toEqual({ changed: true });
     await expect(update(c.bm, "LUM-1", "Lumina")).rejects.toThrow(/not one of your brands/);
     await expect(update(c.bm, "DEYE-1", "Lumina")).rejects.toThrow(/own brands/);
-    expect(await c.bm.mutation(api.stock.setSellingPrice, { productId: c.products["DEYE-1"], price: 450000 })).toEqual({ changed: true });
-    await expect(c.bm.mutation(api.stock.setSellingPrice, { productId: c.products["LUM-1"], price: 1 })).rejects.toThrow(/not one of your brands/);
+    // Decided 2026-12-02: brand managers give their cost price; only the super admin sets the shop price.
+    expect(await c.bm.mutation(api.suppliers.setMyCost, { productId: c.products["DEYE-1"], cost: 400000 })).toEqual({ changed: true });
+    await expect(c.bm.mutation(api.suppliers.setMyCost, { productId: c.products["LUM-1"], cost: 1 })).rejects.toThrow(/not one of your brands/);
+    await expect(c.bm.mutation(api.stock.setSellingPrice, { productId: c.products["DEYE-1"], price: 450000 })).rejects.toThrow(/role/);
     expect(await c.bm.mutation(api.files.generateUploadUrl, { tenantId: c.tenantId, productId: c.products["DEYE-2"] })).toBeTruthy();
     await expect(c.bm.mutation(api.files.generateUploadUrl, { tenantId: c.tenantId, productId: c.products["FEL-1"] })).rejects.toThrow(/not one of your brands/);
     // New products only in their own brands.
@@ -152,7 +154,7 @@ describe("brand managers", () => {
       tenantId: c.tenantId, categoryId: c.panel, name: "Other", brand: "Felicity", model: "F1", sku: "FEL-9",
       specValues: { rated_power: 600, voc: 51, vmp: 43, isc: 14.5, imp: 14 }
     })).rejects.toThrow(/own brands/);
-    // Cost prices stay an admin matter.
+    // The company's own cost stays an admin matter.
     await expect(c.bm.mutation(api.products.setCost, { productId: c.products["DEYE-1"], currency: "UGX", amount: 100 })).rejects.toThrow(/role/);
   });
 
@@ -160,12 +162,14 @@ describe("brand managers", () => {
     const c = await setup();
     await buildTeam(c);
     const sm = (await row(c, "sm@acme.ug")).membershipId as Id<"memberships">;
-    const setPrice = (who: Ctx["bm"]) => who.mutation(api.stock.setSellingPrice, { productId: c.products["DEYE-1"], price: 400000 });
-    await expect(setPrice(c.as("sm@acme.ug"))).rejects.toThrow(/role does not permit editing/);
+    const setCost = (who: Ctx["bm"]) => who.mutation(api.suppliers.setMyCost, { productId: c.products["DEYE-1"], cost: 400000 });
+    await expect(setCost(c.as("sm@acme.ug"))).rejects.toThrow(/brand managers and distributors/);
     await c.asOwner.mutation(api.staff.setCatalogueEditor, { membershipId: sm, canEdit: true });
     expect((await row(c, "sm@acme.ug")).canEditCatalogue).toBe(true);
-    expect(await setPrice(c.as("sm@acme.ug"))).toEqual({ changed: true });
-    await expect(c.as("sm@acme.ug").mutation(api.stock.setSellingPrice, { productId: c.products["LUM-1"], price: 1 })).rejects.toThrow(/not one of your brands/);
+    // They enter the cost for their brand manager: one cost per supplier, shared by the team.
+    expect(await setCost(c.as("sm@acme.ug"))).toEqual({ changed: true });
+    expect(await setCost(c.bm)).toEqual({ changed: false });
+    await expect(c.as("sm@acme.ug").mutation(api.suppliers.setMyCost, { productId: c.products["LUM-1"], cost: 1 })).rejects.toThrow(/not one of your brands/);
     // Technicians and company staff outside a brand team are not given product editing.
     const tech = (await row(c, "tech@acme.ug")).membershipId as Id<"memberships">;
     await expect(c.asOwner.mutation(api.staff.setCatalogueEditor, { membershipId: tech, canEdit: true })).rejects.toThrow(/sales managers and sales agents/);

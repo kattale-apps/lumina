@@ -161,6 +161,151 @@ function ReadSpecSheet({ fields, onUse }: { fields: Field[]; onUse: (found: Spec
   );
 }
 
+/** A supplier's own cost price for a product and how many pieces they have at each location. */
+function SupplyEditor({ product, data }: { product: Product; data: Data }) {
+  const setCost = useMutation(api.suppliers.setMyCost);
+  const setStock = useMutation(api.suppliers.setMyStock);
+  const locations = (data.supplier?.locations ?? []).filter((l) => l.active);
+  const [cost, setCostText] = useState(product.myCostMinor !== null ? String(product.myCostMinor / 10 ** data.exponent) : "");
+  const [counts, setCounts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(locations.map((l) => [l.id as string, String(product.myStock[l.id] ?? 0)]))
+  );
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
+
+  async function save() {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const raw = cost.replace(/,/g, "").trim();
+      const value = raw ? Number(raw) : null;
+      if (value !== null && (!Number.isFinite(value) || value <= 0)) throw new Error("Cost price: enter an amount above 0, or leave it empty.");
+      const pieces = locations.map((l) => {
+        const n = Number((counts[l.id] ?? "0").trim() || "0");
+        if (!Number.isInteger(n) || n < 0) throw new Error(`${l.name}: pieces must be a whole number, 0 or more.`);
+        return [l.id, n] as const;
+      });
+      let changed = (await setCost({ productId: product.id, cost: value })).changed;
+      for (const [locationId, onHand] of pieces) {
+        if ((product.myStock[locationId] ?? 0) === onHand) continue;
+        changed = (await setStock({ productId: product.id, locationId, onHand })).changed || changed;
+      }
+      setNotice({ ok: true, text: changed ? "Saved. The super admin sees your cost and stock." : "Nothing changed." });
+    } catch (e) {
+      setNotice({ ok: false, text: e instanceof Error && !("data" in e) ? e.message : errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="panel-form">
+      <h4>Your cost price and stock</h4>
+      <p className="hint">
+        What you charge the app for one piece{data.supplier?.name ? ` (for ${data.supplier.name})` : ""}, and how many you have at each of your
+        locations. Only you and the super admin see your cost.
+      </p>
+      <div className="spec-grid">
+        <div className="spec-field">
+          <label htmlFor={`c-${product.id}`}>Cost price ({data.currency})</label>
+          <input id={`c-${product.id}`} inputMode="decimal" value={cost} onChange={(e) => setCostText(e.target.value)} />
+        </div>
+        {locations.map((l) => (
+          <div className="spec-field" key={l.id}>
+            <label htmlFor={`q-${product.id}-${l.id}`}>Pieces at {l.name}</label>
+            <input
+              id={`q-${product.id}-${l.id}`}
+              inputMode="numeric"
+              value={counts[l.id] ?? "0"}
+              onChange={(e) => setCounts({ ...counts, [l.id]: e.target.value })}
+            />
+          </div>
+        ))}
+      </div>
+      {locations.length === 0 ? <p className="muted">Add a warehouse or shop at the top of this page to enter stock.</p> : null}
+      <div className="record-actions">
+        <button type="button" className="button button-small" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save cost and stock"}</button>
+      </div>
+      <NoticeText notice={notice} />
+    </div>
+  );
+}
+
+type Location = NonNullable<Data["supplier"]>["locations"][number];
+
+/** A supplier's warehouses and shops: where their stock is. */
+function SupplierLocations({ tenantId, locations }: { tenantId: Id<"tenants">; locations: Location[] }) {
+  const save = useMutation(api.suppliers.saveLocation);
+  const blank = { name: "", kind: "warehouse" as "warehouse" | "shop", location: "", active: true };
+  const [editing, setEditing] = useState<string | null>(null);
+  const [form, setForm] = useState(blank);
+  const [notice, setNotice] = useState<Notice>(null);
+
+  async function submit() {
+    setNotice(null);
+    try {
+      await save({ tenantId, locationId: editing && editing !== "new" ? (editing as Id<"warehouses">) : undefined, ...form });
+      setEditing(null);
+      setForm(blank);
+      setNotice({ ok: true, text: "Saved." });
+    } catch (e) {
+      setNotice({ ok: false, text: errorMessage(e) });
+    }
+  }
+
+  return (
+    <section className="workspace-section">
+      <h3>My warehouses and shops</h3>
+      <p className="hint">Where your stock is. The super admin sees each location with its pieces when choosing who supplies an order.</p>
+      {locations.length === 0 ? <p className="muted">None yet. Add the first one.</p> : null}
+      <ul className="record-list">
+        {locations.map((l) => (
+          <li key={l.id} className="record-card">
+            <div>
+              <span className="record-title">
+                {l.kind === "shop" ? "🏪" : "🏭"} {l.name} {l.active ? null : <span className="pill pill-warn">Closed</span>}
+              </span>
+              <span className="record-meta">{l.kind === "shop" ? "Shop" : "Warehouse"} · {l.location}</span>
+            </div>
+            <div className="record-actions">
+              <button
+                type="button"
+                className="button button-small button-secondary"
+                onClick={() => { setEditing(l.id); setForm({ name: l.name, kind: l.kind, location: l.location, active: l.active }); setNotice(null); }}
+              >Edit</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {editing ? (
+        <div className="panel-form">
+          <label htmlFor="loc-name">Name</label>
+          <input id="loc-name" value={form.name} maxLength={80} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <label htmlFor="loc-kind">Type</label>
+          <select id="loc-kind" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as "warehouse" | "shop" })}>
+            <option value="warehouse">Warehouse</option>
+            <option value="shop">Shop</option>
+          </select>
+          <label htmlFor="loc-where">Where it is (town, street or landmark)</label>
+          <input id="loc-where" value={form.location} maxLength={160} onChange={(e) => setForm({ ...form, location: e.target.value })} />
+          {editing !== "new" ? (
+            <label className="check-row">
+              <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} /> Open (untick if it has closed)
+            </label>
+          ) : null}
+          <div className="record-actions">
+            <button type="button" className="button button-small" onClick={() => void submit()}>Save</button>
+            <button type="button" className="button button-small button-secondary" onClick={() => { setEditing(null); setForm(blank); }}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="button button-secondary" onClick={() => { setEditing("new"); setForm(blank); setNotice(null); }}>Add a warehouse or shop</button>
+      )}
+      <NoticeText notice={notice} />
+    </section>
+  );
+}
+
 function ProductEditor({ tenantId, product, category, data, brands }: {
   tenantId: Id<"tenants">;
   product: Product;
@@ -257,16 +402,30 @@ function ProductEditor({ tenantId, product, category, data, brands }: {
       </div>
       <NoticeText notice={notice} />
 
-      <h4>Selling price</h4>
-      <p className="hint">The shop shows {money(product.listPriceMinor, data.currency, data.exponent)} now.</p>
-      <div className="upload-row">
-        <label className="visually-hidden" htmlFor={`p-${product.id}`}>Selling price ({data.currency})</label>
-        <input id={`p-${product.id}`} inputMode="decimal" placeholder={`Price in ${data.currency}`} value={price} onChange={(e) => setPriceText(e.target.value)} />
-        <button type="button" className="button button-small" onClick={() => void savePrice(false)}>Save price</button>
-        {product.sellingPrice !== null ? (
-          <button type="button" className="button button-small button-secondary" onClick={() => void savePrice(true)}>Use cost and margin</button>
-        ) : null}
-      </div>
+      {data.supplier ? <SupplyEditor product={product} data={data} /> : null}
+
+      <h4>Shop price</h4>
+      {data.setsShopPrice ? (
+        <>
+          <p className="hint">
+            The shop shows {money(product.listPriceMinor, data.currency, data.exponent)} now. Compare suppliers&apos; costs on the{" "}
+            <a href="/dashboard/supplier-prices">Supplier prices</a> page.
+          </p>
+          <div className="upload-row">
+            <label className="visually-hidden" htmlFor={`p-${product.id}`}>Shop price ({data.currency})</label>
+            <input id={`p-${product.id}`} inputMode="decimal" placeholder={`Price in ${data.currency}`} value={price} onChange={(e) => setPriceText(e.target.value)} />
+            <button type="button" className="button button-small" onClick={() => void savePrice(false)}>Save price</button>
+            {product.sellingPrice !== null ? (
+              <button type="button" className="button button-small button-secondary" onClick={() => void savePrice(true)}>Use cost and margin</button>
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <p className="hint">
+          The shop shows {money(product.listPriceMinor, data.currency, data.exponent)}. The super admin sets the shop price after comparing
+          suppliers&apos; cost prices.
+        </p>
+      )}
       <NoticeText notice={priceNotice} />
 
       <h4>On sale</h4>
@@ -330,7 +489,9 @@ function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; da
           <SpecFields fields={fields} values={specs} onChange={(key, value) => setSpecs({ ...specs, [key]: value })} />
         </>
       ) : null}
-      <p className="hint">Add the price, photos and spec sheets after creating it.</p>
+      <p className="hint">
+        {data.setsShopPrice ? "Add the price, photos and spec sheets after creating it." : "Add your cost price, stock, photos and spec sheets after creating it."}
+      </p>
       <div className="record-actions">
         <button
           type="button"
@@ -460,31 +621,43 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
   const data = useQuery(api.brandCatalogue.myProducts, { tenantId });
   const [search, setSearch] = useState("");
   const [onlyOnSale, setOnlyOnSale] = useState(false);
+  const [onlyMine, setOnlyMine] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const categoryById = useMemo(() => new Map((data?.categories ?? []).map((c) => [c.id as string, c])), [data]);
 
   if (!data) return <p className="muted">Loading your products…</p>;
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const pieces = (p: Product) => Object.values(p.myStock).reduce((s, n) => s + n, 0);
   const shown = data.products.filter((p) =>
     (!onlyOnSale || p.status === "active") &&
+    (!onlyMine || p.myCostMinor !== null || pieces(p) > 0) &&
     words.every((w) => `${p.name} ${p.brand} ${p.model} ${p.sku} ${p.categoryName}`.toLowerCase().includes(w))
   );
 
   return (
     <section className="workspace-section">
-      <h2>{data.admin ? "Brand catalogue" : "My brand catalogue"}</h2>
+      <h2>{data.admin ? "Brand catalogue" : "My products, stock & costs"}</h2>
       <p className="hint">
         {data.brands
           ? <>Your brands: <strong>{data.brands.length ? data.brands.join(", ") : "none yet: ask the super admin to give you your brands"}</strong>. </>
           : "Every brand. "}
-        What you change here is what customers see in the shop: photos, price, specifications, warranty and spec sheets.
+        {data.supplier
+          ? "Add your warehouses and shops, then for each item your cost price, how many pieces you have where, photos and specs. The super admin compares suppliers and sets the shop price."
+          : "What you change here is what customers see in the shop: photos, price, specifications, warranty and spec sheets."}
       </p>
+      {data.supplier && data.supplier.name === null ? <SupplierLocations tenantId={tenantId} locations={data.supplier.locations} /> : null}
+      {data.supplier && data.supplier.name !== null ? (
+        <p className="hint">You enter cost prices and stock for {data.supplier.name}, at their warehouses and shops.</p>
+      ) : null}
       {data.role === "super_admin" || data.role === "brand_manager" ? <BrandLogos tenantId={tenantId} admin={data.role === "super_admin"} /> : null}
       <NewProduct tenantId={tenantId} data={data} onCreated={(id) => setOpenId(id)} />
       <div className="upload-row">
         <label className="visually-hidden" htmlFor="bc-search">Search</label>
         <input id="bc-search" type="search" placeholder="Search name, model or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
         <label><input type="checkbox" checked={onlyOnSale} onChange={(e) => setOnlyOnSale(e.target.checked)} /> On sale only</label>
+        {data.supplier ? (
+          <label><input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} /> Only items I supply</label>
+        ) : null}
       </div>
       <p className="muted">{shown.length} of {data.products.length} products</p>
       <ul className="record-list">
@@ -501,6 +674,11 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
                   {p.warrantyMonths ? ` · ${p.warrantyMonths} months warranty` : " · no warranty set"}
                   {` · ${p.images} photo${p.images === 1 ? "" : "s"} · ${p.datasheets} spec sheet${p.datasheets === 1 ? "" : "s"}`}
                 </span>
+                {data.supplier ? (
+                  <span className="record-meta">
+                    Your cost: {p.myCostMinor === null ? "not given" : money(p.myCostMinor, data.currency, data.exponent)} · {pieces(p)} piece{pieces(p) === 1 ? "" : "s"} in stock
+                  </span>
+                ) : null}
               </div>
               <div className="record-actions">
                 <button type="button" className="button button-small button-secondary" aria-expanded={openId === p.id} onClick={() => setOpenId(openId === p.id ? null : p.id)}>

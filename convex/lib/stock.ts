@@ -45,6 +45,8 @@ export async function loadProduct(ctx: QueryCtx, tenantId: Id<"tenants">, produc
 export async function loadWarehouse(ctx: QueryCtx, tenantId: Id<"tenants">, warehouseId: Id<"warehouses">) {
   const warehouse = await ctx.db.get(warehouseId);
   if (!warehouse || warehouse.tenantId !== tenantId) throw new ConvexError("Warehouse not found.");
+  // A supplier's warehouse or shop: only that supplier counts its stock.
+  if (warehouse.ownerUserId) throw new ConvexError("This is a supplier's location. The supplier keeps its stock.");
   return warehouse;
 }
 

@@ -17,6 +17,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 export const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super administrator",
   brand_manager: "Brand manager",
+  distributor: "Distributor / supplier",
   inventory_admin: "Inventory & pricing administrator",
   sales_manager: "Sales manager",
   technician: "Technician",
@@ -26,6 +27,7 @@ export const ROLE_LABELS: Record<string, string> = {
 export type Role =
   | "super_admin"
   | "brand_manager"
+  | "distributor"
   | "inventory_admin"
   | "sales_manager"
   | "technician"
@@ -87,8 +89,9 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen]);
-  // Inventory administrators and brand managers do not work with the company's customer records.
-  const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager";
+  // Inventory administrators, brand managers and distributors do not work with the company's customer records.
+  const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager" && role !== "distributor";
+  const supplier = role === "brand_manager" || role === "distributor";
   const viewer = useQuery(api.users.viewerContext, role ? {} : "skip");
   const canEditCatalogue = viewer?.state === "active" ? Boolean(viewer.companies[0]?.canEditCatalogue) : false;
   const sales = role === "super_admin" || role === "brand_manager" || role === "sales_manager" || role === "sales_agent";
@@ -98,7 +101,8 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     { group: "Sales", href: "/dashboard/leads", label: "Quote requests", show: true },
     { group: "Sales", href: "/dashboard/item-requests", label: "Item price requests", show: true },
     { group: "Sales", href: "/shop", label: "Shop", show: true },
-    { group: "Sales", href: "/dashboard/orders", label: "Orders", show: sales },
+    // The super admin sees every order; anyone can be given items of an order to handle.
+    { group: "Sales", href: "/dashboard/orders", label: role === "super_admin" ? "Orders" : "My order items", show: role !== undefined },
     { group: "Sales", href: "/dashboard/issues", label: "Product problems", show: sales || role === "technician" },
     { group: "Sales", href: "/dashboard/invoices", label: "Invoices & receipts", show: role === "super_admin" || role === "sales_manager" || role === "sales_agent" },
     { group: "Sales", href: "/dashboard/record-book", label: "Sales record book", show: true },
@@ -113,7 +117,8 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     { group: "Stock & catalogue", href: "/dashboard/appliances", label: "Appliances", show: crm },
     { group: "Stock & catalogue", href: "/dashboard/warehouses", label: "Warehouses", show: true },
     { group: "Stock & catalogue", href: "/dashboard/catalogue", label: "Catalogue", show: true },
-    { group: "Stock & catalogue", href: "/dashboard/brand-catalogue", label: role === "brand_manager" || (canEditCatalogue && role !== "super_admin" && role !== "inventory_admin") ? "My brand catalogue" : "Brand catalogue", show: canEditCatalogue },
+    { group: "Stock & catalogue", href: "/dashboard/brand-catalogue", label: supplier || (canEditCatalogue && role !== "super_admin" && role !== "inventory_admin") ? "My products, stock & costs" : "Brand catalogue", show: canEditCatalogue },
+    { group: "Stock & catalogue", href: "/dashboard/supplier-prices", label: "Supplier prices", show: role === "super_admin" || role === "inventory_admin" },
     { group: "Stock & catalogue", href: "/dashboard/products", label: "Products", show: true },
     { group: "Stock & catalogue", href: "/dashboard/stock", label: "Stock", show: true },
     { group: "Stock & catalogue", href: "/dashboard/pricing", label: "Pricing", show: role === "super_admin" || role === "inventory_admin" },

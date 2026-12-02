@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 export const APP_ROLES = [
   "super_admin",
   "brand_manager",
+  "distributor",
   "inventory_admin",
   "sales_manager",
   "technician",

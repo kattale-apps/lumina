@@ -5,6 +5,9 @@ import { v } from "convex/values";
 export const appRole = v.union(
   v.literal("super_admin"),
   v.literal("brand_manager"),
+  // A distributor or supplier: holds stock of one or more brands in their own warehouses or shops
+  // and offers it to the app at their own cost price. The super admin sets the shop price.
+  v.literal("distributor"),
   v.literal("inventory_admin"),
   v.literal("sales_manager"),
   v.literal("technician"),
@@ -1124,7 +1127,24 @@ export default defineSchema({
         model: v.string(),
         sku: v.string(),
         quantity: v.number(),
-        unitPriceMinor: v.number()
+        unitPriceMinor: v.number(),
+        // Where the super admin chose to supply this line from: a supplier (brand manager or
+        // distributor) or the company's own stock (no supplier), with the cost at that moment.
+        source: v.optional(v.object({
+          supplierUserId: v.optional(v.id("userProfiles")),
+          warehouseId: v.optional(v.id("warehouses")),
+          costMinor: v.optional(v.number()),
+          currency: v.optional(v.string()),
+          chosenAt: v.number(),
+          chosenBy: v.string()
+        })),
+        // Who the super admin gave this item to (any role). They see only their own items, with
+        // the order number and cost price, never the shop price or the rest of the order.
+        handlerUserId: v.optional(v.id("userProfiles")),
+        assignedAt: v.optional(v.number()),
+        // How far the handler has got with it.
+        progress: v.optional(v.union(v.literal("ready"), v.literal("delivered"))),
+        progressAt: v.optional(v.number())
       })
     ),
     totalMinor: v.number(),
@@ -1133,7 +1153,10 @@ export default defineSchema({
     placedByUserId: v.optional(v.id("userProfiles")),
     // Staff handling it: each claims the lines of their own brands, so a brand team coordinates
     // and an order with several brands is shared between their teams.
+    // (Older orders only: the super admin now assigns each order instead.)
     claims: v.optional(v.array(v.object({ userId: v.id("userProfiles"), brands: v.array(v.string()), at: v.number() }))),
+    // Order number shown to everyone handling it, e.g. "SO-2026-00012" (unset on the oldest orders).
+    number: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number()
   })
@@ -1295,13 +1318,34 @@ export default defineSchema({
     // Short stable identifier unique within the company, e.g. "KLA-MAIN".
     code: v.string(),
     location: v.optional(v.string()),
+    // A supplier's own warehouse or shop (a brand manager or distributor), whose stock they keep.
+    // Unset for the company's own warehouses. Company stock pages and quotations use only those.
+    ownerUserId: v.optional(v.id("userProfiles")),
+    kind: v.optional(v.union(v.literal("warehouse"), v.literal("shop"))),
     status: v.union(v.literal("active"), v.literal("inactive")),
     createdAt: v.number(),
     createdBy: v.string(),
     updatedAt: v.number()
   })
     .index("by_tenant", ["tenantId"])
-    .index("by_tenant_code", ["tenantId", "code"]),
+    .index("by_tenant_code", ["tenantId", "code"])
+    .index("by_tenant_owner", ["tenantId", "ownerUserId"]),
+
+  // A supplier's cost price for a product: what they charge the app. Each supplier sees only their
+  // own; the super admin compares them all when setting the shop price and choosing who supplies
+  // an order. Changes are kept in the audit log.
+  supplierCosts: defineTable({
+    tenantId: v.id("tenants"),
+    productId: v.id("products"),
+    supplierUserId: v.id("userProfiles"),
+    currency: v.string(),
+    amountMinor: v.number(),
+    updatedAt: v.number(),
+    updatedBy: v.string()
+  })
+    .index("by_product", ["productId"])
+    .index("by_product_supplier", ["productId", "supplierUserId"])
+    .index("by_tenant_supplier", ["tenantId", "supplierUserId"]),
 
   auditEvents: defineTable({
     tenantId: v.id("tenants"),

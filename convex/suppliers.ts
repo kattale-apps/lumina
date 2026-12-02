@@ -1,0 +1,308 @@
+/**
+ * Suppliers: brand managers and distributors who offer products to the app.
+ *
+ *  - Each supplier keeps their own warehouses or shops (with where they are), the stock of each
+ *    product there, and their own cost price: what they charge the app. A supplier sees only
+ *    their own costs and stock, never another supplier's.
+ *  - The super admin sees every offer side by side (cost, pieces, location, and the company's own
+ *    stock and cost) and sets the shop price. Suppliers never set the shop price.
+ *  - Sales staff in a brand team whom the brand manager lets edit the catalogue work for that
+ *    brand manager: the costs and stock they enter are the brand manager's.
+ */
+import { ConvexError, v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { recordAudit } from "./lib/audit";
+import { requireTenantMembership } from "./lib/auth";
+import { brandManagerAbove, inScope, isSupplierRole, scopeForMembership } from "./lib/brandAccess";
+import { currencyExponent, formatMinorUnits, toMinorUnits } from "./lib/money";
+import { PRICING_ADMINS, currentCost, productPrice } from "./lib/pricing";
+import { getBalance, postMovement } from "./lib/stock";
+import { requireText } from "./lib/validation";
+
+type Ctx = QueryCtx | MutationCtx;
+
+const MAX_LOCATIONS = 30;
+const MAX_PRODUCTS = 3000;
+const MAX_UNITS = 1_000_000;
+
+/** The supplier a member works for: themself (brand manager or distributor), or their brand manager. */
+export async function supplierFor(ctx: Ctx, membership: Doc<"memberships">) {
+  if (membership.status !== "active") return null;
+  if (isSupplierRole(membership.role)) return membership;
+  if (membership.canEditCatalogue) return await brandManagerAbove(ctx, membership);
+  return null;
+}
+
+async function requireSupplier(ctx: Ctx, tenantId: Id<"tenants">) {
+  const access = await requireTenantMembership(ctx, tenantId);
+  const supplier = await supplierFor(ctx, access.membership);
+  if (!supplier) throw new ConvexError("Only brand managers and distributors keep supplier stock and cost prices.");
+  return { ...access, supplier, scope: await scopeForMembership(ctx, access.membership) };
+}
+
+async function requireSupplierProduct(ctx: Ctx, productId: Id<"products">) {
+  const product = await ctx.db.get(productId);
+  if (!product) throw new ConvexError("Product not found.");
+  const access = await requireSupplier(ctx, product.tenantId);
+  if (!inScope(access.scope, product)) throw new ConvexError("This product is not one of your brands.");
+  return { ...access, product };
+}
+
+/** A supplier's warehouses and shops. */
+export async function locationsOf(ctx: Ctx, tenantId: Id<"tenants">, supplierUserId: Id<"userProfiles">) {
+  return (
+    await ctx.db
+      .query("warehouses")
+      .withIndex("by_tenant_owner", (q) => q.eq("tenantId", tenantId).eq("ownerUserId", supplierUserId))
+      .collect()
+  ).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function locationView(w: Doc<"warehouses">) {
+  return { id: w._id, name: w.name, kind: w.kind ?? "warehouse", location: w.location ?? "", active: w.status === "active" };
+}
+
+/** The signed-in supplier's warehouses and shops. */
+export const myLocations = query({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    const { supplier } = await requireSupplier(ctx, args.tenantId);
+    return (await locationsOf(ctx, args.tenantId, supplier.userId)).map(locationView);
+  }
+});
+
+async function freeCode(ctx: Ctx, tenantId: Id<"tenants">, name: string) {
+  const base = name.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 8) || "LOC";
+  for (let n = 1; n < 1000; n++) {
+    const code = `S-${base}-${n}`;
+    const clash = await ctx.db.query("warehouses").withIndex("by_tenant_code", (q) => q.eq("tenantId", tenantId).eq("code", code)).unique();
+    if (!clash) return code;
+  }
+  throw new ConvexError("Could not name this location. Try a different name.");
+}
+
+/** Adds a warehouse or shop for the signed-in supplier, or changes one of theirs. */
+export const saveLocation = mutation({
+  args: {
+    tenantId: v.id("tenants"),
+    locationId: v.optional(v.id("warehouses")),
+    name: v.string(),
+    kind: v.union(v.literal("warehouse"), v.literal("shop")),
+    location: v.string(),
+    active: v.boolean()
+  },
+  handler: async (ctx, args) => {
+    const { profile, supplier } = await requireSupplier(ctx, args.tenantId);
+    const name = requireText(args.name, "Name", 80);
+    const location = requireText(args.location, "Where it is", 160);
+    const status = args.active ? ("active" as const) : ("inactive" as const);
+    const now = Date.now();
+    if (args.locationId) {
+      const existing = await ctx.db.get(args.locationId);
+      if (!existing || existing.tenantId !== args.tenantId || existing.ownerUserId !== supplier.userId) {
+        throw new ConvexError("This is not one of your locations.");
+      }
+      const before = { name: existing.name, kind: existing.kind ?? "warehouse", location: existing.location ?? "", status: existing.status };
+      const after = { name, kind: args.kind, location, status };
+      if (JSON.stringify(before) === JSON.stringify(after)) return { locationId: existing._id, changed: false };
+      await ctx.db.patch(existing._id, { ...after, updatedAt: now });
+      await recordAudit(ctx, profile, {
+        tenantId: args.tenantId, action: "supplier.location_updated", entityType: "warehouses", entityId: existing._id,
+        summary: `${name} (${location}) updated.`, metadata: { before, after }
+      });
+      return { locationId: existing._id, changed: true };
+    }
+    if ((await locationsOf(ctx, args.tenantId, supplier.userId)).length >= MAX_LOCATIONS) {
+      throw new ConvexError(`At most ${MAX_LOCATIONS} warehouses and shops.`);
+    }
+    const locationId = await ctx.db.insert("warehouses", {
+      tenantId: args.tenantId,
+      name,
+      code: await freeCode(ctx, args.tenantId, name),
+      location,
+      kind: args.kind,
+      ownerUserId: supplier.userId,
+      status,
+      createdAt: now,
+      createdBy: profile.authSubject,
+      updatedAt: now
+    });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId, action: "supplier.location_added", entityType: "warehouses", entityId: locationId,
+      summary: `${args.kind === "shop" ? "Shop" : "Warehouse"} ${name} (${location}) added.`
+    });
+    return { locationId, changed: true };
+  }
+});
+
+/** The signed-in supplier's cost price for a product (null takes it away). */
+export const setMyCost = mutation({
+  args: { productId: v.id("products"), cost: v.union(v.number(), v.null()) },
+  handler: async (ctx, args) => {
+    const { profile, supplier, product, tenant } = await requireSupplierProduct(ctx, args.productId);
+    const currency = tenant.defaultCurrency;
+    const existing = await ctx.db
+      .query("supplierCosts")
+      .withIndex("by_product_supplier", (q) => q.eq("productId", product._id).eq("supplierUserId", supplier.userId))
+      .unique();
+    let amountMinor: number | null = null;
+    if (args.cost !== null) {
+      if (!Number.isFinite(args.cost) || args.cost <= 0 || args.cost > 10_000_000_000) throw new ConvexError("Enter a cost price above 0.");
+      amountMinor = toMinorUnits(args.cost, currency);
+    }
+    const before = existing ? { amountMinor: existing.amountMinor, currency: existing.currency } : null;
+    if (before?.amountMinor === (amountMinor ?? undefined) && before?.currency === currency) return { changed: false };
+    if (amountMinor === null && !existing) return { changed: false };
+    const now = Date.now();
+    if (amountMinor === null) await ctx.db.delete(existing!._id);
+    else if (existing) await ctx.db.patch(existing._id, { amountMinor, currency, updatedAt: now, updatedBy: profile.authSubject });
+    else {
+      await ctx.db.insert("supplierCosts", {
+        tenantId: product.tenantId, productId: product._id, supplierUserId: supplier.userId, currency, amountMinor, updatedAt: now, updatedBy: profile.authSubject
+      });
+    }
+    await recordAudit(ctx, profile, {
+      tenantId: product.tenantId,
+      action: amountMinor === null ? "supplier.cost_removed" : "supplier.cost_set",
+      entityType: "supplierCosts",
+      entityId: product._id,
+      summary: amountMinor === null ? `Cost price for ${product.sku} removed.` : `Cost price for ${product.sku} set to ${formatMinorUnits(amountMinor, currency)}.`,
+      metadata: { supplierUserId: supplier.userId, before, after: amountMinor === null ? null : { amountMinor, currency } }
+    });
+    return { changed: true };
+  }
+});
+
+/** How many pieces of a product the signed-in supplier has at one of their locations (a stock count). */
+export const setMyStock = mutation({
+  args: { productId: v.id("products"), locationId: v.id("warehouses"), onHand: v.number() },
+  handler: async (ctx, args) => {
+    const { profile, supplier, product } = await requireSupplierProduct(ctx, args.productId);
+    const location = await ctx.db.get(args.locationId);
+    if (!location || location.tenantId !== product.tenantId || location.ownerUserId !== supplier.userId) {
+      throw new ConvexError("This is not one of your locations.");
+    }
+    if (location.status !== "active") throw new ConvexError(`${location.name} is closed. Open it again first.`);
+    if (!Number.isInteger(args.onHand) || args.onHand < 0 || args.onHand > MAX_UNITS) {
+      throw new ConvexError(`Pieces must be a whole number from 0 to ${MAX_UNITS.toLocaleString()}.`);
+    }
+    const onHand = (await getBalance(ctx, product._id, location._id))?.onHand ?? 0;
+    const delta = args.onHand - onHand;
+    if (delta === 0) return { changed: false };
+    await postMovement(ctx, profile, {
+      tenantId: product.tenantId,
+      product,
+      warehouse: location,
+      type: "adjustment",
+      delta,
+      reason: "Stock count by the supplier",
+      protectReserved: false
+    });
+    return { changed: true };
+  }
+});
+
+export type Offer = {
+  /** Null for the company's own stock and cost. */
+  supplierUserId: Id<"userProfiles"> | null;
+  name: string;
+  role: string | null;
+  costMinor: number | null;
+  currency: string | null;
+  onHand: number;
+  locations: { warehouseId: Id<"warehouses">; name: string; kind: string; location: string; onHand: number }[];
+};
+
+/** Loads what offers need for many products at once: locations, supplier names and costs. */
+export async function offerBook(ctx: Ctx, tenant: Doc<"tenants">) {
+  const warehouses = await ctx.db.query("warehouses").withIndex("by_tenant", (q) => q.eq("tenantId", tenant._id)).collect();
+  const byId = new Map(warehouses.filter((w) => w.status === "active").map((w) => [w._id as string, w]));
+  const memberships = await ctx.db.query("memberships").withIndex("by_tenant", (q) => q.eq("tenantId", tenant._id)).collect();
+  const activeSupplier = new Map(memberships.filter((m) => m.status === "active" && isSupplierRole(m.role)).map((m) => [m.userId as string, m]));
+  const names = new Map<string, string>();
+  for (const userId of activeSupplier.keys()) {
+    const p = await ctx.db.get(userId as Id<"userProfiles">);
+    names.set(userId, p?.displayName || p?.email || "Supplier");
+  }
+
+  /** Every offer for one product, cheapest first. */
+  return async function offersFor(product: Doc<"products">): Promise<Offer[]> {
+    const offers = new Map<string, Offer>();
+    const offerOf = (owner: string | null) => {
+      const key = owner ?? "company";
+      if (!offers.has(key)) {
+        const m = owner ? activeSupplier.get(owner) : null;
+        offers.set(key, {
+          supplierUserId: owner as Id<"userProfiles"> | null,
+          name: owner ? names.get(owner) ?? "Supplier" : `${tenant.name} (company stock)`,
+          role: m?.role ?? null,
+          costMinor: null,
+          currency: null,
+          onHand: 0,
+          locations: []
+        });
+      }
+      return offers.get(key)!;
+    };
+    const company = await currentCost(ctx, product._id);
+    if (company) Object.assign(offerOf(null), { costMinor: company.amountMinor, currency: company.currency });
+    for (const c of await ctx.db.query("supplierCosts").withIndex("by_product", (q) => q.eq("productId", product._id)).collect()) {
+      if (!activeSupplier.has(c.supplierUserId)) continue;
+      Object.assign(offerOf(c.supplierUserId), { costMinor: c.amountMinor, currency: c.currency });
+    }
+    for (const b of await ctx.db.query("stockBalances").withIndex("by_product_warehouse", (q) => q.eq("productId", product._id)).collect()) {
+      const w = byId.get(b.warehouseId);
+      if (!w || b.onHand <= 0) continue;
+      const owner = w.ownerUserId ?? null;
+      if (owner && !activeSupplier.has(owner)) continue;
+      const offer = offerOf(owner);
+      offer.onHand += b.onHand;
+      offer.locations.push({ warehouseId: w._id, name: w.name, kind: w.kind ?? "warehouse", location: w.location ?? "", onHand: b.onHand });
+    }
+    return [...offers.values()].sort(
+      (a, b) => (a.costMinor ?? Infinity) - (b.costMinor ?? Infinity) || b.onHand - a.onHand || a.name.localeCompare(b.name)
+    );
+  };
+}
+
+/**
+ * Super admin: every product with its offers (each supplier's cost, pieces and locations, and the
+ * company's own), the shop price now, and the margin against the cheapest cost.
+ */
+export const supplyOverview = query({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    const { tenant } = await requireTenantMembership(ctx, args.tenantId, PRICING_ADMINS);
+    const offersFor = await offerBook(ctx, tenant);
+    const products = await ctx.db.query("products").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).take(MAX_PRODUCTS);
+    const categories = new Map<string, string>();
+    const out = [];
+    for (const p of products) {
+      if (p.status !== "active") continue;
+      if (!categories.has(p.categoryId)) categories.set(p.categoryId, (await ctx.db.get(p.categoryId))?.name ?? "");
+      const offers = await offersFor(p);
+      const price = await productPrice(ctx, p);
+      const cheapest = offers.find((o) => o.costMinor !== null && o.currency === (price?.currency ?? tenant.defaultCurrency)) ?? null;
+      out.push({
+        id: p._id,
+        name: p.name,
+        brand: p.brand,
+        model: p.model,
+        sku: p.sku,
+        category: categories.get(p.categoryId) ?? "",
+        shopPriceMinor: price?.listMinor ?? null,
+        fixedPrice: Boolean(price?.fixed),
+        lowestCostMinor: cheapest?.costMinor ?? null,
+        suppliers: offers.filter((o) => o.supplierUserId !== null).length,
+        onHand: offers.reduce((s, o) => s + o.onHand, 0),
+        offers
+      });
+    }
+    return {
+      currency: tenant.defaultCurrency,
+      exponent: currencyExponent(tenant.defaultCurrency),
+      products: out.sort((a, b) => a.brand.localeCompare(b.brand) || a.name.localeCompare(b.name))
+    };
+  }
+});

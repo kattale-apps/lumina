@@ -106,7 +106,7 @@ describe("shop: the public storefront", () => {
     await asCustomer.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 3 }], deliveryLocation: "Mbale" });
     await asOwner.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 2 }], deliveryLocation: "Gulu", name: "Walk-in", phone: "+256 700 000333" });
 
-    const orders = await asOwner.query(api.shop.listOrders, { tenantId });
+    const { orders } = await asOwner.query(api.shop.listOrders, { tenantId });
     expect(orders.map((o) => [o.deliveryLocation, o.originator.kind, o.totalMinor])).toEqual([
       ["Gulu", "staff", 250_000],
       ["Mbale", "customer", 375_000],
@@ -120,16 +120,16 @@ describe("shop: the public storefront", () => {
     expect(mine[0].items[0]).toMatchObject({ name: "Panel", quantity: 3 });
 
     // Bots fill the hidden field; nothing is stored. Bad quantities are refused.
-    expect(await asOwner.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 1 }], deliveryLocation: "x", website: "spam" })).toEqual({ orderId: null });
+    expect(await asOwner.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 1 }], deliveryLocation: "x", website: "spam" })).toEqual({ orderId: null, number: null });
     await expect(asOwner.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 0 }], deliveryLocation: "x" })).rejects.toThrow();
 
     await asOwner.mutation(api.shop.setOrderStatus, { tenantId, orderId: orders[0].id, status: "confirmed" });
-    expect((await asOwner.query(api.shop.listOrders, { tenantId }))[0].status).toBe("confirmed");
+    expect((await asOwner.query(api.shop.listOrders, { tenantId })).orders[0].status).toBe("confirmed");
     // A customer is not staff.
     await expect(asCustomer.query(api.shop.listOrders, { tenantId })).rejects.toThrow();
   });
 
-  test("a brand team sees only its own lines of an order, and claims it to coordinate", async () => {
+  test("suppliers give cost and stock; the super admin compares, then gives each item to someone", async () => {
     const { t, asOwner, tenantId, productId } = await setup();
     const cats = (await asOwner.query(api.catalogue.listCategories, { tenantId })).categories;
     const { productId: deye } = await asOwner.mutation(api.products.createProduct, {
@@ -137,37 +137,89 @@ describe("shop: the public storefront", () => {
       specValues: { rated_power: 550, voc: 49.9, vmp: 41.8, isc: 14, imp: 13.2, voc_temp_coeff: -0.27, max_system_voltage: 1500 }
     });
     await asOwner.mutation(api.stock.setSellingPrice, { productId: deye, price: 200_000 });
-    const bm = await registerUser(t, "bm@acme.ug");
-    const agent = await registerUser(t, "agent@acme.ug");
-    await asOwner.mutation(api.staff.grantAccess, { tenantId, email: "bm@acme.ug", role: "brand_manager" });
-    const bmRow = (await asOwner.query(api.staff.listStaff, { tenantId })).find((s) => s.email === "bm@acme.ug")!;
-    await asOwner.mutation(api.staff.setBrands, { membershipId: bmRow.membershipId, brands: ["deye"] });
-    const asBm = t.withIdentity({ subject: bm.subject });
-    const asAgent = t.withIdentity({ subject: agent.subject });
-    await asOwner.mutation(api.staff.grantAccess, { tenantId, email: "agent@acme.ug", role: "sales_agent", managerUserId: bm.profileId });
+    const person = async (email: string, role: "brand_manager" | "distributor" | "sales_agent", brands?: string[]) => {
+      const user = await registerUser(t, email);
+      await asOwner.mutation(api.staff.grantAccess, { tenantId, email, role });
+      if (brands) {
+        const row = (await asOwner.query(api.staff.listStaff, { tenantId })).find((s) => s.email === email)!;
+        await asOwner.mutation(api.staff.setBrands, { membershipId: row.membershipId, brands });
+      }
+      return { ...user, as: t.withIdentity({ subject: user.subject }) };
+    };
+    const bm = await person("bm@acme.ug", "brand_manager", ["deye"]);
+    const dist = await person("dist@acme.ug", "distributor", ["deye"]);
+    const agent = await person("agent@acme.ug", "sales_agent");
 
-    // One order for a whole system: a Deye panel with another brand's panel.
-    await t.mutation(api.shop.placeOrder, {
+    // Each supplier keeps their own locations, stock and cost price.
+    const { locationId: shop } = await dist.as.mutation(api.suppliers.saveLocation, { tenantId, name: "Dist shop", kind: "shop", location: "Kampala Road", active: true });
+    await dist.as.mutation(api.suppliers.setMyCost, { productId: deye, cost: 150_000 });
+    await dist.as.mutation(api.suppliers.setMyStock, { productId: deye, locationId: shop, onHand: 10 });
+    const { locationId: store } = await bm.as.mutation(api.suppliers.saveLocation, { tenantId, name: "Deye store", kind: "warehouse", location: "Jinja", active: true });
+    await bm.as.mutation(api.suppliers.setMyCost, { productId: deye, cost: 140_000 });
+    await bm.as.mutation(api.suppliers.setMyStock, { productId: deye, locationId: store, onHand: 2 });
+    // Only for their own brands and locations, and never the shop price.
+    await expect(dist.as.mutation(api.suppliers.setMyCost, { productId, cost: 1 })).rejects.toThrow(/not one of your brands/);
+    await expect(dist.as.mutation(api.suppliers.setMyStock, { productId: deye, locationId: store, onHand: 5 })).rejects.toThrow(/not one of your locations/);
+    await expect(dist.as.mutation(api.stock.setSellingPrice, { productId: deye, price: 1 })).rejects.toThrow(/role/);
+    await expect(dist.as.query(api.suppliers.supplyOverview, { tenantId })).rejects.toThrow(/role/);
+    await expect(agent.as.mutation(api.suppliers.setMyCost, { productId: deye, cost: 1 })).rejects.toThrow(/brand managers and distributors/);
+    // Supplier locations are theirs: the company's warehouses and stock tools leave them alone.
+    expect((await asOwner.query(api.settings.listWarehouses, { tenantId })).warehouses.map((w) => w.name)).not.toContain("Dist shop");
+    await expect(asOwner.mutation(api.stock.adjustStock, { tenantId, productId: deye, warehouseId: shop, delta: 1, reason: "x" })).rejects.toThrow(/supplier's location/);
+
+    // The super admin sees every offer side by side, cheapest first.
+    const overview = await asOwner.query(api.suppliers.supplyOverview, { tenantId });
+    const deyeRow = overview.products.find((p) => p.sku === "D-1")!;
+    expect(deyeRow).toMatchObject({ shopPriceMinor: 200_000, lowestCostMinor: 140_000, suppliers: 2, onHand: 12 });
+    expect(deyeRow.offers.map((o) => [o.name, o.costMinor, o.onHand, o.locations.map((l) => l.location)])).toEqual([
+      ["bm", 140_000, 2, ["Jinja"]],
+      ["dist", 150_000, 10, ["Kampala Road"]]
+    ]);
+
+    // One order with two items.
+    const placed = await t.mutation(api.shop.placeOrder, {
       items: [{ productId, quantity: 1 }, { productId: deye, quantity: 4 }], deliveryLocation: "Jinja", name: "Guest", phone: "+256 700 000222"
     });
-    const seen = await asAgent.query(api.shop.listOrders, { tenantId });
-    expect(seen).toHaveLength(1);
-    expect(seen[0].items.map((i) => i.sku)).toEqual(["D-1"]);
-    expect(seen[0]).toMatchObject({ totalMinor: 800_000, otherItems: 1, claims: [] });
-    expect((await asOwner.query(api.shop.listOrders, { tenantId }))[0].items).toHaveLength(2);
+    expect(placed.number).toMatch(/^SO-\d{4}-00001$/);
+    const orderId = placed.orderId!;
+    const options = await asOwner.query(api.shop.orderOptions, { tenantId, orderId });
+    expect(options.lines[1].options.map((o) => [o.name, o.marginMinor, o.enough])).toEqual([["bm", 60_000, false], ["dist", 50_000, true]]);
+    expect(options.lines[0].options[0]).toMatchObject({ supplierUserId: null, costMinor: 100_000, marginMinor: 25_000 });
 
-    await asAgent.mutation(api.shop.claimOrder, { tenantId, orderId: seen[0].id });
-    const forBm = await asBm.query(api.shop.listOrders, { tenantId });
-    expect(forBm[0].claims).toEqual([expect.objectContaining({ name: "agent", brands: ["deye"], isMe: false })]);
-    expect((await asAgent.query(api.shop.listOrders, { tenantId }))[0].claimedByMe).toBe(true);
-    await asAgent.mutation(api.shop.releaseOrder, { tenantId, orderId: seen[0].id });
-    expect((await asBm.query(api.shop.listOrders, { tenantId }))[0].claims).toEqual([]);
+    // The distributor supplies the Deye panels (and handles them); an agent handles the other panel.
+    await asOwner.mutation(api.shop.chooseSource, { tenantId, orderId, productId: deye, source: { supplierUserId: dist.profileId } });
+    await asOwner.mutation(api.shop.assignItems, { tenantId, orderId, productIds: [productId], userId: agent.profileId });
+    await asOwner.mutation(api.shop.chooseSource, { tenantId, orderId, productId, source: {} });
 
-    // An order without the team's brands is not theirs.
-    await t.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 1 }], deliveryLocation: "Mbale", name: "Guest", phone: "+256 700 000222" });
-    const other = (await asOwner.query(api.shop.listOrders, { tenantId }))[0];
-    expect((await asAgent.query(api.shop.listOrders, { tenantId }))).toHaveLength(1);
-    await expect(asAgent.mutation(api.shop.claimOrder, { tenantId, orderId: other.id })).rejects.toThrow(/none of your brands/);
-    await expect(asAgent.mutation(api.shop.setOrderStatus, { tenantId, orderId: other.id, status: "cancelled" })).rejects.toThrow(/none of your brands/);
+    // Each handler sees only their own items, with the order number and cost, never the shop price
+    // or the customer.
+    const forDist = await dist.as.query(api.shop.listOrders, { tenantId });
+    expect(forDist.admin).toBe(false);
+    expect(forDist.mine).toHaveLength(1);
+    expect(forDist.mine[0]).toMatchObject({ number: placed.number, deliveryLocation: "Jinja" });
+    expect(forDist.mine[0].items).toEqual([expect.objectContaining({ sku: "D-1", quantity: 4, costMinor: 150_000, progress: null })]);
+    expect(JSON.stringify(forDist)).not.toMatch(/700 000222|Guest|200000|unitPrice/);
+    const forAgent = await agent.as.query(api.shop.listOrders, { tenantId });
+    expect(forAgent.mine[0].items.map((i) => [i.sku, i.costMinor])).toEqual([["P-1", 100_000]]);
+    expect((await bm.as.query(api.shop.listOrders, { tenantId })).mine).toEqual([]);
+
+    // Handlers move only their own items along; the super admin runs the order.
+    await agent.as.mutation(api.shop.setItemProgress, { tenantId, orderId, productId, progress: "ready" });
+    await expect(agent.as.mutation(api.shop.setItemProgress, { tenantId, orderId, productId: deye, progress: "ready" })).rejects.toThrow(/not one of yours/);
+    await expect(agent.as.mutation(api.shop.assignItems, { tenantId, orderId, userId: agent.profileId })).rejects.toThrow(/role/);
+    await expect(agent.as.mutation(api.shop.setOrderStatus, { tenantId, orderId, status: "cancelled" })).rejects.toThrow(/role/);
+    await expect(agent.as.query(api.shop.orderOptions, { tenantId, orderId })).rejects.toThrow(/role/);
+    const full = await asOwner.query(api.shop.listOrders, { tenantId });
+    expect(full.admin).toBe(true);
+    expect(full.orders[0].items.map((i) => [i.sku, i.unitPriceMinor, i.source?.name, i.source?.costMinor, i.handler?.name, i.progress])).toEqual([
+      ["P-1", 125_000, "Company stock", 100_000, "agent", "ready"],
+      ["D-1", 200_000, "dist", 150_000, "dist", null]
+    ]);
+    expect(full.orders[0].items[1].source?.location).toBe("Dist shop, Kampala Road");
+
+    // Giving an item to someone else takes it from the first handler and starts it afresh.
+    await asOwner.mutation(api.shop.assignItems, { tenantId, orderId, productIds: [productId], userId: bm.profileId });
+    expect((await agent.as.query(api.shop.listOrders, { tenantId })).mine).toEqual([]);
+    expect((await bm.as.query(api.shop.listOrders, { tenantId })).mine[0].items[0]).toMatchObject({ sku: "P-1", progress: null });
   });
 });
