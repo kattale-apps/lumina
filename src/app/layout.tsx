@@ -32,8 +32,12 @@ export default function RootLayout({
         <RegisterServiceWorker />
         <ConvexClientProvider>
           {children}
-          <CustomerCareButton />
-          <AppUpdateNotice />
+          {/* Bottom of the screen: the app update notice sits above the customer care button,
+              so neither covers the other. */}
+          <div className="bottom-dock">
+            <AppUpdateNotice />
+            <CustomerCareButton />
+          </div>
         </ConvexClientProvider>
       </body>
     </html>
