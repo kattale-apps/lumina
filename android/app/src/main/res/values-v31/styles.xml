@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      Android 12+ draws its own splash screen. White in light and dark mode alike, with its own sharp
-      logo image (drawable/splash_icon, up to 1152 px) instead of the app icon enlarged. The logo
-      fills 64% of the 288dp canvas so the whole logo shows inside the circle Android crops it to.
+      Android 12+ always draws its own splash screen first. It is plain white with no logo, so the
+      opening video (SplashVideo) is the only splash people see.
     -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
+        <item name="android:background">@color/ic_launcher_background</item>
         <item name="android:windowSplashScreenBackground">@color/ic_launcher_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
     </style>
 </resources>

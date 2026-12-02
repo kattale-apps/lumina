@@ -61,6 +61,19 @@ function optionText(t: (key: MessageKey) => string, key: string, fallback: strin
   return k in en ? t(k) : fallback;
 }
 
+/**
+ * Decided 2026-12-02: customers see what each part is and its size, never the brand or model
+ * (staff see those on the request). E.g. "Solar panels, 550 W each", "Battery, 5 kWh lithium".
+ */
+function genericDetail(c: { role: string; detail?: string }) {
+  const extra = c.role === "Battery" ? " lithium" : "";
+  return c.detail ? `${c.detail}${extra}` : "";
+}
+function genericPart(c: { role: string; detail?: string }) {
+  const detail = genericDetail(c);
+  return detail ? `${c.role} (${detail})` : c.role;
+}
+
 function money(minor: number, exponent: number, currency: string) {
   const value = minor / 10 ** exponent;
   return `${currency} ${value.toLocaleString("en-US", { maximumFractionDigits: exponent })}`;
@@ -108,7 +121,8 @@ function Estimator() {
   const [view, setView] = useState<"questions" | "results">("questions");
   const [rows, setRows] = useState<ApplianceRow[]>([]);
   // Step 3 (optional): Yaka usage, pasted token messages, or "I don't know".
-  const [yakaUnits, setYakaUnits] = useState("");
+  // How much money they spend on Yaka in a period; the units are worked out from their price per unit.
+  const [yakaMoney, setYakaMoney] = useState("");
   const [yakaPeriod, setYakaPeriod] = useState<"daily" | "weekly" | "monthly">("monthly");
   const [yakaUnknown, setYakaUnknown] = useState(false);
   // Copied UEDCL token messages are an additional way to answer the Yaka usage question.
@@ -163,6 +177,10 @@ function Estimator() {
   const currency = config.currency;
 
   // Token messages are usable once there is a time span to spread them over.
+  // Yaka spending turned into units as they type: money ÷ price per unit for their customer type.
+  const yakaRate = unitRate / 10 ** exponent;
+  const yakaAmount = Number(yakaMoney.replace(/[,\s]/g, ""));
+  const yakaUnits = !yakaUnknown && Number.isFinite(yakaAmount) && yakaAmount > 0 && yakaRate > 0 ? Math.round((yakaAmount / yakaRate) * 10) / 10 : 0;
   const tokensReady = sms.purchases.length > 0 && sms.summary.days !== null && sms.summary.units > 0;
   // Whole currency units only: the server refuses fractions of a shilling.
   const tokenRate = tokensReady && sms.summary.pricePerUnit ? Math.round(sms.summary.pricePerUnit) : undefined;
@@ -170,15 +188,14 @@ function Estimator() {
   function buildInput() {
     // Appliances drive the design. Without appliances, Yaka units or token messages give the usage.
     if (rows.length === 0) {
-      const directUnits = Number(yakaUnits);
-      if (!yakaUnknown && Number.isFinite(directUnits) && directUnits > 0) {
+      if (yakaUnits > 0) {
         const days = yakaPeriod === "daily" ? 1 : yakaPeriod === "weekly" ? 7 : 30;
         return {
           mode: "bill" as const,
           category,
-          units: directUnits,
+          units: yakaUnits,
           days,
-          amount: undefined
+          amount: Math.round(yakaAmount)
         };
       }
       return {
@@ -223,8 +240,7 @@ function Estimator() {
       setError(t("estimate.errDays"));
       return;
     }
-    const directUnits = Number(yakaUnits);
-    if (rows.length === 0 && !tokensReady && !(Number.isFinite(directUnits) && directUnits > 0)) {
+    if (rows.length === 0 && !tokensReady && !(yakaUnits > 0)) {
       goToStep(3);
       setError(t("estimate.errNothing"));
       return;
@@ -298,7 +314,7 @@ function Estimator() {
         options: result.options.map((o) => ({
           title: o.title,
           blurb: o.blurb,
-          components: o.components.map((c) => `${c.quantity} x ${c.role}: ${[c.brand, c.model ?? c.name].filter(Boolean).join(" ")}${c.detail ? ` (${c.detail})` : ""}`),
+          components: o.components.map((c) => `${c.quantity} x ${genericPart(c)}`),
           figures: [
             o.arrayKw !== null ? `Solar ${o.arrayKw} kW, about ${o.solarKwhPerDay ?? 0} kWh a day${o.coveragePercent !== null ? `, covers about ${o.coveragePercent}% of your use` : ""}` : "",
             o.batteryKwh !== null ? `Battery ${o.batteryKwh} kWh` : ""
@@ -325,7 +341,7 @@ function Estimator() {
       if (key === RECOMMENDATION) return ["• A system recommendation and quotation"];
       const o = result.options.find((x) => x.key === key);
       if (!o) return [];
-      const parts = o.components.map((c) => `${c.quantity} × ${[c.brand, c.model ?? c.name].filter(Boolean).join(" ")}`).join(", ");
+      const parts = o.components.map((c) => `${c.quantity} × ${genericPart(c)}`).join(", ");
       const price = o.partsPriceMinor !== null ? ` (parts about ${fmt(o.partsPriceMinor)})` : "";
       return [`• ${o.title}${price}`, parts ? `  ${parts}` : ""].filter(Boolean);
     });
@@ -477,20 +493,22 @@ function Estimator() {
         </section>
 
         <section className="step step-3" aria-labelledby="q3" hidden={step !== 3}>
-          <h2 id="q3"><span className="step-num">3</span> How many units of Yaka do you use? <span className="step-optional">{t("common.optional")}</span></h2>
-          <p className="hint">Enter an amount below, paste Yaka/UEDCL token messages, or choose "I don't know".</p>
+          <h2 id="q3"><span className="step-num">3</span> How much money do you spend on Yaka? <span className="step-optional">{t("common.optional")}</span></h2>
+          <p className="hint">Enter what you spend and how often, paste Yaka/UEDCL token messages, or choose "I don't know". We work out the units for you.</p>
           <div className="yaka-options">
-            <label htmlFor="yaka-units">Units</label>
+            <label htmlFor="yaka-money">Amount ({currency})</label>
             <input
-              id="yaka-units"
-              type="number"
-              inputMode="decimal"
-              min="0.1"
-              step="any"
-              placeholder="For example 150"
-              value={yakaUnits}
+              id="yaka-money"
+              type="text"
+              inputMode="numeric"
+              placeholder="For example 50,000"
+              value={yakaMoney}
               disabled={yakaUnknown}
-              onChange={(e) => { setYakaUnits(e.target.value); setYakaUnknown(false); }}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/[^\d]/g, "").slice(0, 10);
+                setYakaMoney(digits ? Number(digits).toLocaleString("en-US") : "");
+                setYakaUnknown(false);
+              }}
             />
             <div className="quick-row" role="radiogroup" aria-label="Yaka usage period">
               {([["Daily", "daily"], ["Weekly", "weekly"], ["Monthly", "monthly"]] as const).map(([label, value]) => (
@@ -505,11 +523,17 @@ function Estimator() {
                 >{label}</button>
               ))}
             </div>
+            {yakaUnits > 0 ? (
+              <p className="yaka-units" role="status">
+                ≈ <strong>{yakaUnits.toLocaleString("en-US")} units</strong> of Yaka a {yakaPeriod === "daily" ? "day" : yakaPeriod === "weekly" ? "week" : "month"}
+                {" "}(at about {currency} {Math.round(yakaRate).toLocaleString("en-US")} per unit)
+              </p>
+            ) : null}
             <button
               type="button"
               className={`button dont-know${yakaUnknown ? " dont-know-on" : ""}`}
               aria-pressed={yakaUnknown}
-              onClick={() => { setYakaUnknown((value) => !value); if (!yakaUnknown) setYakaUnits(""); }}
+              onClick={() => { setYakaUnknown((value) => !value); if (!yakaUnknown) setYakaMoney(""); }}
             >
               <span className="dont-know-box" aria-hidden="true">{yakaUnknown ? "✓" : ""}</span>
               I don't know
@@ -616,7 +640,7 @@ function Estimator() {
                   {o.components.map((c) => (
                     <li key={c.role}>
                       <strong>{c.quantity} × {c.role}</strong>
-                      <span>{[c.brand, c.model ?? c.name].filter(Boolean).join(" ")}{c.detail ? ` · ${c.detail}` : ""}</span>
+                      <span>{genericDetail(c)}</span>
                       {c.estimated ? <span className="pill pill-warn">{t("estimate.specsPending")}</span> : null}
                     </li>
                   ))}

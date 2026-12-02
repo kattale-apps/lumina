@@ -580,6 +580,17 @@ describe("staff leads", () => {
 });
 
 describe("charging and battery rules (decided 2026-12-02)", () => {
+  test("parts in stock come first: a dearer inverter in stock beats a cheaper one that is not", async () => {
+    const { t, asOwner, addProduct, tenantId } = await setup();
+    await addProduct("inverter", "INV-STOCKED", 2_400_000, inverterSpecs);
+    const idOf = (sku: string) => t.run(async (ctx) => (await ctx.db.query("products").withIndex("by_tenant_sku", (q) => q.eq("tenantId", tenantId).eq("sku", sku)).unique())!._id);
+    const pick = async () => (await t.query(api.estimator.recommend, { input: bill, grid: "reliable" })).options[0].components.find((c) => c.role === "Inverter")!.model;
+    expect(await pick()).toBe("INV-3K");
+    const { warehouseId } = await asOwner.mutation(api.settings.createWarehouse, { tenantId, name: "Main", code: "MAIN" });
+    await asOwner.mutation(api.stock.receiveStock, { tenantId, productId: await idOf("INV-STOCKED"), warehouseId, quantity: 2 });
+    expect(await pick()).toBe("INV-STOCKED");
+  });
+
   test("a lithium battery without a usable % counts as 80% (lead-acid stays at 50%)", () => {
     const item = (id: string, categoryKey: string, specValues: Record<string, number | string | boolean>) =>
       ({ id, sku: id, name: id, categoryKey, specSchemaVersion: 1, specValues });

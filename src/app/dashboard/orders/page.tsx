@@ -110,22 +110,29 @@ function CostOptions({ tenantId, order }: { tenantId: Id<"tenants">; order: Admi
             {!line || line.options.length === 0 ? (
               <p className="muted">No supplier has given a cost or stock for this item yet.</p>
             ) : (
-              <div className="table-scroll">
-                <table className="estimate-table">
-                  <thead>
-                    <tr><th>From</th><th>Cost each</th><th>Margin each</th><th>Pieces</th><th>Where</th><th></th></tr>
-                  </thead>
-                  <tbody>
-                    {line.options.map((o) => {
+              <ul className="offer-list">
+                    {line.options.map((o, index) => {
                       const chosen = (item.source?.supplierUserId ?? null) === o.supplierUserId && item.source !== null;
                       return (
-                        <tr key={o.supplierUserId ?? "company"}>
-                          <td>{o.name}{o.role ? <span className="muted"> · {ROLE_LABELS[o.role] ?? o.role}</span> : null}</td>
-                          <td>{o.costMinor !== null && o.currency ? money(o.costMinor, o.currency, options.exponent) : "—"}</td>
-                          <td>{o.marginMinor !== null ? money(o.marginMinor, options.currency, options.exponent) : "—"}</td>
-                          <td>{o.onHand}{o.enough ? "" : <span className="pill pill-warn"> short</span>}</td>
-                          <td>{o.locations.map((l) => `${l.name} (${l.location || "no address"}): ${l.onHand}`).join("; ") || "—"}</td>
-                          <td>
+                        <li key={o.supplierUserId ?? "company"} className={chosen ? "offer-card offer-chosen" : "offer-card"}>
+                          <span className="offer-who">
+                            {o.name}
+                            <span className="muted"> · {o.role ? ROLE_LABELS[o.role] ?? o.role : "Company"}</span>
+                            {index === 0 && o.costMinor !== null ? <span className="pill pill-ok"> cheapest</span> : null}
+                          </span>
+                          <span className="offer-figures">
+                            <span>Cost each <strong>{o.costMinor !== null && o.currency ? money(o.costMinor, o.currency, options.exponent) : "not given"}</strong></span>
+                            <span>Margin each <strong>{o.marginMinor !== null ? money(o.marginMinor, options.currency, options.exponent) : "—"}</strong></span>
+                            <span>In stock <strong>{o.onHand}</strong>{o.enough ? "" : <span className="pill pill-warn"> short</span>}</span>
+                          </span>
+                          {o.locations.length ? (
+                            <ul className="offer-places">
+                              {o.locations.map((l) => (
+                                <li key={l.warehouseId}>📍 {l.name}{l.location ? `, ${l.location}` : ""}: <strong>{l.onHand}</strong> in stock</li>
+                              ))}
+                            </ul>
+                          ) : <span className="muted">No stock recorded.</span>}
+                          <span className="offer-action">
                             {o.locations.length > 1 ? (
                               <select
                                 aria-label={`Use ${o.name} from`}
@@ -143,13 +150,11 @@ function CostOptions({ tenantId, order }: { tenantId: Id<"tenants">; order: Admi
                                 onClick={() => run(() => choose({ tenantId, orderId: order.id, productId: item.productId, source: { supplierUserId: o.supplierUserId ?? undefined } }))}
                               >{chosen ? "Chosen" : "Use"}</button>
                             )}
-                          </td>
-                        </tr>
+                          </span>
+                        </li>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
+              </ul>
             )}
           </div>
         );
@@ -219,48 +224,45 @@ function AdminOrders({ tenantId, orders }: { tenantId: Id<"tenants">; orders: Ad
                     {" · "}Deliver to {o.deliveryLocation} · {new Date(o.createdAt).toLocaleString()}
                   </span>
                   {o.note ? <span className="record-meta">Note: {o.note}</span> : null}
-                  <div className="table-scroll">
-                    <table className="estimate-table">
-                      <thead>
-                        <tr><th>Item</th><th>Shop price</th><th>From · cost</th><th>Margin</th><th>Handled by</th><th>Progress</th></tr>
-                      </thead>
-                      <tbody>
-                        {o.items.map((i) => {
-                          const margin = i.source?.costMinor != null && i.source.currency === o.currency ? (i.unitPriceMinor - i.source.costMinor) * i.quantity : null;
-                          return (
-                            <tr key={i.productId}>
-                              <td>{i.quantity} × {i.name}<br /><span className="muted">{i.brand} · {i.sku}</span></td>
-                              <td>{money(i.unitPriceMinor * i.quantity, o.currency, o.exponent)}</td>
-                              <td>
+                  <ul className="order-items">
+                    {o.items.map((i) => {
+                      const margin = i.source?.costMinor != null && i.source.currency === o.currency ? (i.unitPriceMinor - i.source.costMinor) * i.quantity : null;
+                      return (
+                        <li key={i.productId} className="order-item">
+                          <span className="order-item-name"><strong>{i.quantity} × {i.name}</strong> <span className="muted">{i.brand} · {i.sku}</span></span>
+                          <span className="offer-figures">
+                            <span>Shop price <strong>{money(i.unitPriceMinor * i.quantity, o.currency, o.exponent)}</strong></span>
+                            <span>
+                              Cost{" "}
+                              <strong>
                                 {i.source
-                                  ? <>{i.source.name}{i.source.location ? <span className="muted"> · {i.source.location}</span> : null}<br />{i.source.costMinor !== null && i.source.currency ? money(i.source.costMinor * i.quantity, i.source.currency, o.exponent) : "no cost given"}</>
-                                  : <span className="muted">Not chosen</span>}
-                              </td>
-                              <td>{margin !== null ? money(margin, o.currency, o.exponent) : "—"}</td>
-                              <td>
-                                <StaffPicker
-                                  staff={staff}
-                                  label={`Who handles ${i.name}`}
-                                  value={i.handler?.userId ?? ""}
-                                  onPick={(userId) => run(() => assign({ tenantId, orderId: o.id, productIds: [i.productId], userId }))}
-                                />
-                              </td>
-                              <td><ProgressPill progress={i.progress} /></td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                      <tfoot>
-                        <tr>
-                          <th>Total</th>
-                          <th>{money(o.totalMinor, o.currency, o.exponent)}</th>
-                          <th>{costKnown ? money(cost, o.currency, o.exponent) : "—"}</th>
-                          <th>{costKnown ? money(o.totalMinor - cost, o.currency, o.exponent) : "—"}</th>
-                          <th colSpan={2}></th>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
+                                  ? i.source.costMinor !== null && i.source.currency ? money(i.source.costMinor * i.quantity, i.source.currency, o.exponent) : "not given"
+                                  : "—"}
+                              </strong>
+                            </span>
+                            <span>Margin <strong>{margin !== null ? money(margin, o.currency, o.exponent) : "—"}</strong></span>
+                          </span>
+                          <span className="record-meta">
+                            From: {i.source ? <>{i.source.name}{i.source.location ? ` · 📍 ${i.source.location}` : ""}</> : "not chosen yet: tap Compare costs"}
+                          </span>
+                          <span className="order-item-handler">
+                            <StaffPicker
+                              staff={staff}
+                              label={`Who handles ${i.name}`}
+                              value={i.handler?.userId ?? ""}
+                              onPick={(userId) => run(() => assign({ tenantId, orderId: o.id, productIds: [i.productId], userId }))}
+                            />
+                            <ProgressPill progress={i.progress} />
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="order-totals">
+                    Total <strong>{money(o.totalMinor, o.currency, o.exponent)}</strong>
+                    {" · "}cost <strong>{costKnown ? money(cost, o.currency, o.exponent) : "—"}</strong>
+                    {" · "}margin <strong>{costKnown ? money(o.totalMinor - cost, o.currency, o.exponent) : "—"}</strong>
+                  </p>
                   {comparing === o.id ? <CostOptions tenantId={tenantId} order={o} /> : null}
                 </div>
                 <div className="record-actions">

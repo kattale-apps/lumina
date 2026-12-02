@@ -680,9 +680,12 @@ function ranked(
     const priced = candidates.map((c) => ({ c, price: designPrice(c, prices) })).filter((x) => x.price !== null);
     if (priced.length > 0) {
       const rankOf = (c: Candidate) => (c.status === "compatible" ? 0 : c.checks.some((k) => k.id.startsWith("estimated_")) ? 2 : 1);
-      // Decided 2026-12-02: a battery in stock first (enough units of it), then the fewest
-      // battery units (one if any will do, else two, then three…), then the cheapest.
-      const missing = (c: Candidate) => (stock && c.batteryId && (stock.get(c.batteryId) ?? 0) < c.counts.batteries ? 1 : 0);
+      // Decided 2026-12-02: parts in stock first. Designs whose inverter, battery, panels and
+      // controllers are all in stock (enough units of each) lead; then those short of one part,
+      // and so on. Then the fewest battery units (one if any will do), then the cheapest.
+      const short = (id: string | null | undefined, units: number) => (stock && id && units > 0 && (stock.get(id) ?? 0) < units ? 1 : 0);
+      const missing = (c: Candidate) =>
+        short(c.inverterId, 1) + short(c.batteryId, c.counts.batteries) + short(c.panelId, c.counts.panels) + short(c.controller?.id, c.controller?.count ?? 0);
       priced.sort(
         (x, y) =>
           missing(x.c) - missing(y.c) ||
