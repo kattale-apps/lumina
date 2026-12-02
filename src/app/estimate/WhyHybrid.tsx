@@ -32,6 +32,7 @@ export function WhyHybrid({ result }: { result: Result }) {
     return p ? `${p.quantity} × ${p.detail ?? ""}${o.arrayKw !== null ? ` (${o.arrayKw} kW)` : ""}` : "—";
   };
   const inverter = (o: Option) => part(o, "Inverter")?.detail ?? "—";
+  const refill = (o: Option) => (o.chargeHours !== null ? t("estimate.refillHours", { hours: o.chargeHours }) : "—");
   const controller = (o: Option) => {
     const c = part(o, "Charge controller");
     return c ? `${c.quantity} × ${c.detail ?? ""}` : t("estimate.whyControllerBuiltIn");
@@ -54,6 +55,7 @@ export function WhyHybrid({ result }: { result: Result }) {
             <tbody>
               <tr><th scope="row">{t("estimate.whyRowDaytime")}</th><td className="why-best">{t("estimate.whyDaytimeHybrid")}</td><td>{t("estimate.whyDaytimeMppt")}</td></tr>
               <tr><th scope="row">{t("estimate.whyRowBattery")}</th><td className="why-best">{hybrid.batteryKwh ?? "—"} kWh</td><td>{mppt.batteryKwh ?? "—"} kWh</td></tr>
+              <tr><th scope="row">{t("estimate.whyRowRefill")}</th><td className="why-best">{refill(hybrid)}</td><td>{refill(mppt)}</td></tr>
               <tr><th scope="row">{t("estimate.whyRowPanels")}</th><td className="why-best">{panels(hybrid)}</td><td>{panels(mppt)}</td></tr>
               <tr><th scope="row">{t("estimate.whyRowInverter")}</th><td className="why-best">{inverter(hybrid)}</td><td>{inverter(mppt)}</td></tr>
               <tr><th scope="row">{t("estimate.whyRowController")}</th><td className="why-best">{controller(hybrid)}</td><td>{controller(mppt)}</td></tr>

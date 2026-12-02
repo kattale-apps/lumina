@@ -75,10 +75,17 @@ export type SizingInputs = {
   backupHours?: number;
   autonomyDays?: number;
   /**
-   * Hybrid with daytime bypass: the panels run the home directly by day, so the battery only has
-   * to hold what is used at night (18:00 to 06:00). Replaces backupHours for the battery size.
+   * Hybrid with daytime bypass: the panels run the home directly by day, so the battery holds
+   * this share of the day's use (decided 2026-12-02: half, i.e. half the battery a charge
+   * controller system needs). Replaces backupHours for the battery size.
    */
-  batteryForNight?: boolean;
+  batteryShareOfDay?: number;
+  /**
+   * The panels must refill CHARGE_SHARE of the battery within this many hours of good sun, as
+   * well as supply the day's energy (decided 2026-12-02: 2.5 h for a hybrid with bypass, 3 h for
+   * a charge controller system). The array is the larger of the two, rounded up to whole panels.
+   */
+  maxChargeHours?: number;
   /**
    * A charge controller (MPPT) system: an off-grid inverter with separate charge controllers and
    * no daytime bypass. Every unit passes through the battery, so the panels must put the whole
@@ -138,10 +145,9 @@ export function computeRequirements(inputs: SizingInputs, a: Assumptions): Requi
       // Conservative: the battery alone could carry a full day's load for each day of autonomy.
       batteryDeliveredWh = all.dailyEnergyWh * inputs.autonomyDays;
     }
-  } else if (systemType === "hybrid" && inputs.batteryForNight) {
-    // By day the panels carry the home directly; the battery holds only the night's use.
-    batteryDeliveredWh = all.nighttimeEnergyWh;
-    if (batteryDeliveredWh <= 0) blockers.push("Nothing is used at night, so there is nothing for a battery to hold.");
+  } else if (systemType === "hybrid" && inputs.batteryShareOfDay) {
+    // By day the panels carry the home directly; the battery holds a share of the day's use.
+    batteryDeliveredWh = all.dailyEnergyWh * inputs.batteryShareOfDay;
   } else if (systemType === "hybrid" || systemType === "backup_only") {
     if (!(inputs.backupHours && inputs.backupHours > 0)) {
       blockers.push("This system type needs the backup hours required.");
@@ -168,7 +174,7 @@ export function computeRequirements(inputs: SizingInputs, a: Assumptions): Requi
   } else if (systemType === "off_grid" || systemType === "hybrid") {
     // Daytime loads are served directly; night loads pass through the battery.
     pvEnergyWh = all.daytimeEnergyWh + all.nighttimeEnergyWh / a.roundTripEfficiency;
-    if (systemType === "hybrid" && !inputs.batteryForNight) {
+    if (systemType === "hybrid" && !inputs.batteryShareOfDay) {
       warnings.push("Hybrid PV is sized to supply the whole load; the grid is not credited.");
     }
   } else if (systemType === "grid_tied") {
@@ -246,6 +252,12 @@ const num = (item: CatalogueItem, key: string) => {
 const text = (item: CatalogueItem, key: string) => {
   const v = item.specValues[key];
   return typeof v === "string" ? v : undefined;
+};
+/** Lithium batteries without a manufacturer depth of discharge are counted at this share. */
+export const LITHIUM_DEFAULT_DOD = 0.8;
+const isLithium = (bat: CatalogueItem) => {
+  const chemistry = text(bat, "chemistry") ?? "";
+  return chemistry === "LiFePO4" || chemistry.startsWith("Lithium");
 };
 const missing = (item: CatalogueItem, keys: string[]) => keys.filter((k) => num(item, k) === undefined);
 const missingCheck = (id: string, label: string, item: CatalogueItem, keys: string[]): Check => ({
@@ -362,11 +374,14 @@ function planBattery(
   ];
 
   const recDod = num(bat, "recommended_dod");
-  const usable = recDod !== undefined ? Math.min(1, recDod / 100) : a.defaultDod;
+  // Without the manufacturer's figure: 80% for lithium (decided 2026-12-02), the cautious
+  // default (50%, a lead-acid figure) for anything else.
+  const lithium = isLithium(bat);
+  const usable = recDod !== undefined ? Math.min(1, recDod / 100) : lithium ? LITHIUM_DEFAULT_DOD : a.defaultDod;
   checks.push(
     recDod !== undefined
       ? { id: "battery_dod", label: "Depth of discharge", state: "pass", detail: `Sized to the manufacturer's ${recDod}%.` }
-      : { id: "battery_dod", label: "Depth of discharge", state: "review", detail: `${bat.sku} has no recommended depth of discharge; ${usable * 100}% was assumed.` }
+      : { id: "battery_dod", label: "Depth of discharge", state: "review", detail: `${bat.sku} has no recommended depth of discharge; ${Math.round(usable * 100)}% was assumed${lithium ? " for lithium" : ""}.` }
   );
 
   const nominalWh = (req.batteryDeliveredWh ?? 0) / (usable * a.dischargeEfficiency);
@@ -496,6 +511,25 @@ export type CandidatesResult = {
 
 const MAX_CANDIDATES = 5;
 const MAX_REJECTED = 10;
+/** Share of the battery the panels must refill within maxChargeHours (decided 2026-12-02). */
+export const CHARGE_SHARE = 0.8;
+
+/** Panel watts (label rating) that refill CHARGE_SHARE of a battery bank within `hours`. */
+export function chargeWp(batteryNominalWh: number, hours: number, a: Assumptions) {
+  return (CHARGE_SHARE * batteryNominalWh) / (hours * a.performanceRatio);
+}
+
+/** Hours of good sun the array needs to refill CHARGE_SHARE of the battery. */
+export function chargeHours(batteryNominalWh: number, arrayWp: number, a: Assumptions) {
+  return arrayWp > 0 ? (CHARGE_SHARE * batteryNominalWh) / (arrayWp * a.performanceRatio) : null;
+}
+
+function chargeCheck(batteryNominalWh: number, arrayWp: number, limit: number, a: Assumptions): Check {
+  const hours = chargeHours(batteryNominalWh, arrayWp, a) ?? Infinity;
+  return hours <= limit + 1e-9
+    ? { id: "charge_time", label: "Battery refill", state: "pass", detail: `${round2(arrayWp)} Wp refills ${CHARGE_SHARE * 100}% of the ${round2(batteryNominalWh / 1000)} kWh battery in ${round2(hours)} h (limit ${limit} h).` }
+    : { id: "charge_time", label: "Battery refill", state: "fail", detail: `${round2(arrayWp)} Wp needs ${round2(hours)} h to refill ${CHARGE_SHARE * 100}% of the battery; the limit is ${limit} h.` };
+}
 
 /**
  * Shop prices of one unit, by product id (products without a price are left out). When given
@@ -520,7 +554,7 @@ export function buildCandidates(
     return { status: "blocked", messages: req.blockers, candidates: [], rejected: [] };
   }
   const by = (key: string) => catalogue.filter((c) => c.categoryKey === key);
-  if (inputs.chargeController) return controllerCandidates(req, a, catalogue, by, prices, stock);
+  if (inputs.chargeController) return controllerCandidates(req, a, catalogue, by, prices, stock, inputs.maxChargeHours);
   const inverters = by("inverter");
   const batteries = by("battery");
   const panels = by("pv_panel");
@@ -548,9 +582,18 @@ export function buildCandidates(
       reject(inv, null, null, `${inv.sku}: ${failed.detail}`);
       continue;
     }
-    // The array plan depends only on the inverter and the panel, so work it out once per pair
-    // rather than again for every battery (the catalogue has around 100 batteries).
-    const arrays = (needsPv ? panels : [null]).map((pan) => ({ pan, plan: pan ? planArray(inv, pan, req, a) : null }));
+    // The array plan depends on the inverter, the panel and the panel watts needed: the day's
+    // energy, or more when the battery must be refilled quickly. Worked out once for each.
+    const planned = new Map<string, Array_ | string>();
+    const arraysFor = (targetWp: number | null) =>
+      (needsPv ? panels : [null]).map((pan) => {
+        if (!pan) return { pan, plan: null };
+        const target = Math.max(req.pvWp ?? 0, targetWp ?? 0);
+        const key = `${pan.id}|${Math.round(target)}`;
+        if (!planned.has(key)) planned.set(key, planArray(inv, pan, { ...req, pvWp: target }, a));
+        return { pan, plan: planned.get(key)! };
+      });
+    const energyArrays = arraysFor(null);
     for (const bat of needsBattery ? batteries : [null]) {
       const batPlan = bat ? planBattery(inv, bat, req, a) : null;
       if (typeof batPlan === "string") {
@@ -562,6 +605,8 @@ export function buildCandidates(
         reject(inv, bat, null, `${bat!.sku} with ${inv.sku}: ${batFail.detail}`);
         continue;
       }
+      const charging = inputs.maxChargeHours && batPlan && needsPv ? inputs.maxChargeHours : null;
+      const arrays = charging ? arraysFor(chargeWp(batPlan!.counts.batteryNominalWh, charging, a)) : energyArrays;
       for (const { pan, plan: arrPlan } of arrays) {
         if (typeof arrPlan === "string") {
           reject(inv, bat, pan, arrPlan);
@@ -572,7 +617,12 @@ export function buildCandidates(
           reject(inv, bat, pan, `${pan!.sku} with ${inv.sku}: ${arrFail.detail}`);
           continue;
         }
-        const checks = [...base, ...(batPlan?.checks ?? []), ...(arrPlan?.checks ?? []), ...estimateChecks([inv, bat, pan])];
+        const refill = charging && arrPlan ? [chargeCheck(batPlan!.counts.batteryNominalWh, arrPlan.counts.arrayWp, charging, a)] : [];
+        if (refill[0]?.state === "fail") {
+          reject(inv, bat, pan, `${pan!.sku} with ${inv.sku}: ${refill[0].detail}`);
+          continue;
+        }
+        const checks = [...base, ...(batPlan?.checks ?? []), ...(arrPlan?.checks ?? []), ...refill, ...estimateChecks([inv, bat, pan])];
         candidates.push({
           inverterId: inv.id,
           batteryId: bat?.id ?? null,
@@ -697,7 +747,8 @@ function controllerCandidates(
   catalogue: CatalogueItem[],
   by: (key: string) => CatalogueItem[],
   prices?: UnitPrices,
-  stock?: UnitsInStock
+  stock?: UnitsInStock,
+  maxChargeHours?: number
 ): CandidatesResult {
   const inverters = by("inverter").filter((inv) => text(inv, "topology") === "Off-grid");
   const batteries = by("battery");
@@ -724,20 +775,26 @@ function controllerCandidates(
   // preferred brand's panels and once among the rest, which keeps the search within time.
   const closest = (list: { pan: CatalogueItem; count: number; arrayWp: number }[]) =>
     [...list].sort((x, y) => x.count - y.count || x.arrayWp - y.arrayWp || x.pan.sku.localeCompare(y.pan.sku))[0];
-  const allArrays = panels.map((pan) => {
-    const wp = num(pan, "rated_power")!;
-    const count = Math.max(1, Math.ceil(req.pvWp! / wp - 1e-9));
-    return { pan, count, arrayWp: count * wp };
-  });
+  const arraysAt = (targetWp: number) =>
+    panels.map((pan) => {
+      const wp = num(pan, "rated_power")!;
+      const count = Math.max(1, Math.ceil(targetWp / wp - 1e-9));
+      return { pan, count, arrayWp: count * wp };
+    });
+  const allArrays = arraysAt(req.pvWp);
   // With prices, the cheapest priced array is tried too.
-  const cheapest = prices
-    ? allArrays
-        .filter((x) => prices.has(x.pan.id))
-        .sort((x, y) => x.count * prices.get(x.pan.id)! - y.count * prices.get(y.pan.id)! || x.arrayWp - y.arrayWp)[0]
-    : undefined;
-  const arrays = [...new Set([cheapest, closest(allArrays.filter((x) => x.pan.preferred)), closest(allArrays.filter((x) => !x.pan.preferred))])].filter(
-    (x): x is (typeof allArrays)[number] => Boolean(x)
-  );
+  const pick = (list: typeof allArrays) => {
+    const cheapestHere = prices
+      ? list
+          .filter((x) => prices.has(x.pan.id))
+          .sort((x, y) => x.count * prices.get(x.pan.id)! - y.count * prices.get(y.pan.id)! || x.arrayWp - y.arrayWp)[0]
+      : undefined;
+    return [...new Set([cheapestHere, closest(list.filter((x) => x.pan.preferred)), closest(list.filter((x) => !x.pan.preferred))])].filter(
+      (x): x is (typeof allArrays)[number] => Boolean(x)
+    );
+  };
+  const arrays = pick(allArrays);
+  const arraysByTarget = new Map<number, typeof allArrays>();
   // The controllers depend only on the battery bus and the array: worked out once for each.
   const controllerFor = new Map<string, { item: CatalogueItem; count: number; maxA: number } | null>();
   const bestController = (bus: number, arrayWp: number) => {
@@ -788,7 +845,14 @@ function controllerCandidates(
         reject(inv, bat, null, `${bat.sku} with ${inv.sku}: ${batFail.detail}`);
         continue;
       }
-      for (const { pan, count, arrayWp } of arrays) {
+      // With a charge-time rule the panels also refill the battery in time: more panels for a bigger bank.
+      let batteryArrays = arrays;
+      if (maxChargeHours) {
+        const target = Math.round(Math.max(req.pvWp, chargeWp(batPlan.counts.batteryNominalWh, maxChargeHours, a)));
+        if (!arraysByTarget.has(target)) arraysByTarget.set(target, pick(arraysAt(target)));
+        batteryArrays = arraysByTarget.get(target)!;
+      }
+      for (const { pan, count, arrayWp } of batteryArrays) {
         const neededA = arrayWp / bus;
         const best = bestController(bus, arrayWp);
         if (!best) {
@@ -810,6 +874,7 @@ function controllerCandidates(
             state: "review",
             detail: "The panels connect through the charge controllers; a technician sets the strings for their voltage limits."
           },
+          ...(maxChargeHours ? [chargeCheck(batPlan.counts.batteryNominalWh, arrayWp, maxChargeHours, a)] : []),
           ...estimateChecks([inv, bat, pan, best.item])
         ];
         candidates.push({

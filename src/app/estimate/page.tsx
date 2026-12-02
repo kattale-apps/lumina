@@ -624,6 +624,7 @@ function Estimator() {
                 <p className="option-figures">
                   {o.arrayKw !== null ? <>{t("estimate.figSolar", { kw: o.arrayKw, kwh: o.solarKwhPerDay ?? 0 })}{o.coveragePercent !== null ? t("estimate.figCoverage", { percent: o.coveragePercent }) : ""}. </> : null}
                   {o.batteryKwh !== null ? <>{t("estimate.figBattery", { kwh: o.batteryKwh })} </> : null}
+                  {o.chargeHours !== null ? <>{t("estimate.figRefill", { hours: o.chargeHours })} </> : null}
                   {o.offsetPerMonthMinor !== null && o.offsetPerMonthMinor > 0 ? <>{t("estimate.figOffset", { amount: money(o.offsetPerMonthMinor, result.exponent, result.currency) })}</> : null}
                 </p>
                 {o.partsPriceMinor !== null ? (

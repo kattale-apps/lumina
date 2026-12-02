@@ -9,7 +9,7 @@
 import type { LoadLine } from "./load";
 import { computeLoad } from "./load";
 import type { Assumptions, Candidate, CatalogueItem, SystemType } from "./sizing";
-import { DEFAULT_ASSUMPTIONS } from "./sizing";
+import { chargeHours, DEFAULT_ASSUMPTIONS } from "./sizing";
 
 export const ESTIMATE_ENGINE_VERSION = "estimate-1";
 export const DAYS_PER_MONTH = 30;
@@ -166,8 +166,10 @@ export type OptionTemplate = {
   systemType: SystemType;
   backupHours?: number;
   autonomyDays?: number;
-  /** Hybrid with daytime bypass: the battery holds only the night's use. */
-  batteryForNight?: boolean;
+  /** Hybrid with daytime bypass: the battery holds this share of the day's use. */
+  batteryShareOfDay?: number;
+  /** The panels refill 80% of the battery within this many hours. */
+  maxChargeHours?: number;
   /** Charge controller (MPPT) system: no bypass, the battery holds the whole day. */
   chargeController?: boolean;
   /** The option we recommend. */
@@ -186,9 +188,12 @@ const TEMPLATES: Record<OptionKey, OptionTemplate> = {
       "The battery only carries you through the night, so it needs about half your daily units: you pay for half the battery. " +
       "When UEDCL power goes off it switches over by itself. Best for every home, with or without the grid. Hybrid systems start from 1 kW.",
     systemType: "hybrid",
-    // Stored with the request for staff: a battery for the night.
+    // Stored with the request for staff: a battery for half the day.
     backupHours: 12,
-    batteryForNight: true,
+    // Decided 2026-12-02: half the battery of the charge controller system, and the panels refill
+    // 80% of it within 2.5 hours (strict).
+    batteryShareOfDay: 0.5,
+    maxChargeHours: 2.5,
     recommended: true,
     cutsBill: true,
     duringOutage: "Keeps running: panels by day, battery at night"
@@ -203,6 +208,7 @@ const TEMPLATES: Record<OptionKey, OptionTemplate> = {
     systemType: "hybrid",
     // A full day in the battery: no grid or generator behind it.
     backupHours: 24,
+    maxChargeHours: 2.5,
     recommended: true,
     cutsBill: true,
     duringOutage: "Runs on its own: panels by day, battery at night"
@@ -217,6 +223,8 @@ const TEMPLATES: Record<OptionKey, OptionTemplate> = {
     systemType: "off_grid",
     autonomyDays: 1,
     chargeController: true,
+    // The panels refill 80% of the battery within 3 hours.
+    maxChargeHours: 3,
     cutsBill: true,
     duringOutage: "Keeps running on the battery"
   },
@@ -303,6 +311,8 @@ export type PublicOption = {
   arrayKw: number | null;
   batteryKwh: number | null;
   solarKwhPerDay: number | null;
+  // Hours of good sun the panels need to refill 80% of the battery.
+  chargeHours: number | null;
   // Share of the customer's daily use the panels can cover on a good day, 0 to 100.
   coveragePercent: number | null;
   // Share of the monthly electricity cost the solar could offset. Not a system price.
@@ -394,8 +404,8 @@ export function toPublicOption(
   } else if (candidate.status === "requires_review") {
     notes.push("A technician will confirm a few technical details before this is final.");
   }
-  if (template.batteryForNight) {
-    notes.push("The battery holds what you use between 6 pm and 6 am; the panels carry the day directly.");
+  if (template.batteryShareOfDay) {
+    notes.push("The battery is half the size a charge controller system needs, because the panels carry the day directly.");
   }
   if (template.chargeController) {
     notes.push("The battery holds your whole day's use, because every unit passes through it.");
@@ -416,6 +426,10 @@ export function toPublicOption(
     arrayKw,
     batteryKwh: candidate.counts.batteryNominalWh > 0 ? round2(candidate.counts.batteryNominalWh / 1000) : null,
     solarKwhPerDay: solarKwh,
+    chargeHours: (() => {
+      const h = chargeHours(candidate.counts.batteryNominalWh, candidate.counts.arrayWp, a);
+      return h === null || candidate.counts.batteryNominalWh <= 0 ? null : round2(h);
+    })(),
     coveragePercent: coverage,
     offsetPerMonthMinor: offset,
     // Filled in by the caller, which can read shop prices.

@@ -247,7 +247,8 @@ export async function designOptions(
       systemType: template.systemType,
       backupHours: template.backupHours,
       autonomyDays: template.autonomyDays,
-      batteryForNight: template.batteryForNight,
+      batteryShareOfDay: template.batteryShareOfDay,
+      maxChargeHours: template.maxChargeHours,
       chargeController: template.chargeController,
       lines: lines
     };

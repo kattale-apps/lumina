@@ -2,9 +2,9 @@
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
-import { summariseAppliances, summariseBill, windowsForHours } from "./lib/estimate";
+import { linesFromDailyWh, PUBLIC_ASSUMPTIONS, summariseAppliances, summariseBill, windowsForHours } from "./lib/estimate";
 import { APPLIANCE_GUIDE, searchGuide } from "./lib/applianceGuide";
-import { DEFAULT_ASSUMPTIONS } from "./lib/sizing";
+import { buildCandidates, computeRequirements, DEFAULT_ASSUMPTIONS } from "./lib/sizing";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -23,9 +23,9 @@ async function registerUser(t: T, email: string) {
 
 const inverterSpecs = {
   topology: "Hybrid", rated_output_power: 3000, rated_output_apparent: 3000, surge_power: 6000,
-  surge_duration: 5, phase: "Single-phase", output_voltage: 230, battery_voltage: 48, max_pv_input_power: 4000,
-  max_pv_voltage: 450, mppt_min_voltage: 60, mppt_max_voltage: 400, max_pv_current: 18,
-  mppt_count: 1, max_charge_current: 60
+  surge_duration: 5, phase: "Single-phase", output_voltage: 230, battery_voltage: 48, max_pv_input_power: 8000,
+  max_pv_voltage: 450, mppt_min_voltage: 60, mppt_max_voltage: 400, max_pv_current: 27,
+  mppt_count: 2, max_charge_current: 60
 };
 const batterySpecs = {
   chemistry: "LiFePO4", nominal_voltage: 48, capacity_ah: 100, max_discharge_current: 100,
@@ -338,7 +338,7 @@ describe("public power check", () => {
 
 describe("recommendations follow the need", () => {
   const smallBill = { mode: "bill" as const, units: 30, days: 30 };
-  const bigBill = { mode: "bill" as const, units: 150, days: 30 };
+  const bigBill = { mode: "bill" as const, units: 600, days: 30 };
   const part = (o: { components: { role: string; model?: string; quantity: number }[] }, role: string) =>
     o.components.find((c) => c.role === role);
 
@@ -576,5 +576,48 @@ describe("staff leads", () => {
     await expect(
       mgr.mutation(api.leads.assignLead, { leadId: lead.id, assigneeUserId: agentUser.userId as never })
     ).rejects.toThrow(/finished/);
+  });
+});
+
+describe("charging and battery rules (decided 2026-12-02)", () => {
+  test("a lithium battery without a usable % counts as 80% (lead-acid stays at 50%)", () => {
+    const item = (id: string, categoryKey: string, specValues: Record<string, number | string | boolean>) =>
+      ({ id, sku: id, name: id, categoryKey, specSchemaVersion: 1, specValues });
+    const { recommended_dod: _dod, ...noDod } = batterySpecs;
+    const catalogue = [
+      item("INV", "inverter", inverterSpecs),
+      item("PV", "pv_panel", panelSpecs),
+      item("LI", "battery", noDod),
+      item("GEL", "battery", { ...noDod, chemistry: "Gel lead-acid" })
+    ];
+    const inputs = { systemType: "hybrid" as const, batteryShareOfDay: 0.5, lines: linesFromDailyWh(10_000) };
+    const req = computeRequirements(inputs, PUBLIC_ASSUMPTIONS);
+    const batteriesFor = (id: string) =>
+      buildCandidates(inputs, req, PUBLIC_ASSUMPTIONS, catalogue.filter((c) => c.categoryKey !== "battery" || c.id === id)).candidates[0];
+    // 5 kWh from the battery: 6.6 kWh of lithium at 80% (2 × 4.8 kWh), 10.5 kWh of lead-acid at 50% (3 × 4.8 kWh).
+    const li = batteriesFor("LI");
+    expect(li.counts.batteries).toBe(2);
+    expect(li.checks.find((c) => c.id === "battery_dod")!.detail).toMatch(/80% was assumed for lithium/);
+    expect(batteriesFor("GEL").counts.batteries).toBe(3);
+  });
+
+  test("the hybrid battery is half the charge controller system's, and the panels refill 80% of it in 2.5 h (3 h for MPPT)", async () => {
+    const { t, addProduct } = await setup();
+    await addProduct("inverter", "OFF-3K", 1_500_000, {
+      topology: "Off-grid", rated_output_power: 3000, rated_output_apparent: 3000, surge_power: 6000, surge_duration: 5,
+      phase: "Single-phase", output_voltage: 230, battery_voltage: 48, max_charge_current: 60
+    });
+    await addProduct("charge_controller", "MPPT-60", 400_000, { technology: "MPPT", max_charge_current: 60, battery_voltage: 48 });
+    const [hybrid, mppt] = (await t.query(api.estimator.recommend, { input: bill, grid: "reliable" })).options;
+    expect([hybrid.key, mppt.key]).toEqual(["hybrid_bypass", "mppt_system"]);
+    expect(hybrid.chargeHours!).toBeLessThanOrEqual(2.5);
+    expect(mppt.chargeHours!).toBeLessThanOrEqual(3);
+    // 80% of the battery, panels at 75% of their rating: the panel count is rounded up to meet it.
+    const panelsWp = (o: typeof hybrid) => o.arrayKw! * 1000;
+    expect((0.8 * hybrid.batteryKwh! * 1000) / (panelsWp(hybrid) * 0.75)).toBeLessThanOrEqual(2.5);
+    // Half the day's use for the hybrid against the whole day for MPPT: the sizing requirement halves.
+    const sizing = (systemType: "hybrid" | "off_grid", extra: object) =>
+      computeRequirements({ systemType, lines: linesFromDailyWh(10_000), ...extra }, PUBLIC_ASSUMPTIONS).batteryDeliveredWh;
+    expect(sizing("hybrid", { batteryShareOfDay: 0.5 })).toBeCloseTo(sizing("off_grid", { autonomyDays: 1, chargeController: true })! / 2, 0);
   });
 });
