@@ -25,6 +25,8 @@ public class MainActivity extends BridgeActivity {
             InboxWorker.checkNow(this);
         }
         openPathFrom(getIntent());
+        // The opening video, on a fresh launch (not when the screen is rotated or restored).
+        if (savedInstanceState == null) SplashVideo.show(this);
     }
 
     @Override

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Rich, useT } from "@/lib/i18n";
 
 import { PUBLIC_APK as APK } from "@/lib/site";
-const SIZE = "3.8 MB";
+const SIZE = "6.7 MB";
 
 type Device = "android" | "iphone" | "other" | "app";
 
