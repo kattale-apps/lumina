@@ -29,17 +29,18 @@ type Ctx = QueryCtx | MutationCtx;
 async function requireStaffViewer(ctx: Ctx, tenantId: Id<"tenants">) {
   const access = await requireTenantMembership(ctx, tenantId);
   const { role } = access.membership;
-  if (role !== "super_admin" && role !== "brand_manager") {
+  // Brand managers and distributors look at their own team.
+  if (role !== "super_admin" && !isSupplierRole(role)) {
     throw new AuthorizationError("Your role does not permit this action.");
   }
   return { ...access, isAdmin: role === "super_admin" };
 }
 
-/** The brand manager a membership's team belongs to (whatever their status), if any. */
+/** The team lead (brand manager or distributor) a membership's team belongs to, whatever their status. */
 async function teamLeadOf(ctx: Ctx, membership: Doc<"memberships">) {
   if (!isTeamRole(membership.role)) return null;
   for (const manager of await managersOf(ctx, membership)) {
-    if (manager.role === "brand_manager") return manager.userId;
+    if (isSupplierRole(manager.role)) return manager.userId;
   }
   return null;
 }
@@ -78,8 +79,8 @@ async function checkManager(ctx: Ctx, tenantId: Id<"tenants">, role: string, man
   if (!manager || !validManagerRole(role, manager.role)) {
     throw new ConvexError(
       role === "sales_agent"
-        ? "A sales agent reports to an active sales manager or brand manager."
-        : "Sales managers and technicians in a brand team report to an active brand manager."
+        ? "A sales agent reports to an active sales manager, brand manager or distributor."
+        : "Sales managers and technicians in a team report to an active brand manager or distributor."
     );
   }
   return manager;
@@ -121,13 +122,13 @@ export const listStaff = query({
     };
     const lead = (m: Doc<"memberships">) => {
       if (!isTeamRole(m.role)) return null;
-      return above(m).find((x) => x?.role === "brand_manager")?.userId ?? null;
+      return above(m).find((x) => x && isSupplierRole(x.role))?.userId ?? null;
     };
 
     const staff = [];
     for (const membership of memberships) {
       const teamLead = lead(membership);
-      // A brand manager sees themselves and their own team only.
+      // A brand manager or distributor sees themselves and their own team only.
       if (!isAdmin && membership.userId !== profile._id && teamLead !== profile._id) continue;
       const person = await ctx.db.get(membership.userId);
       const scope = scopeFor(membership, ...above(membership));
@@ -393,7 +394,7 @@ export const setBrands = mutation({
     const managers = await managersOf(ctx, target);
     const inTeam = Boolean(await teamLeadOf(ctx, target));
     if (target.role === "technician" && !inTeam) {
-      throw new ConvexError("Company technicians see every brand. Put them in a brand manager's team to limit them.");
+      throw new ConvexError("Company technicians see every brand. Put them in a brand manager's or distributor's team to limit them.");
     }
     if (target.role === "brand_manager" && args.brands === null) {
       throw new ConvexError("Choose the brands this brand manager runs.");
@@ -446,7 +447,7 @@ export const setCatalogueEditor = mutation({
       throw new ConvexError("Only sales managers and sales agents are given product editing.");
     }
     if (!(await teamLeadOf(ctx, target))) {
-      throw new ConvexError("Product editing is for sales staff in a brand manager's team.");
+      throw new ConvexError("Product editing is for sales staff in a brand manager's or distributor's team.");
     }
     if (Boolean(target.canEditCatalogue) === args.canEdit) return { changed: false };
     await ctx.db.patch(target._id, { canEditCatalogue: args.canEdit || undefined });

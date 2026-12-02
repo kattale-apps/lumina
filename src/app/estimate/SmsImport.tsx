@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollRow } from "@/components/ScrollRow";
 import { useEffect, useMemo, useState } from "react";
 import { parseUedclSms, summarisePurchases, type ParsedSms, type Purchase, type SmsSummary } from "./uedclSms";
 import { Rich, useT } from "@/lib/i18n";
@@ -153,7 +154,7 @@ export function SmsImport({
       ) : null}
 
       {meters.length > 1 ? (
-        <div className="meter-tabs" role="tablist" aria-label={t("sms.meters")}>
+        <ScrollRow className="meter-tabs" role="tablist" label={t("sms.meters")}>
           {meters.map((m) => (
             <button
               type="button"
@@ -170,7 +171,7 @@ export function SmsImport({
               </span>
             </button>
           ))}
-        </div>
+        </ScrollRow>
       ) : null}
 
       {purchases.length > 0 && meter ? (

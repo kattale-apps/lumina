@@ -79,26 +79,28 @@ export function linesFromAppliances(items: ApplianceInput[]): LoadLine[] {
  * assumption, and the options say so.
  */
 export function linesFromDailyWh(dailyWh: number): LoadLine[] {
-  const eveningWh = dailyWh * 0.6;
-  const baseWh = dailyWh - eveningWh;
+  // A bill gives no split by hour. Decided 2026-12-02: half by day (06:00 to 18:00) and half in the
+  // evening and night, so 10 units a day size a 5 kWh battery for a hybrid system.
+  const nightWh = dailyWh * 0.5;
+  const dayWh = dailyWh - nightWh;
   return [
     {
-      name: "Evening use (estimated from bill)",
+      name: "Evening and night use (estimated from bill)",
       quantity: 1,
-      powerW: Math.max(1, round2(eveningWh / 6)),
+      powerW: Math.max(1, round2(nightWh / 6)),
       powerFactor: 0.9,
       currentType: "ac",
       critical: false,
-      windows: [{ start: 17, end: 23 }]
+      windows: [{ start: 18, end: 24 }]
     },
     {
-      name: "Rest of day (estimated from bill)",
+      name: "Daytime use (estimated from bill)",
       quantity: 1,
-      powerW: Math.max(1, round2(baseWh / 24)),
+      powerW: Math.max(1, round2(dayWh / 12)),
       powerFactor: 0.9,
       currentType: "ac",
       critical: false,
-      windows: [{ start: 0, end: 24 }]
+      windows: [{ start: 6, end: 18 }]
     }
   ];
 }
@@ -147,7 +149,15 @@ export function summariseAppliances(
   };
 }
 
-export type OptionKey = "bill_saver" | "bill_saver_backup" | "backup_power" | "independent";
+export type OptionKey =
+  | "hybrid_bypass"
+  | "hybrid_offgrid"
+  | "mppt_system"
+  | "backup_power"
+  // Older options, no longer offered; kept so earlier requests still read correctly.
+  | "bill_saver"
+  | "bill_saver_backup"
+  | "independent";
 
 export type OptionTemplate = {
   key: OptionKey;
@@ -156,16 +166,73 @@ export type OptionTemplate = {
   systemType: SystemType;
   backupHours?: number;
   autonomyDays?: number;
+  /** Hybrid with daytime bypass: the battery holds only the night's use. */
+  batteryForNight?: boolean;
+  /** Charge controller (MPPT) system: no bypass, the battery holds the whole day. */
+  chargeController?: boolean;
+  /** The option we recommend. */
+  recommended?: boolean;
   // What the customer gets, stated plainly so the options can be told apart.
   cutsBill: boolean;
   duringOutage: string;
 };
 
 const TEMPLATES: Record<OptionKey, OptionTemplate> = {
+  hybrid_bypass: {
+    key: "hybrid_bypass",
+    title: "Hybrid solar with battery and daytime bypass (recommended)",
+    blurb:
+      "A hybrid inverter runs your home straight from the solar panels during the day (the bypass) and charges the battery with the rest. " +
+      "The battery only carries you through the night, so it needs about half your daily units: you pay for half the battery. " +
+      "When UEDCL power goes off it switches over by itself. Best for every home, with or without the grid. Hybrid systems start from 1 kW.",
+    systemType: "hybrid",
+    // Stored with the request for staff: a battery for the night.
+    backupHours: 12,
+    batteryForNight: true,
+    recommended: true,
+    cutsBill: true,
+    duringOutage: "Keeps running: panels by day, battery at night"
+  },
+  hybrid_offgrid: {
+    key: "hybrid_offgrid",
+    title: "Hybrid solar with battery and daytime bypass (recommended)",
+    blurb:
+      "A hybrid inverter runs your home straight from the solar panels during the day (the bypass) and charges the battery with the rest. " +
+      "With no grid or generator to fall back on, the battery holds a full day of use, so a cloudy day or a heavy evening is covered. " +
+      "Daytime power still comes straight from the panels, so the battery works less and lasts longer. Hybrid systems start from 1 kW.",
+    systemType: "hybrid",
+    // A full day in the battery: no grid or generator behind it.
+    backupHours: 24,
+    recommended: true,
+    cutsBill: true,
+    duringOutage: "Runs on its own: panels by day, battery at night"
+  },
+  mppt_system: {
+    key: "mppt_system",
+    title: "Charge controller (MPPT) system, no bypass",
+    blurb:
+      "An inverter with a separate MPPT charge controller. Without a daytime bypass every unit passes through the battery, " +
+      "so the battery must hold your whole day's use, with more panels and a charge controller. It does the same job as the hybrid " +
+      "system but costs more. Shown so you can compare.",
+    systemType: "off_grid",
+    autonomyDays: 1,
+    chargeController: true,
+    cutsBill: true,
+    duringOutage: "Keeps running on the battery"
+  },
+  backup_power: {
+    key: "backup_power",
+    title: "Battery backup only (no panels)",
+    blurb: "An inverter and battery that charge from the grid and keep your home running for about four hours during power cuts. It does not lower your bill. Panels can be added later.",
+    systemType: "backup_only",
+    backupHours: 4,
+    cutsBill: false,
+    duringOutage: "Keeps running for about 4 hours"
+  },
   bill_saver: {
     key: "bill_saver",
     title: "Solar only (no battery)",
-    blurb: "The lowest-cost way to cut your bill where the grid is reliable. Solar panels feed your home during the day. There is no battery, so it switches off whenever the grid is off.",
+    blurb: "No longer offered: without a battery it switches off whenever the grid is off.",
     systemType: "grid_tied",
     cutsBill: true,
     duringOutage: "Switches off"
@@ -177,15 +244,6 @@ const TEMPLATES: Record<OptionKey, OptionTemplate> = {
     systemType: "hybrid",
     backupHours: 4,
     cutsBill: true,
-    duringOutage: "Keeps running for about 4 hours"
-  },
-  backup_power: {
-    key: "backup_power",
-    title: "Battery backup only (no panels)",
-    blurb: "An inverter and battery that charge from the grid and keep your home running for about four hours during power cuts. It does not lower your bill. Panels can be added later.",
-    systemType: "backup_only",
-    backupHours: 4,
-    cutsBill: false,
     duringOutage: "Keeps running for about 4 hours"
   },
   independent: {
@@ -200,13 +258,16 @@ const TEMPLATES: Record<OptionKey, OptionTemplate> = {
 };
 
 /**
- * Which options to offer, best fit first. A battery-free system is only offered where the grid is
- * reliable: where power cuts are common it would switch off exactly when it is needed.
+ * Which options to offer, best fit first. Decided 2026-12-02: the hybrid with daytime bypass is
+ * recommended everywhere, off-grid included, with the charge controller (MPPT) system beside it so
+ * the customer sees the price difference. Solar without a battery is no longer offered.
  */
 export function optionsFor(grid: GridAvailability): OptionTemplate[] {
-  if (grid === "none") return [TEMPLATES.independent];
-  if (grid === "unreliable") return [TEMPLATES.bill_saver_backup, TEMPLATES.backup_power, TEMPLATES.independent];
-  return [TEMPLATES.bill_saver, TEMPLATES.bill_saver_backup];
+  // With no grid or generator behind it, a night-only battery would run out on a cloudy day, so
+  // the hybrid carries a full day (as the charge controller system always must).
+  if (grid === "none") return [TEMPLATES.hybrid_offgrid, TEMPLATES.mppt_system];
+  const solar = [TEMPLATES.hybrid_bypass, TEMPLATES.mppt_system];
+  return grid === "unreliable" ? [...solar, TEMPLATES.backup_power] : solar;
 }
 
 export function templateByKey(key: string): OptionTemplate | undefined {
@@ -216,7 +277,7 @@ export function templateByKey(key: string): OptionTemplate | undefined {
 export type ProductLabel = { name: string; brand?: string; model?: string };
 
 export type Component = {
-  role: "Solar panels" | "Inverter" | "Battery";
+  role: "Solar panels" | "Inverter" | "Battery" | "Charge controller";
   name: string;
   brand?: string;
   model?: string;
@@ -233,6 +294,7 @@ export type PublicOption = {
   key: OptionKey;
   title: string;
   blurb: string;
+  recommended: boolean;
   cutsBill: boolean;
   duringOutage: string;
   // "ready" passed every check; "to_confirm" needs a technician to confirm a detail.
@@ -245,6 +307,11 @@ export type PublicOption = {
   coveragePercent: number | null;
   // Share of the monthly electricity cost the solar could offset. Not a system price.
   offsetPerMonthMinor: number | null;
+  // The parts at today's shop prices (shop prices are public, decided 2026-12-01). Installation,
+  // cables and mounting are quoted separately. Cost and margin are never shown.
+  partsPriceMinor: number | null;
+  // False when a part has no shop price yet, so the total leaves it out.
+  partsPriceComplete: boolean;
   notes: string[];
 };
 
@@ -279,6 +346,15 @@ export function componentsOf(candidate: Candidate, catalogue: CatalogueItem[], l
     quantity: 1,
     detail: invW ? `${invW} W` : undefined
   });
+  if (candidate.controller) {
+    const amps = spec(find(candidate.controller.id), "max_charge_current");
+    components.push({
+      role: "Charge controller",
+      ...label(candidate.controller.id),
+      quantity: candidate.controller.count,
+      detail: amps ? `${amps} A MPPT` : undefined
+    });
+  }
   if (candidate.batteryId && candidate.counts.batteries > 0) {
     const unitWh = candidate.counts.batteryNominalWh / candidate.counts.batteries;
     components.push({
@@ -291,7 +367,7 @@ export function componentsOf(candidate: Candidate, catalogue: CatalogueItem[], l
   return components;
 }
 
-/** Builds the customer-facing option from a candidate. No price field exists on this type. */
+/** Builds the customer-facing option from a candidate. Shop prices are added by the caller. */
 export function toPublicOption(
   template: OptionTemplate,
   candidate: Candidate,
@@ -318,6 +394,12 @@ export function toPublicOption(
   } else if (candidate.status === "requires_review") {
     notes.push("A technician will confirm a few technical details before this is final.");
   }
+  if (template.batteryForNight) {
+    notes.push("The battery holds what you use between 6 pm and 6 am; the panels carry the day directly.");
+  }
+  if (template.chargeController) {
+    notes.push("The battery holds your whole day's use, because every unit passes through it.");
+  }
   if (summary.basis === "bill") {
     notes.push("Sized from your bill. Your appliances may change the inverter size.");
   }
@@ -326,6 +408,7 @@ export function toPublicOption(
     key: template.key,
     title: template.title,
     blurb: template.blurb,
+    recommended: Boolean(template.recommended),
     cutsBill: template.cutsBill,
     duringOutage: template.duringOutage,
     confidence: candidate.status === "compatible" ? "ready" : "to_confirm",
@@ -335,6 +418,9 @@ export function toPublicOption(
     solarKwhPerDay: solarKwh,
     coveragePercent: coverage,
     offsetPerMonthMinor: offset,
+    // Filled in by the caller, which can read shop prices.
+    partsPriceMinor: null,
+    partsPriceComplete: false,
     notes
   };
 }

@@ -304,6 +304,10 @@ function Shop() {
 
   return (
     <>
+      {/* A way back to the landing page for everyone, on every screen size. */}
+      <p className="shop-home-row">
+        <Link className="button button-small button-secondary shop-home" href="/"><span aria-hidden="true">🏠</span> {t("common.home")}</Link>
+      </p>
       <p className="eyebrow">{data.companyName.toUpperCase()}</p>
       <h1 className={brand && logoOf(brand) ? "brand-store-title" : undefined}>
         {brand && logoOf(brand) ? <img className="brand-store-logo" src={logoOf(brand)} alt="" /> : null}

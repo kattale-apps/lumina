@@ -124,7 +124,7 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     { group: "Stock & catalogue", href: "/dashboard/pricing", label: "Pricing", show: role === "super_admin" || role === "inventory_admin" },
     { group: "Team", href: "/dashboard/academy", label: "Academy", show: true },
     { group: "Team", href: "/dashboard/users", label: "Users", show: role === "super_admin" },
-    { group: "Team", href: "/dashboard/staff", label: role === "brand_manager" ? "My team" : "Staff", show: role === "super_admin" || role === "brand_manager" },
+    { group: "Team", href: "/dashboard/staff", label: supplier ? "My team" : "Staff", show: role === "super_admin" || supplier },
     { group: "Team", href: "/dashboard/support", label: "Support numbers", show: role === "super_admin" || role === "brand_manager" },
     { group: "Team", href: "/dashboard/translations", label: "Translations", show: role === "super_admin" },
     { group: "Team", href: "/dashboard/settings", label: "Settings", show: role === "super_admin" }
@@ -148,6 +148,10 @@ export function WorkspaceHeader({ role }: { role?: string }) {
           <span>SOLAR SWITCH</span>
         </Link>
         <div className="topbar-actions">
+          {/* On pages customers also use (the shop, the checks), a way back to the landing page. */}
+          {path && !path.startsWith("/dashboard") && path !== "/" ? (
+            <Link className="button button-small button-secondary topbar-home" href="/"><span aria-hidden="true">🏠</span> Home</Link>
+          ) : null}
           {me ? (
             <Link href="/profile" className="topbar-avatar" aria-label="My profile">
               <Avatar name={me.displayName} url={me.photoUrl} size="sm" />

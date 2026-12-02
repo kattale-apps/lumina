@@ -66,11 +66,14 @@ export async function scopeForMembership(ctx: Ctx, membership: Doc<"memberships"
   return scopeFor(membership, ...(await managersOf(ctx, membership)));
 }
 
-/** The active brand manager whose team this membership is in (directly or through a sales manager), if any. */
+/**
+ * The active team lead (a brand manager or a distributor) whose team this membership is in,
+ * directly or through a sales manager, if any.
+ */
 export async function brandManagerAbove(ctx: Ctx, membership: Doc<"memberships">) {
   for (const manager of await managersOf(ctx, membership)) {
     if (manager.status !== "active") return null;
-    if (manager.role === "brand_manager") return manager;
+    if (isSupplierRole(manager.role)) return manager;
   }
   return null;
 }
@@ -95,7 +98,7 @@ export async function catalogueEditScope(ctx: Ctx, membership: Doc<"memberships"
   if ((CATALOGUE_ADMINS as readonly string[]).includes(membership.role)) return null;
   // Brand managers and distributors edit every product of their brands.
   if (isSupplierRole(membership.role)) return await scopeForMembership(ctx, membership);
-  // A brand manager can let sales staff in their team edit their brands' products.
+  // A brand manager or distributor's sales staff can be allowed to edit their brands' products.
   if (membership.canEditCatalogue && (await brandManagerAbove(ctx, membership))) {
     return await scopeForMembership(ctx, membership);
   }

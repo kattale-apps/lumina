@@ -2138,3 +2138,78 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .brand-logo-inline { height: 18px; width: auto; max-width: 60px; object-fit: contain; vertical-align: middle; margin-right: 6px; }
 .brand-logo-row { align-items: center; }
 .brand-logo-preview { width: 96px; height: 48px; flex: none; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: grid; place-items: center; font-size: 24px; }
+
+/* Energy check: the recommended hybrid option and why it is recommended. */
+.option-recommended { border-color: var(--green); box-shadow: 0 0 0 3px #cfe9dc; }
+.option-badge {
+  justify-self: start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--green);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+.option-price { font-size: 15px; }
+.why-hybrid {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 14px;
+  padding: 16px;
+  border: 2px solid var(--green);
+  border-radius: 14px;
+  background: #f3faf6;
+}
+.why-hybrid h3 { margin: 0; font-size: 18px; }
+.why-hybrid p { margin: 0; line-height: 1.5; }
+.why-table th[scope="row"] { font-weight: 700; color: var(--muted); white-space: nowrap; }
+.why-table .why-best { background: #e5f5ec; }
+.why-table .why-price td { font-size: 15px; }
+.why-saving { padding: 10px 12px; border-radius: 10px; background: var(--green); color: #fff; font-size: 16px; }
+.why-reasons { display: grid; gap: 6px; margin: 0; padding-left: 20px; line-height: 1.5; }
+.why-tip { padding: 10px 12px; border-left: 4px solid #e0a106; border-radius: 6px; background: #fff8e5; }
+
+/* Rows that scroll sideways get ‹ › buttons at their ends while there is more to see. */
+.scroll-row { position: relative; min-width: 0; }
+.scroll-row-button {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--green);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(16, 37, 31, 0.18);
+  transform: translateY(-50%);
+}
+.scroll-row-button:hover { background: #e5f5ec; }
+.scroll-row-button:focus-visible { outline: 3px solid #26a269; outline-offset: 2px; }
+.scroll-row-before { left: -6px; }
+.scroll-row-after { right: -6px; }
+
+/* Shop: Home button at the top of the page, for everyone. */
+.shop-home-row { margin: 0 0 8px; }
+.shop-home { gap: 6px; }
+/* Keep the comparison inside the screen: the table scrolls in its own box rather than widening the page. */
+.why-hybrid, .why-hybrid > *, .result-options > *, .option-list > * { min-width: 0; max-width: 100%; }
+@media (max-width: 560px) {
+  .why-table { font-size: 13px; }
+  .why-table th, .why-table td { padding: 6px 8px; }
+  .why-table th[scope="row"] { white-space: normal; }
+}
+/* A scroll box adds nothing to its parents' width (width 0) yet fills its column (min-width 100%),
+   so wide content scrolls inside it instead of stretching the page on a phone. */
+.why-hybrid .table-scroll, .scroll-row { width: 0; min-width: 100%; }
+/* The comparison wraps its cells, so both systems fit side by side on a phone. */
+.why-hybrid .table-scroll th, .why-hybrid .table-scroll td { white-space: normal; text-align: left; vertical-align: top; }
+/* "Forgot password?" opens customer care on WhatsApp; it reads like the other sign-in links. */
+.auth-form .auth-forgot { display: flex; align-items: center; justify-content: center; text-align: center; text-decoration: underline; }

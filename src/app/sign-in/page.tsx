@@ -5,7 +5,7 @@ import { RememberLogin } from "@/components/RememberLogin";
 import { useSavedLogin, type SavedLogin } from "@/lib/savedLogin";
 import Link from "next/link";
 import { AuthHome } from "@/components/AuthHome";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useQuery } from "convex/react";
@@ -21,7 +21,10 @@ function SignInForm() {
   const [password, setPassword] = useState("");
   const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
   const signUp = useQuery(api.access.signUpStatus, {});
+  const care = useQuery(api.estimator.customerCare, {});
   const [message, setMessage] = useState("");
+  // Set while a first-time sign-in is creating the account, so it goes on to finish signing up.
+  const firstTime = useRef(false);
   const [busy, setBusy] = useState(false);
   const login = useSavedLogin();
   // With a saved login the form starts folded away behind a one-tap button.
@@ -30,7 +33,7 @@ function SignInForm() {
 
   // Covers both a successful sign-in and arriving here already signed in.
   useEffect(() => {
-    if (isAuthenticated) router.replace("/dashboard");
+    if (isAuthenticated) router.replace(firstTime.current ? "/sign-up?complete=1" : "/dashboard");
   }, [isAuthenticated, router]);
 
   async function attempt(details: SavedLogin, flow: "signIn" | "signUp") {
@@ -51,6 +54,20 @@ function SignInForm() {
       await login.afterSuccess(details);
       // Stay on "Please wait…" until the redirect to the workspace happens.
     } catch (e) {
+      // Decided 2026-12-02: one form for everyone. Someone signing in for the first time has no
+      // account yet, so create it with the same details and go on to finish signing up, instead
+      // of showing an error. If an account already exists, creating it fails: the password was wrong.
+      if (mode === "signIn" && signUp?.publicSignUpOpen) {
+        firstTime.current = true;
+        try {
+          await attempt(details, "signUp");
+          await login.afterSuccess(details);
+          router.replace("/sign-up?complete=1");
+          return;
+        } catch {
+          firstTime.current = false;
+        }
+      }
       // A new account for an email nobody invited is refused by the server.
       const refused = /for staff only/i.test(String((e as { data?: unknown })?.data ?? (e as Error)?.message ?? ""));
       setMessage(
@@ -99,6 +116,16 @@ function SignInForm() {
         <button className="auth-mode auth-mode-quiet" type="button" onClick={() => login.forget()}>
           {t("auth.forgetSaved")}
         </button>
+        {care ? (
+          <a
+            className="auth-mode auth-forgot"
+            href={`https://wa.me/${care.whatsapp}?text=${encodeURIComponent(t("auth.forgotMessage", { email: login.saved.email }))}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t("auth.forgotPassword")}
+          </a>
+        ) : null}
       </div>
     );
   }
@@ -126,6 +153,16 @@ function SignInForm() {
       <button type="submit" disabled={busy}>
         {busy ? t("common.pleaseWait") : mode === "signIn" ? t("common.signIn") : t("auth.createAccount")}
       </button>
+      {mode === "signIn" && care ? (
+        <a
+          className="auth-mode auth-forgot"
+          href={`https://wa.me/${care.whatsapp}?text=${encodeURIComponent(t("auth.forgotMessage", { email: email.trim() || "-" }))}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t("auth.forgotPassword")}
+        </a>
+      ) : null}
       {mode === "signUp" ? (
         <>
           <button className="auth-mode" type="button" onClick={() => { setMode("signIn"); setMessage(""); }}>

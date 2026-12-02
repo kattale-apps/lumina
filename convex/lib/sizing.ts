@@ -74,6 +74,17 @@ export type SizingInputs = {
   systemType: SystemType;
   backupHours?: number;
   autonomyDays?: number;
+  /**
+   * Hybrid with daytime bypass: the panels run the home directly by day, so the battery only has
+   * to hold what is used at night (18:00 to 06:00). Replaces backupHours for the battery size.
+   */
+  batteryForNight?: boolean;
+  /**
+   * A charge controller (MPPT) system: an off-grid inverter with separate charge controllers and
+   * no daytime bypass. Every unit passes through the battery, so the panels must put the whole
+   * day's use through it. Used with off_grid.
+   */
+  chargeController?: boolean;
   lines: LoadLine[];
 };
 
@@ -127,6 +138,10 @@ export function computeRequirements(inputs: SizingInputs, a: Assumptions): Requi
       // Conservative: the battery alone could carry a full day's load for each day of autonomy.
       batteryDeliveredWh = all.dailyEnergyWh * inputs.autonomyDays;
     }
+  } else if (systemType === "hybrid" && inputs.batteryForNight) {
+    // By day the panels carry the home directly; the battery holds only the night's use.
+    batteryDeliveredWh = all.nighttimeEnergyWh;
+    if (batteryDeliveredWh <= 0) blockers.push("Nothing is used at night, so there is nothing for a battery to hold.");
   } else if (systemType === "hybrid" || systemType === "backup_only") {
     if (!(inputs.backupHours && inputs.backupHours > 0)) {
       blockers.push("This system type needs the backup hours required.");
@@ -147,10 +162,13 @@ export function computeRequirements(inputs: SizingInputs, a: Assumptions): Requi
   }
 
   let pvEnergyWh: number | null = null;
-  if (systemType === "off_grid" || systemType === "hybrid") {
+  if (systemType === "off_grid" && inputs.chargeController) {
+    // No bypass: every unit, day and night, goes into the battery and back out.
+    pvEnergyWh = all.dailyEnergyWh / a.roundTripEfficiency;
+  } else if (systemType === "off_grid" || systemType === "hybrid") {
     // Daytime loads are served directly; night loads pass through the battery.
     pvEnergyWh = all.daytimeEnergyWh + all.nighttimeEnergyWh / a.roundTripEfficiency;
-    if (systemType === "hybrid") {
+    if (systemType === "hybrid" && !inputs.batteryForNight) {
       warnings.push("Hybrid PV is sized to supply the whole load; the grid is not credited.");
     }
   } else if (systemType === "grid_tied") {
@@ -215,6 +233,8 @@ export type Candidate = {
   };
   checks: Check[];
   status: CompatibilityStatus;
+  /** Charge controller (MPPT) systems only: the controllers between the panels and the battery. */
+  controller?: { id: string; count: number };
 };
 
 export type Rejection = { inverterId: string; batteryId: string | null; panelId: string | null; reason: string };
@@ -322,13 +342,23 @@ function planBattery(
   if (nominalV === undefined || ah === undefined) {
     return `${bat.sku} has no nominal voltage or capacity, so it cannot be sized.`;
   }
-  const series = bus / nominalV;
-  if (!Number.isInteger(series) || series < 1) {
+  // Lithium batteries are rated by their cells (12.8, 25.6, 51.2 V) and run on 12, 24 and 48 V
+  // buses, so a string within 10% of the bus voltage fits.
+  const series = Math.round(bus / nominalV);
+  const stringV = series * nominalV;
+  if (series < 1 || Math.abs(stringV - bus) > bus * 0.1) {
     return `${bat.sku} (${nominalV} V) cannot make up the ${bus} V battery bus of ${inv.sku}.`;
   }
 
   const checks: Check[] = [
-    { id: "battery_voltage", label: "Battery voltage", state: "pass", detail: `${series} × ${nominalV} V in series make the ${bus} V bus.` }
+    {
+      id: "battery_voltage",
+      label: "Battery voltage",
+      state: "pass",
+      detail: stringV === bus
+        ? `${series} × ${nominalV} V in series make the ${bus} V bus.`
+        : `${series} × ${nominalV} V in series (${round2(stringV)} V) suit the ${bus} V bus.`
+    }
   ];
 
   const recDod = num(bat, "recommended_dod");
@@ -340,7 +370,7 @@ function planBattery(
   );
 
   const nominalWh = (req.batteryDeliveredWh ?? 0) / (usable * a.dischargeEfficiency);
-  const stringWh = bus * ah;
+  const stringWh = stringV * ah;
   const strings = Math.max(1, Math.ceil(nominalWh / stringWh - 1e-9));
 
   const maxDischarge = num(bat, "max_discharge_current");
@@ -467,16 +497,30 @@ export type CandidatesResult = {
 const MAX_CANDIDATES = 5;
 const MAX_REJECTED = 10;
 
+/**
+ * Shop prices of one unit, by product id (products without a price are left out). When given
+ * (the public energy check, decided 2026-12-02), only designs whose every part has a price are
+ * ranked, whatever the brand: a battery in stock first, then the fewest battery units, then the
+ * cheapest. Designs with an
+ * unpriced part are shown only when no design is fully priced. Without prices, the closest fit leads, preferred brands first.
+ */
+export type UnitPrices = ReadonlyMap<string, number>;
+/** Units available now, by product id (in stock at the company or a supplier, less reservations). */
+export type UnitsInStock = ReadonlyMap<string, number>;
+
 export function buildCandidates(
   inputs: SizingInputs,
   req: Requirements,
   a: Assumptions,
-  catalogue: CatalogueItem[]
+  catalogue: CatalogueItem[],
+  prices?: UnitPrices,
+  stock?: UnitsInStock
 ): CandidatesResult {
   if (req.blockers.length > 0) {
     return { status: "blocked", messages: req.blockers, candidates: [], rejected: [] };
   }
   const by = (key: string) => catalogue.filter((c) => c.categoryKey === key);
+  if (inputs.chargeController) return controllerCandidates(req, a, catalogue, by, prices, stock);
   const inverters = by("inverter");
   const batteries = by("battery");
   const panels = by("pv_panel");
@@ -550,6 +594,56 @@ export function buildCandidates(
     }
   }
 
+  return ranked(candidates, rejected, catalogue, prices, stock);
+}
+
+/** What a design's parts cost at shop prices, or null when a part has no price. */
+export function designPrice(c: Candidate, prices: UnitPrices): number | null {
+  const parts: [string | null, number][] = [
+    [c.inverterId, 1],
+    [c.batteryId, c.counts.batteries],
+    [c.panelId, c.counts.panels],
+    [c.controller?.id ?? null, c.controller?.count ?? 0]
+  ];
+  let total = 0;
+  for (const [id, count] of parts) {
+    if (!id || count === 0) continue;
+    const unit = prices.get(id);
+    if (unit === undefined) return null;
+    total += unit * count;
+  }
+  return total;
+}
+
+/**
+ * At most MAX_CANDIDATES designs. With prices: fully priced designs, fewest battery units then
+ * cheapest first. Without: the closest fit first, preferred brands leading.
+ */
+function ranked(
+  candidates: Candidate[],
+  rejected: Rejection[],
+  catalogue: CatalogueItem[],
+  prices?: UnitPrices,
+  stock?: UnitsInStock
+): CandidatesResult {
+  if (prices) {
+    const priced = candidates.map((c) => ({ c, price: designPrice(c, prices) })).filter((x) => x.price !== null);
+    if (priced.length > 0) {
+      const rankOf = (c: Candidate) => (c.status === "compatible" ? 0 : c.checks.some((k) => k.id.startsWith("estimated_")) ? 2 : 1);
+      // Decided 2026-12-02: a battery in stock first (enough units of it), then the fewest
+      // battery units (one if any will do, else two, then three…), then the cheapest.
+      const missing = (c: Candidate) => (stock && c.batteryId && (stock.get(c.batteryId) ?? 0) < c.counts.batteries ? 1 : 0);
+      priced.sort(
+        (x, y) =>
+          missing(x.c) - missing(y.c) ||
+          x.c.counts.batteries - y.c.counts.batteries ||
+          x.price! - y.price! ||
+          rankOf(x.c) - rankOf(y.c) ||
+          x.c.counts.arrayWp - y.c.counts.arrayWp
+      );
+      return { status: "ok", messages: [], candidates: priced.slice(0, MAX_CANDIDATES).map((x) => x.c), rejected };
+    }
+  }
   // Tens of thousands of combinations can pass, so every sort key is worked out once per
   // candidate, with products looked up by id rather than by scanning the catalogue.
   const byId = new Map(catalogue.map((c) => [c.id, c]));
@@ -561,7 +655,7 @@ export function buildCandidates(
       // Priority brand first: designs made only of preferred parts, then partly, then none. Within
       // each, the closest fit leads, so a preferred design is never chosen just for being bigger.
       notPreferred: [c.inverterId, c.batteryId, c.panelId].filter((id) => id && !byId.get(id)?.preferred).length,
-      units: c.counts.panels + c.counts.batteries,
+      units: c.counts.panels + c.counts.batteries + (c.controller?.count ?? 0),
       inverterW: (inv && num(inv, "rated_output_power")) ?? Number.MAX_SAFE_INTEGER,
       // Fully verified first, then designs needing a review, then designs built on estimated
       // figures. Verification only breaks ties, so a design on estimated figures (always marked
@@ -589,4 +683,155 @@ export function buildCandidates(
     candidates: top,
     rejected
   };
+}
+
+/**
+ * Charge controller (MPPT) systems: an off-grid inverter (no solar input of its own), a battery
+ * that holds the whole day's use, panels, and MPPT charge controllers sized for the charge current
+ * the array sends into the battery. Strings are set by a technician on site, so every design here
+ * is marked for review.
+ */
+function controllerCandidates(
+  req: Requirements,
+  a: Assumptions,
+  catalogue: CatalogueItem[],
+  by: (key: string) => CatalogueItem[],
+  prices?: UnitPrices,
+  stock?: UnitsInStock
+): CandidatesResult {
+  const inverters = by("inverter").filter((inv) => text(inv, "topology") === "Off-grid");
+  const batteries = by("battery");
+  const panels = by("pv_panel").filter((p) => (num(p, "rated_power") ?? 0) > 0);
+  const controllers = by("charge_controller").filter((c) => text(c, "technology") === "MPPT" && (num(c, "max_charge_current") ?? 0) > 0);
+  const messages: string[] = [];
+  if (inverters.length === 0) messages.push("No active off-grid inverters in the catalogue.");
+  if (batteries.length === 0) messages.push("No active batteries in the catalogue.");
+  if (panels.length === 0) messages.push("No active solar panels in the catalogue.");
+  if (controllers.length === 0) messages.push("No active MPPT charge controllers in the catalogue.");
+  if (messages.length > 0 || req.pvWp === null) {
+    return { status: "no_candidates", messages, candidates: [], rejected: [] };
+  }
+
+  const candidates: Candidate[] = [];
+  const rejected: Rejection[] = [];
+  const reject = (inv: CatalogueItem, bat: CatalogueItem | null, pan: CatalogueItem | null, reason: string) => {
+    if (rejected.length < MAX_REJECTED && !rejected.some((r) => r.reason === reason)) {
+      rejected.push({ inverterId: inv.id, batteryId: bat?.id ?? null, panelId: pan?.id ?? null, reason });
+    }
+  };
+  // The array depends only on the panel: enough panels for the energy the battery must take in.
+  // Only the closest fit matters (fewest panels, then the smallest array), once among the
+  // preferred brand's panels and once among the rest, which keeps the search within time.
+  const closest = (list: { pan: CatalogueItem; count: number; arrayWp: number }[]) =>
+    [...list].sort((x, y) => x.count - y.count || x.arrayWp - y.arrayWp || x.pan.sku.localeCompare(y.pan.sku))[0];
+  const allArrays = panels.map((pan) => {
+    const wp = num(pan, "rated_power")!;
+    const count = Math.max(1, Math.ceil(req.pvWp! / wp - 1e-9));
+    return { pan, count, arrayWp: count * wp };
+  });
+  // With prices, the cheapest priced array is tried too.
+  const cheapest = prices
+    ? allArrays
+        .filter((x) => prices.has(x.pan.id))
+        .sort((x, y) => x.count * prices.get(x.pan.id)! - y.count * prices.get(y.pan.id)! || x.arrayWp - y.arrayWp)[0]
+    : undefined;
+  const arrays = [...new Set([cheapest, closest(allArrays.filter((x) => x.pan.preferred)), closest(allArrays.filter((x) => !x.pan.preferred))])].filter(
+    (x): x is (typeof allArrays)[number] => Boolean(x)
+  );
+  // The controllers depend only on the battery bus and the array: worked out once for each.
+  const controllerFor = new Map<string, { item: CatalogueItem; count: number; maxA: number } | null>();
+  const bestController = (bus: number, arrayWp: number) => {
+    const key = `${bus}:${arrayWp}`;
+    if (!controllerFor.has(key)) {
+      // Charge current the array can push into the battery bus.
+      const neededA = arrayWp / bus;
+      let best: { item: CatalogueItem; count: number; maxA: number } | null = null;
+      for (const c of controllers) {
+        const supported = num(c, "battery_voltage");
+        if (supported !== undefined && supported !== bus) continue;
+        const maxA = num(c, "max_charge_current")!;
+        const n = Math.max(1, Math.ceil(neededA / maxA - 1e-9));
+        // The fewest controllers (a pile of small ones is no installation), then with prices the
+        // cheapest, without prices the smallest.
+        const cost = (item: CatalogueItem, count: number) => (prices?.has(item.id) ? prices.get(item.id)! * count : Infinity);
+        const better =
+          !best ||
+          n < best.count ||
+          (n === best.count && (prices ? cost(c, n) < cost(best.item, best.count) : maxA < best.maxA));
+        if (better) best = { item: c, count: n, maxA };
+      }
+      controllerFor.set(key, best);
+    }
+    return controllerFor.get(key)!;
+  };
+
+  for (const inv of inverters) {
+    const base = inverterChecks(inv, req, "off_grid");
+    const failed = base.find((c) => c.state === "fail");
+    if (failed) {
+      reject(inv, null, null, `${inv.sku}: ${failed.detail}`);
+      continue;
+    }
+    const bus = num(inv, "battery_voltage");
+    if (bus === undefined) {
+      reject(inv, null, null, `${inv.sku} has no battery voltage, so batteries and controllers cannot be configured.`);
+      continue;
+    }
+    for (const bat of batteries) {
+      const batPlan = planBattery(inv, bat, req, a);
+      if (typeof batPlan === "string") {
+        reject(inv, bat, null, batPlan);
+        continue;
+      }
+      const batFail = batPlan.checks.find((c) => c.state === "fail");
+      if (batFail) {
+        reject(inv, bat, null, `${bat.sku} with ${inv.sku}: ${batFail.detail}`);
+        continue;
+      }
+      for (const { pan, count, arrayWp } of arrays) {
+        const neededA = arrayWp / bus;
+        const best = bestController(bus, arrayWp);
+        if (!best) {
+          reject(inv, bat, pan, `No MPPT charge controller works on the ${bus} V battery bus of ${inv.sku}.`);
+          continue;
+        }
+        const checks: Check[] = [
+          ...base,
+          ...batPlan.checks,
+          {
+            id: "controller_current",
+            label: "Charge controller",
+            state: "pass",
+            detail: `${best.count} × ${best.maxA} A MPPT controller${best.count === 1 ? "" : "s"} for the ${round2(neededA)} A the ${round2(arrayWp)} Wp array can send to the ${bus} V battery.`
+          },
+          {
+            id: "controller_strings",
+            label: "Panel strings",
+            state: "review",
+            detail: "The panels connect through the charge controllers; a technician sets the strings for their voltage limits."
+          },
+          ...estimateChecks([inv, bat, pan, best.item])
+        ];
+        candidates.push({
+          inverterId: inv.id,
+          batteryId: bat.id,
+          panelId: pan.id,
+          counts: {
+            panels: count,
+            panelsPerString: 0,
+            parallelStrings: 0,
+            arrayWp,
+            batteries: batPlan.counts.batteries,
+            batteriesInSeries: batPlan.counts.batteriesInSeries,
+            batteryStrings: batPlan.counts.batteryStrings,
+            batteryNominalWh: batPlan.counts.batteryNominalWh
+          },
+          checks,
+          status: statusOf(checks),
+          controller: { id: best.item.id, count: best.count }
+        });
+      }
+    }
+  }
+  return ranked(candidates, rejected, catalogue, prices, stock);
 }

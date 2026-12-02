@@ -22,6 +22,7 @@ import {
 } from "./lib/estimate";
 import { categoryRateMinor, CUSTOMER_CATEGORIES } from "./lib/tariff";
 import { currencyExponent, toMinorUnits } from "./lib/money";
+import { productPrice } from "./lib/pricing";
 import { buildCandidates, computeRequirements, type CatalogueItem } from "./lib/sizing";
 import { withSafeEstimates } from "./lib/specEstimate";
 import { validateLine, type LoadLine } from "./lib/load";
@@ -191,7 +192,21 @@ async function compute(
     if (problem) throw new ConvexError(problem);
   }
 
-  const { catalogue, labels } = await sizingCatalogue(ctx, tenant._id);
+  const { catalogue: everything, labels, active } = await sizingCatalogue(ctx, tenant._id);
+  // Decided 2026-12-02: the energy check designs with lithium (LiFePO4) batteries only.
+  const catalogue = everything.filter((c) => c.categoryKey !== "battery" || c.specValues.chemistry === "LiFePO4");
+  // Shop price of one unit of every part the designs can use, in the company currency. The
+  // cheapest fully priced design leads each option (decided 2026-12-02).
+  const sizingParts = new Set(["inverter", "battery", "pv_panel", "charge_controller"]);
+  const partIds = new Set(catalogue.filter((c) => sizingParts.has(c.categoryKey)).map((c) => c.id));
+  const prices = new Map<string, number>();
+  for (const product of active) {
+    if (!partIds.has(product._id)) continue;
+    const price = await productPrice(ctx, product);
+    if (price && price.currency === currency) prices.set(product._id, price.listMinor);
+  }
+  const unitPrice = (productId: string) => prices.get(productId) ?? null;
+  const stock = await unitsInStock(ctx, tenant._id);
 
   const options: PublicOption[] = [];
   const unavailable: string[] = [];
@@ -202,10 +217,12 @@ async function compute(
       systemType: template.systemType,
       backupHours: template.backupHours,
       autonomyDays: template.autonomyDays,
+      batteryForNight: template.batteryForNight,
+      chargeController: template.chargeController,
       lines: built.lines
     };
     const requirements = computeRequirements(sizingInputs, PUBLIC_ASSUMPTIONS);
-    const outcome = buildCandidates(sizingInputs, requirements, PUBLIC_ASSUMPTIONS, catalogue);
+    const outcome = buildCandidates(sizingInputs, requirements, PUBLIC_ASSUMPTIONS, catalogue, prices, stock);
     const best = outcome.candidates[0];
     if (!best) {
       unavailable.push(template.title);
@@ -216,6 +233,16 @@ async function compute(
     const signature = option.components.map((c) => `${c.role}:${c.model ?? c.name}:${c.quantity}`).join("|");
     if (shown.has(signature)) continue;
     shown.add(signature);
+    // The parts at today's shop prices, so the options can be compared.
+    let partsPriceMinor = 0;
+    let partsPriceComplete = true;
+    for (const c of option.components) {
+      const unit = c.productId ? unitPrice(c.productId) : null;
+      if (unit === null) partsPriceComplete = false;
+      else partsPriceMinor += unit * c.quantity;
+    }
+    option.partsPriceMinor = partsPriceMinor > 0 ? partsPriceMinor : null;
+    option.partsPriceComplete = partsPriceComplete && partsPriceMinor > 0;
     options.push(option);
     optionInputs.set(template.key, sizingInputs);
   }
@@ -230,6 +257,30 @@ async function compute(
     lines: built.lines,
     optionInputs
   };
+}
+
+/**
+ * Units of each product available now: on hand in every open warehouse, the company’s and the
+ * suppliers’ warehouses and shops, less live reservations.
+ */
+async function unitsInStock(ctx: QueryCtx, tenantId: Id<"tenants">) {
+  const open = new Set(
+    (await ctx.db.query("warehouses").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).collect())
+      .filter((w) => w.status === "active")
+      .map((w) => w._id as string)
+  );
+  const stock = new Map<string, number>();
+  const add = (productId: string, units: number) => stock.set(productId, (stock.get(productId) ?? 0) + units);
+  for (const b of await ctx.db.query("stockBalances").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).take(5000)) {
+    if (open.has(b.warehouseId)) add(b.productId, b.onHand);
+  }
+  const now = Date.now();
+  const holds = await ctx.db
+    .query("stockReservations")
+    .withIndex("by_tenant_status", (q) => q.eq("tenantId", tenantId).eq("status", "active"))
+    .take(5000);
+  for (const h of holds) if (h.expiresAt > now && open.has(h.warehouseId)) add(h.productId, -h.quantity);
+  return stock;
 }
 
 /** The active products the sizing engine can choose from, with the names customers see. */

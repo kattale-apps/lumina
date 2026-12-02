@@ -9,7 +9,8 @@ import { DraftNotice, LanguagePicker, Rich, useT } from "@/lib/i18n";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useStaffRole } from "@/components/StaffFrame";
 import { ConvexError } from "convex/values";
 import { api } from "../../../convex/_generated/api";
 import { STILL_SIGNING_IN } from "../../../convex/lib/signup";
@@ -134,9 +135,93 @@ function SignUpUnavailable() {
   }
 }
 
+/**
+ * The last step for someone whose account was just made from the sign-in form: their name and
+ * phone, saved as their customer details. Then on to where they were going.
+ */
+function FinishSignUp() {
+  const t = useT();
+  const register = useMutation(api.shop.registerCustomer);
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMessage("");
+    setBusy(true);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await register({ name: name.trim(), phone: phone.trim() });
+        break;
+      } catch (e) {
+        const text = e instanceof ConvexError && typeof e.data === "string" ? e.data : "";
+        if (text === STILL_SIGNING_IN && attempt < 12) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          continue;
+        }
+        setMessage(text && text !== STILL_SIGNING_IN ? text : t("signup.finishFailed"));
+        setBusy(false);
+        return;
+      }
+    }
+    router.replace(nextPath());
+  }
+
+  return (
+    <form className="auth-form" onSubmit={submit}>
+      <label htmlFor="fs-name">{t("signup.name")}</label>
+      <input id="fs-name" required maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+      <label htmlFor="fs-phone">{t("signup.phone")}</label>
+      <input id="fs-phone" required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={phone} onChange={(e) => setPhone(e.target.value)} />
+      {message ? <p className="auth-message" role="alert">{message}</p> : null}
+      <button type="submit" disabled={busy}>{busy ? t("common.pleaseWait") : t("shop.continue")}</button>
+    </form>
+  );
+}
+
 function SignUpScreen() {
   const t = useT();
   const status = useQuery(api.access.signUpStatus, {});
+  const { isAuthenticated } = useConvexAuth();
+  const account = useQuery(api.shop.myAccount, isAuthenticated ? {} : "skip");
+  const staffRole = useStaffRole();
+  const router = useRouter();
+  // Arriving from the sign-in form with a brand-new account (?complete=1).
+  const [completing, setCompleting] = useState(false);
+  useEffect(() => {
+    try {
+      setCompleting(new URLSearchParams(window.location.search).get("complete") === "1");
+    } catch {
+      setCompleting(false);
+    }
+  }, []);
+  const signedInNoDetails = completing && isAuthenticated && staffRole === null && account?.signedIn === true && account.account === null;
+  // Signed in already: staff go to their workspace, customers with their details to where they were going.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    if (staffRole) router.replace("/dashboard");
+    else if (staffRole === null && account?.signedIn && account.account) router.replace(nextPath());
+  }, [isAuthenticated, staffRole, account, router]);
+  if (signedInNoDetails) {
+    return (
+      <main className="auth-shell">
+        <section className="auth-card">
+          <div className="auth-top">
+            <AuthHome />
+            <LanguagePicker />
+          </div>
+          <DraftNotice />
+          <p className="eyebrow">{t("auth.customers")}</p>
+          <h1>{t("signup.completeTitle")}</h1>
+          <p>{t("signup.completeHint")}</p>
+          <FinishSignUp />
+        </section>
+      </main>
+    );
+  }
   // For now accounts are for invited staff only: customers use everything without one.
   if (status && !status.publicSignUpOpen) {
     return (

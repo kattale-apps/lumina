@@ -82,7 +82,13 @@ export const myProducts = query({
       role: membership.role,
       // Only the super admin (and pricing administrator) sets the shop price.
       setsShopPrice: isPricingAdmin(membership.role),
-      supplier: supplier ? { name: supplier.userId === membership.userId ? null : "your brand manager", locations: locations.map(locationView) } : null,
+      // name: who a team member enters costs and stock for (null when it is the viewer's own).
+      supplier: supplier
+        ? {
+            name: supplier.userId === membership.userId ? null : (await ctx.db.get(supplier.userId))?.displayName || "your team lead",
+            locations: locations.map(locationView)
+          }
+        : null,
       brands: scope === null ? null : [...scope].sort(),
       currency: tenant.defaultCurrency,
       exponent: currencyExponent(tenant.defaultCurrency),

@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollRow } from "@/components/ScrollRow";
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   APPLIANCE_GUIDE,
@@ -314,7 +315,7 @@ export function ApplianceEditor({
   return (
     <div className="appliance-editor">
       <div className="picker" ref={pickerRef}>
-        <div className="picker-tabs" role="tablist" aria-label={t("appliances.groups")}>
+        <ScrollRow className="picker-tabs" role="tablist" label={t("appliances.groups")}>
           {tabs.map((g) => (
             <button
               type="button"
@@ -327,7 +328,7 @@ export function ApplianceEditor({
               <span aria-hidden="true">{g.emoji}</span> {g.label}
             </button>
           ))}
-        </div>
+        </ScrollRow>
         <div className={`picker-grid${guide && rows.length === 0 ? " guide-glow" : ""}`} role="tabpanel" aria-label={tabs.find((g) => g.key === tab)?.label}>
           {tabItems.map((g) => {
             const count = rows.filter((r) => r.guideKey === g.key).length;

@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
 import { filterForViewer, inScope, requireCatalogueEditor, requireProductEditor } from "./lib/brandAccess";
@@ -522,5 +522,62 @@ export const costHistory = query({
       effectiveFrom: r.effectiveFrom,
       inForce: r._id === inForceId
     }));
+  }
+});
+
+/**
+ * Moves a product to another category with specifications for that category, e.g. a portable power
+ * unit filed as a battery. Run from the command line only:
+ * npx convex run products:moveToCategory '{"tenantSlug":"…","sku":"…","categoryKey":"…","specValues":{…},"reason":"…","actorEmail":"…"}'
+ */
+export const moveToCategory = internalMutation({
+  args: {
+    tenantSlug: v.string(),
+    sku: v.string(),
+    categoryKey: v.string(),
+    specValues: v.record(v.string(), v.union(v.number(), v.string(), v.boolean())),
+    reason: v.string(),
+    actorEmail: v.string()
+  },
+  handler: async (ctx, args) => {
+    const tenant = await ctx.db.query("tenants").withIndex("by_slug", (q) => q.eq("slug", args.tenantSlug)).unique();
+    if (!tenant) throw new ConvexError("Company not found.");
+    const product = await ctx.db
+      .query("products")
+      .withIndex("by_tenant_sku", (q) => q.eq("tenantId", tenant._id).eq("sku", args.sku))
+      .unique();
+    if (!product) throw new ConvexError(`Product ${args.sku} not found.`);
+    const category = await ctx.db
+      .query("productCategories")
+      .withIndex("by_tenant_key", (q) => q.eq("tenantId", tenant._id).eq("key", args.categoryKey))
+      .unique();
+    if (!category || category.status !== "active") throw new ConvexError(`Category ${args.categoryKey} not found.`);
+    const actor = (await ctx.db.query("userProfiles").collect()).find((p) => p.email?.toLowerCase() === args.actorEmail.toLowerCase());
+    if (!actor) throw new ConvexError("Staff member not found.");
+    const membership = await ctx.db
+      .query("memberships")
+      .withIndex("by_user_tenant", (q) => q.eq("userId", actor._id).eq("tenantId", tenant._id))
+      .unique();
+    if (!membership || membership.status !== "active" || membership.role !== "super_admin") {
+      throw new ConvexError("The staff member must be an active super admin.");
+    }
+    const reason = requireText(args.reason, "Reason", 200);
+    const specValues = validateSpecValues(category, args.specValues);
+    const before = { categoryId: product.categoryId, specValues: product.specValues };
+    await ctx.db.patch(product._id, {
+      categoryId: category._id,
+      specValues,
+      specSchemaVersion: category.schemaVersion,
+      updatedAt: Date.now()
+    });
+    await recordAudit(ctx, actor, {
+      tenantId: tenant._id,
+      action: "product.category_moved",
+      entityType: "products",
+      entityId: product._id,
+      summary: `${product.sku} moved to ${category.name}: ${reason}`,
+      metadata: { before, after: { categoryId: category._id, specValues } }
+    });
+    return { moved: product.sku, to: category.name, specValues };
   }
 });

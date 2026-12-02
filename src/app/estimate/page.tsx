@@ -21,6 +21,7 @@ import { StepButtons, StepProgress, useGoBack } from "@/components/StepNav";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
 import { NameplatePhotos, usePhotoSet } from "@/components/NameplatePhotos";
 import { PublicShell } from "@/components/PublicShell";
+import { WhyHybrid } from "./WhyHybrid";
 
 const STEPS = 4;
 
@@ -577,13 +578,15 @@ function Estimator() {
           <h2>{t("estimate.optionsTitle")}</h2>
           <p className="estimate-banner">{t("estimate.banner")}</p>
           <p className="price-note">
-            {t("upgrade.pricesOnRequest")}
+            {t("estimate.partsPriceNote")}
           </p>
           {result.options.length === 0 ? <p className="muted">{t("estimate.noOptionsYet")}</p> : null}
+          <WhyHybrid result={result} />
 
           <div className="option-list">
             {result.options.map((o) => (
-              <article key={o.key} className={`option-card ${chosen === o.key ? "option-on" : ""}`}>
+              <article key={o.key} className={`option-card ${chosen === o.key ? "option-on" : ""} ${o.recommended ? "option-recommended" : ""}`}>
+                {o.recommended ? <span className="option-badge">{t("estimate.recommendedBadge")}</span> : null}
                 <h3>{optionText(t, `option.${o.key}.title`, o.title)}</h3>
                 <p className="muted">{optionText(t, `option.${o.key}.blurb`, o.blurb)}</p>
                 <ul className="option-facts">
@@ -606,6 +609,11 @@ function Estimator() {
                   {o.batteryKwh !== null ? <>{t("estimate.figBattery", { kwh: o.batteryKwh })} </> : null}
                   {o.offsetPerMonthMinor !== null && o.offsetPerMonthMinor > 0 ? <>{t("estimate.figOffset", { amount: money(o.offsetPerMonthMinor, result.exponent, result.currency) })}</> : null}
                 </p>
+                {o.partsPriceMinor !== null ? (
+                  <p className="option-price">
+                    <Rich text={t(o.partsPriceComplete ? "estimate.partsPrice" : "estimate.partsPricePartial", { amount: money(o.partsPriceMinor, result.exponent, result.currency) })} />
+                  </p>
+                ) : null}
                 {o.notes.map((n) => <p key={n} className="hint">{n}</p>)}
                 <button type="button" className="button" onClick={() => { setChosen(o.key); setError(null); setTimeout(() => document.getElementById("request")?.scrollIntoView({ behavior: "smooth" }), 50); }}>
                   {chosen === o.key ? t("estimate.selected") : t("estimate.requestThis")}

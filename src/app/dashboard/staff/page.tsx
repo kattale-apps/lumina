@@ -46,9 +46,9 @@ function RoleSelect({
   );
 }
 
-/** Who someone in a role can report to: sales agents to a sales or brand manager; sales managers and technicians to a brand manager. */
+/** Who someone in a role can report to: sales agents to a sales manager or a team lead; sales managers and technicians to a team lead (brand manager or distributor). */
 function managerChoices(role: string, staff: StaffRow[] | undefined) {
-  const wanted = role === "sales_agent" ? ["sales_manager", "brand_manager"] : role === "sales_manager" || role === "technician" ? ["brand_manager"] : [];
+  const wanted = role === "sales_agent" ? ["sales_manager", "brand_manager", "distributor"] : role === "sales_manager" || role === "technician" ? ["brand_manager", "distributor"] : [];
   return (staff ?? []).filter((p) => p.status === "active" && wanted.includes(p.role));
 }
 
@@ -89,7 +89,7 @@ function AddStaff({ tenantId, context }: { tenantId: Id<"tenants">; context: Tea
       <p className="hint">
         Enter their work email and role. If they already have an account they get access now; if not, the email is
         invited and only an invited email can create a staff login.
-        {" "}To put someone in a brand manager&apos;s team, choose that brand manager under &quot;Reports to&quot;: they then see that brand manager&apos;s brands.
+        {" "}To put someone in a brand manager&apos;s or distributor&apos;s team, choose them under &quot;Reports to&quot;: they then see that team lead&apos;s brands.
       </p>
       <label htmlFor="staff-email">Work email</label>
       <input
@@ -338,7 +338,7 @@ function StaffList({ tenantId, context }: { tenantId: Id<"tenants">; context: Te
               </span>
               <span className="record-meta">{person.email}</span>
               <span className="record-meta">{ROLE_LABELS[person.role] ?? person.role}</span>
-              {person.role === "sales_manager" || person.role === "brand_manager" ? (
+              {person.role === "sales_manager" || person.role === "brand_manager" || person.role === "distributor" ? (
                 <span className="record-meta">
                   Team: {staff.filter((p) => p.managerUserId === person.userId).map((p) => p.displayName).join(", ") || "nobody yet"}
                 </span>
@@ -350,7 +350,7 @@ function StaffList({ tenantId, context }: { tenantId: Id<"tenants">; context: Te
                     checked={person.canEditCatalogue}
                     onChange={(e) => run(() => setCatalogueEditor({ membershipId: person.membershipId, canEdit: e.target.checked }))}
                   />{" "}
-                  May edit their brand manager's products (photos, prices, specs)
+                  May edit their team lead's products (photos, cost prices, stock, specs)
                 </label>
               ) : null}
               {!context.isAdmin ? (
@@ -374,7 +374,7 @@ function StaffList({ tenantId, context }: { tenantId: Id<"tenants">; context: Te
               {person.brands && brandChoices ? (
                 <BrandAccess
                   person={person}
-                  manager={staff.find((m) => m.userId === person.managerUserId && (m.role === "sales_manager" || m.role === "brand_manager")) ?? null}
+                  manager={staff.find((m) => m.userId === person.managerUserId && (m.role === "sales_manager" || m.role === "brand_manager" || m.role === "distributor")) ?? null}
                   choices={brandChoices.brands}
                   defaultBrands={brandChoices.defaultBrands}
                   onSave={async (brands) => { await setBrands({ membershipId: person.membershipId, brands }); }}
@@ -457,7 +457,7 @@ function StaffScreens({ tenantId }: { tenantId: Id<"tenants"> }) {
 export default function StaffPage() {
   return (
     <ConfiguredOnly>
-      <CompanyPage title="Staff & roles" allowedRoles={["super_admin", "brand_manager"]}>
+      <CompanyPage title="Staff & roles" allowedRoles={["super_admin", "brand_manager", "distributor"]}>
         {(company) => <StaffScreens tenantId={company.tenantId} />}
       </CompanyPage>
     </ConfiguredOnly>

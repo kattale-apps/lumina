@@ -174,6 +174,39 @@ describe("brand managers", () => {
     const tech = (await row(c, "tech@acme.ug")).membershipId as Id<"memberships">;
     await expect(c.asOwner.mutation(api.staff.setCatalogueEditor, { membershipId: tech, canEdit: true })).rejects.toThrow(/sales managers and sales agents/);
     const other = (await row(c, "other@acme.ug")).membershipId as Id<"memberships">;
-    await expect(c.asOwner.mutation(api.staff.setCatalogueEditor, { membershipId: other, canEdit: true })).rejects.toThrow(/brand manager's team/);
+    await expect(c.asOwner.mutation(api.staff.setCatalogueEditor, { membershipId: other, canEdit: true })).rejects.toThrow(/brand manager's or distributor's team/);
+  });
+});
+
+describe("distributors", () => {
+  test("the super admin gives a distributor brands and a team; the team works within those brands", async () => {
+    const c = await setup();
+    const dist = await registerUser(c.t, "dist@acme.ug");
+    await c.asOwner.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "dist@acme.ug", role: "distributor" });
+    const distRow = await row(c, "dist@acme.ug");
+    await expect(c.asOwner.mutation(api.staff.setBrands, { membershipId: distRow.membershipId, brands: null })).rejects.toThrow(/brands this distributor supplies/);
+    // A brand with no products yet can be given too.
+    await c.asOwner.mutation(api.staff.setBrands, { membershipId: distRow.membershipId, brands: ["felicity", "growatt"] });
+    const asDist = c.t.withIdentity({ subject: dist.subject });
+    expect(await skus(asDist, c)).toEqual(["FEL-1"]);
+
+    // Decided 2026-12-02: distributors can have staff below them, assigned by the super admin.
+    await c.asOwner.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "sm@acme.ug", role: "sales_manager", managerUserId: dist.profileId });
+    await c.asOwner.mutation(api.staff.grantAccess, {
+      tenantId: c.tenantId, email: "agent@acme.ug", role: "sales_agent", managerUserId: c.people["sm@acme.ug"].profileId
+    });
+    await c.asOwner.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "tech@acme.ug", role: "technician", managerUserId: dist.profileId });
+    expect(await skus(c.as("agent@acme.ug"), c)).toEqual(["FEL-1"]);
+    expect((await row(c, "agent@acme.ug")).teamLeadUserId).toBe(dist.profileId);
+    // The distributor sees their own team, read only; only the super admin changes it.
+    const team = await asDist.query(api.staff.listStaff, { tenantId: c.tenantId });
+    expect(team.map((p) => p.email).sort()).toEqual(["agent@acme.ug", "dist@acme.ug", "sm@acme.ug", "tech@acme.ug"]);
+    await expect(asDist.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "other@acme.ug", role: "sales_agent" })).rejects.toThrow();
+
+    // A sales manager in the team, once allowed, enters cost and stock for the distributor.
+    const sm = (await row(c, "sm@acme.ug")).membershipId as Id<"memberships">;
+    await c.asOwner.mutation(api.staff.setCatalogueEditor, { membershipId: sm, canEdit: true });
+    expect(await c.as("sm@acme.ug").mutation(api.suppliers.setMyCost, { productId: c.products["FEL-1"], cost: 300000 })).toEqual({ changed: true });
+    expect(await asDist.mutation(api.suppliers.setMyCost, { productId: c.products["FEL-1"], cost: 300000 })).toEqual({ changed: false });
   });
 });

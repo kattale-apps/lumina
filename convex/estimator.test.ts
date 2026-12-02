@@ -177,13 +177,21 @@ describe("public power check", () => {
     expect(first.components.every((c) => c.quantity >= 1)).toBe(true);
   });
 
-  test("no option or request ever carries a price", async () => {
+  test("options show the parts at shop prices, never cost or margin", async () => {
     const { t } = await setup();
     const result = await t.query(api.estimator.recommend, { input: bill, grid: "unreliable" });
     expect(result.options.length).toBeGreaterThan(0);
-    // offsetPerMonthMinor is the customer's own electricity cost, never a system price.
-    const optionsJson = JSON.stringify(result.options).replace(/offsetPerMonthMinor/g, "").toLowerCase();
-    for (const word of ["price", "margin", "floor", "unitlist", "costrecord", "ugx"]) {
+    // Decided 2026-12-02 (shop prices are public since 2026-12-01): each option totals its parts at
+    // the shop price. Cost 2,000,000 + 25% margin = 2,500,000 for the inverter, and so on.
+    const hybrid = result.options[0];
+    expect(hybrid).toMatchObject({ key: "hybrid_bypass", partsPriceComplete: true });
+    const expected = hybrid.components.reduce(
+      (sum, c) => sum + c.quantity * { "Solar panels": 625_000, Inverter: 2_500_000, Battery: 3_750_000, "Charge controller": 0 }[c.role],
+      0
+    );
+    expect(hybrid.partsPriceMinor).toBe(expected);
+    const optionsJson = JSON.stringify(result.options).toLowerCase();
+    for (const word of ["margin", "floor", "costrecord", "listminor", "2000000", "3000000"]) {
       expect(optionsJson).not.toContain(word);
     }
     await t.mutation(api.estimator.submitRequest, { input: bill, grid: "unreliable", optionKey: result.options[0].key, ...person });
@@ -198,7 +206,8 @@ describe("public power check", () => {
     expect(result.options).toEqual([]);
     await t.mutation(api.estimator.submitRequest, { input: bill, grid: "none", optionKey: "recommendation", ...person });
     const [row] = await t.run((ctx) => ctx.db.query("quoteRequests").collect());
-    expect(row).toMatchObject({ optionKey: "recommendation", systemType: "off_grid", components: [], status: "new" });
+    // With no grid the technician starts from the recommended hybrid system.
+    expect(row).toMatchObject({ optionKey: "recommendation", systemType: "hybrid", components: [], status: "new" });
 
     // Technicians see it to design a system, but do not convert or assign it.
     const forTech = await tech.query(api.leads.listLeads, { tenantId });
@@ -367,15 +376,71 @@ describe("recommendations follow the need", () => {
     expect(part(backup!, "Solar panels")).toBeUndefined();
   });
 
-  test("solar without a battery is offered only on a reliable grid, and says it switches off", async () => {
+  test("the hybrid with daytime bypass is recommended everywhere; solar without a battery never is", async () => {
     const { t } = await setup();
-    const reliable = await t.query(api.estimator.recommend, { input: bigBill, grid: "reliable" });
-    const solarOnly = reliable.options.find((o) => o.key === "bill_saver");
-    expect(solarOnly).toBeDefined();
-    expect(solarOnly!.duringOutage).toMatch(/switches off/i);
-    expect(part(solarOnly!, "Battery")).toBeUndefined();
-    const none = await t.query(api.estimator.recommend, { input: bigBill, grid: "none" });
-    expect(none.options.map((o) => o.key)).toEqual(["independent"]);
+    // Decided 2026-12-02: solar without a battery is no longer offered.
+    for (const grid of ["reliable", "unreliable", "none"] as const) {
+      const result = await t.query(api.estimator.recommend, { input: bill, grid });
+      expect(result.options.map((o) => o.key)).not.toContain("bill_saver");
+      expect(result.options[0]).toMatchObject({ recommended: true });
+      expect(part(result.options[0], "Battery")).toBeDefined();
+      expect(result.options.filter((o) => o.recommended)).toHaveLength(1);
+    }
+    // A bill is split half by day, half at night: 10 units a day put 5 kWh through the battery
+    // (2 × 4.8 kWh at 80% depth), while the panels carry the day directly.
+    const grid = (await t.query(api.estimator.recommend, { input: bill, grid: "reliable" })).options[0];
+    expect(grid).toMatchObject({ key: "hybrid_bypass", batteryKwh: 9.6 });
+    // With no grid or generator behind it, the hybrid holds a full day: a bigger battery.
+    const offGrid = (await t.query(api.estimator.recommend, { input: bill, grid: "none" })).options[0];
+    expect(offGrid.key).toBe("hybrid_offgrid");
+    expect(offGrid.batteryKwh!).toBeGreaterThan(grid.batteryKwh!);
+  });
+
+  test("a charge controller (MPPT) system is shown beside the hybrid, with a bigger battery and a higher price", async () => {
+    const { t, addProduct } = await setup();
+    await addProduct("inverter", "OFF-3K", 1_500_000, {
+      topology: "Off-grid", rated_output_power: 3000, rated_output_apparent: 3000, surge_power: 6000, surge_duration: 5,
+      phase: "Single-phase", output_voltage: 230, battery_voltage: 48, max_charge_current: 60
+    });
+    await addProduct("charge_controller", "MPPT-60", 400_000, { technology: "MPPT", max_charge_current: 60, battery_voltage: 48 });
+    const result = await t.query(api.estimator.recommend, { input: bill, grid: "reliable" });
+    expect(result.options.map((o) => o.key)).toEqual(["hybrid_bypass", "mppt_system"]);
+    const [hybrid, mppt] = result.options;
+    // No bypass: the battery holds the whole day (3 × 4.8 kWh), on an off-grid inverter with MPPT controllers.
+    expect(mppt.batteryKwh).toBe(14.4);
+    expect(part(mppt, "Inverter")!.model).toBe("OFF-3K");
+    expect(part(mppt, "Charge controller")).toMatchObject({ model: "MPPT-60", quantity: 2 });
+    expect(part(hybrid, "Charge controller")).toBeUndefined();
+    expect(part(mppt, "Solar panels")!.quantity).toBeGreaterThanOrEqual(part(hybrid, "Solar panels")!.quantity);
+    expect(mppt.partsPriceMinor!).toBeGreaterThan(hybrid.partsPriceMinor!);
+    expect(mppt.recommended).toBe(false);
+  });
+
+  test("fully priced designs lead: a battery in stock, then one unit before two, then the cheapest; 51.2 V lithium fits 48 V", async () => {
+    const { t, addProduct, asOwner, tenantId } = await setup();
+    // Lithium batteries are rated by their cells: 51.2 V runs on a 48 V bus. This one is cheaper per kWh.
+    await addProduct("battery", "LI-5.12", 1_000_000, { ...batterySpecs, nominal_voltage: 51.2, capacity_ah: 100 });
+    // A lead-acid battery, cheaper still, is never used by the energy check (decided 2026-12-02).
+    await addProduct("battery", "GEL-2.4", 100_000, { ...batterySpecs, chemistry: "Gel lead-acid", nominal_voltage: 48, capacity_ah: 50 });
+    // Two of these are cheapest for the night (5 kWh at 80% depth needs 6.6 kWh)…
+    const hybrid = (await t.query(api.estimator.recommend, { input: bill, grid: "reliable" })).options[0];
+    expect(part(hybrid, "Battery")).toMatchObject({ model: "LI-5.12", quantity: 2 });
+    expect(hybrid.partsPriceComplete).toBe(true);
+    // …but one battery that holds it all comes first, even at a higher price (decided 2026-12-02).
+    await addProduct("battery", "LI-10", 3_000_000, { ...batterySpecs, nominal_voltage: 51.2, capacity_ah: 200, max_discharge_current: 200 });
+    const single = (await t.query(api.estimator.recommend, { input: bill, grid: "reliable" })).options[0];
+    expect(part(single, "Battery")).toMatchObject({ model: "LI-10", quantity: 1 });
+
+    // Stock decides first (decided 2026-12-02): the single battery is out of stock, so two of a
+    // battery that is in stock lead; once the single battery arrives it leads again.
+    const idOf = (sku: string) => t.run(async (ctx) => (await ctx.db.query("products").withIndex("by_tenant_sku", (q) => q.eq("tenantId", tenantId).eq("sku", sku)).unique())!._id);
+    const { warehouseId } = await asOwner.mutation(api.settings.createWarehouse, { tenantId, name: "Main", code: "MAIN" });
+    await asOwner.mutation(api.stock.receiveStock, { tenantId, productId: await idOf("LI-5.12"), warehouseId, quantity: 3 });
+    const inStock = (await t.query(api.estimator.recommend, { input: bill, grid: "reliable" })).options[0];
+    expect(part(inStock, "Battery")).toMatchObject({ model: "LI-5.12", quantity: 2 });
+    await asOwner.mutation(api.stock.receiveStock, { tenantId, productId: await idOf("LI-10"), warehouseId, quantity: 1 });
+    const arrived = (await t.query(api.estimator.recommend, { input: bill, grid: "reliable" })).options[0];
+    expect(part(arrived, "Battery")).toMatchObject({ model: "LI-10", quantity: 1 });
   });
 
   test("two goals that need identical hardware are shown once", async () => {

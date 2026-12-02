@@ -34,10 +34,14 @@ export function isTeamRole(role: string) {
   return (TEAM_ROLES as readonly string[]).includes(role);
 }
 
-/** Who someone in a role may report to. */
+/**
+ * Who someone in a role may report to. A team is led by a brand manager or a distributor (the
+ * super admin can give a distributor staff too): sales managers and technicians report to the
+ * team lead, sales agents to the team lead or one of its sales managers.
+ */
 export function validManagerRole(role: string, managerRole: string) {
-  if (role === "sales_agent") return managerRole === "sales_manager" || managerRole === "brand_manager";
-  if (role === "sales_manager" || role === "technician") return managerRole === "brand_manager";
+  if (role === "sales_agent") return managerRole === "sales_manager" || isSupplierRole(managerRole);
+  if (role === "sales_manager" || role === "technician") return isSupplierRole(managerRole);
   return false;
 }
 
