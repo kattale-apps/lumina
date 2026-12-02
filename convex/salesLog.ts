@@ -155,12 +155,29 @@ export const activity = query({
   }
 });
 
+/**
+ * Whose record books someone may open. Company staff as ownerScope says; a brand manager or
+ * distributor (and anyone else outside the sales roles) their own and their team's: the people
+ * reporting to them, and those reporting to their sales managers.
+ */
+async function bookScope(ctx: QueryCtx, membership: Doc<"memberships">, profile: Doc<"userProfiles">) {
+  if ((LEAD_VIEWERS as readonly string[]).includes(membership.role)) return await ownerScope(ctx, membership, profile);
+  const team = new Set<string>([profile._id]);
+  const direct = await ctx.db.query("memberships").withIndex("by_tenant_manager", (q) => q.eq("tenantId", membership.tenantId).eq("managerUserId", profile._id)).collect();
+  for (const m of direct) {
+    team.add(m.userId);
+    const below = await ctx.db.query("memberships").withIndex("by_tenant_manager", (q) => q.eq("tenantId", membership.tenantId).eq("managerUserId", m.userId)).collect();
+    for (const b of below) team.add(b.userId);
+  }
+  return { all: false, owners: [...team] as Id<"userProfiles">[], can: (id: Id<"userProfiles">) => team.has(id) };
+}
+
 /** The staff whose record books this person may open: themselves, their team, or everyone. */
 export const bookPeople = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    const { membership, profile } = await requireTenantMembership(ctx, args.tenantId, LEAD_VIEWERS);
-    const scope = await ownerScope(ctx, membership, profile);
+    const { membership, profile } = await requireTenantMembership(ctx, args.tenantId);
+    const scope = await bookScope(ctx, membership, profile);
     const memberships = await ctx.db.query("memberships").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).collect();
     const people = [];
     for (const m of memberships) {
@@ -185,10 +202,10 @@ type BookEntry = {
 export const staffBook = query({
   args: { tenantId: v.id("tenants"), userId: v.optional(v.id("userProfiles")) },
   handler: async (ctx, args) => {
-    const { membership, profile, tenant } = await requireTenantMembership(ctx, args.tenantId, LEAD_VIEWERS);
+    const { membership, profile, tenant } = await requireTenantMembership(ctx, args.tenantId);
     const userId = args.userId ?? profile._id;
     if (userId !== profile._id) {
-      const scope = await ownerScope(ctx, membership, profile);
+      const scope = await bookScope(ctx, membership, profile);
       const allowed = membership.role === "super_admin" || (!scope.all && scope.can(userId));
       if (!allowed) throw new ConvexError("You can open your own record book, or your team's.");
     }

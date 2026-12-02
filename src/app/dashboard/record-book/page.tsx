@@ -111,16 +111,20 @@ function CustomerBook({ tenantId }: { tenantId: Id<"tenants"> }) {
   );
 }
 
-function RecordBook({ tenantId }: { tenantId: Id<"tenants"> }) {
+/** Company sales staff also open customers' record books; everyone opens their own and their team's. */
+const CUSTOMER_BOOK_ROLES = ["super_admin", "inventory_admin", "sales_manager", "sales_agent", "technician"];
+
+function RecordBook({ tenantId, role }: { tenantId: Id<"tenants">; role: string }) {
   const [tab, setTab] = useState<"staff" | "customer">("staff");
+  const customers = CUSTOMER_BOOK_ROLES.includes(role);
   return (
     <>
       <p className="muted">A dated record of sales work: by staff member, or by customer.</p>
       <div className="tab-row" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "staff"} className={`chip ${tab === "staff" ? "chip-on" : ""}`} onClick={() => setTab("staff")}>Staff record book</button>
-        <button type="button" role="tab" aria-selected={tab === "customer"} className={`chip ${tab === "customer" ? "chip-on" : ""}`} onClick={() => setTab("customer")}>Customer record book</button>
+        {customers ? <button type="button" role="tab" aria-selected={tab === "customer"} className={`chip ${tab === "customer" ? "chip-on" : ""}`} onClick={() => setTab("customer")}>Customer record book</button> : null}
       </div>
-      <section className="workspace-section">{tab === "staff" ? <StaffBook tenantId={tenantId} /> : <CustomerBook tenantId={tenantId} />}</section>
+      <section className="workspace-section">{tab === "staff" || !customers ? <StaffBook tenantId={tenantId} /> : <CustomerBook tenantId={tenantId} />}</section>
     </>
   );
 }
@@ -128,8 +132,8 @@ function RecordBook({ tenantId }: { tenantId: Id<"tenants"> }) {
 export default function RecordBookPage() {
   return (
     <ConfiguredOnly>
-      <CompanyPage title="Sales record book" allowedRoles={["super_admin", "inventory_admin", "sales_manager", "sales_agent", "technician"]}>
-        {(company) => <RecordBook tenantId={company.tenantId} />}
+      <CompanyPage title="Sales record book">
+        {(company) => <RecordBook tenantId={company.tenantId} role={company.role} />}
       </CompanyPage>
     </ConfiguredOnly>
   );

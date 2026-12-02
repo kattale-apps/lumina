@@ -77,7 +77,12 @@ function WarehouseList({ tenantId }: { tenantId: Id<"tenants"> }) {
     <>
       {data.canManage ? <AddWarehouse tenantId={tenantId} /> : null}
       <section aria-labelledby="wh-heading" className="workspace-section">
-        <h2 id="wh-heading">Warehouses ({data.warehouses.length})</h2>
+        <h2 id="wh-heading">{data.own ? "My warehouses and shops" : "Warehouses"} ({data.warehouses.length})</h2>
+        {data.own ? (
+          <p className="hint">
+            Your own locations. Add or change them, and their stock, on <a href="/dashboard/brand-catalogue">My products, stock &amp; costs</a>.
+          </p>
+        ) : null}
         {error ? (
           <p className="auth-message" role="alert">
             {error}

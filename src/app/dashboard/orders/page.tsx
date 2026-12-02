@@ -121,7 +121,7 @@ function CostOptions({ tenantId, order }: { tenantId: Id<"tenants">; order: Admi
                             {index === 0 && o.costMinor !== null ? <span className="pill pill-ok"> cheapest</span> : null}
                           </span>
                           <span className="offer-figures">
-                            <span>Cost each <strong>{o.costMinor !== null && o.currency ? money(o.costMinor, o.currency, options.exponent) : "not given"}</strong></span>
+                            <span>Distribution price <strong>{o.costMinor !== null && o.currency ? money(o.costMinor, o.currency, options.exponent) : "not given"}</strong></span>
                             <span>Margin each <strong>{o.marginMinor !== null ? money(o.marginMinor, options.currency, options.exponent) : "—"}</strong></span>
                             <span>In stock <strong>{o.onHand}</strong>{o.enough ? "" : <span className="pill pill-warn"> short</span>}</span>
                           </span>

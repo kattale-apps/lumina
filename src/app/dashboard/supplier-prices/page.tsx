@@ -43,7 +43,7 @@ function ProductOffers({ row, data }: { row: Row; data: Overview }) {
         <div className="table-scroll">
           <table className="estimate-table">
             <thead>
-              <tr><th>Supplier</th><th>Cost each</th><th>Margin at shop price</th><th>Pieces</th><th>Where</th></tr>
+              <tr><th>Supplier</th><th>Distribution price each</th><th>Margin at shop price</th><th>Pieces</th><th>Where</th></tr>
             </thead>
             <tbody>
               {row.offers.map((o, index) => {
@@ -126,7 +126,7 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
                   <span className="record-meta">{r.brand} · {r.model} · {r.sku} · {r.category}</span>
                   <span className="record-meta">
                     Shop price <strong>{money(r.shopPriceMinor, data.currency, data.exponent)}</strong>
-                    {" · "}cheapest cost {money(r.lowestCostMinor, data.currency, data.exponent)}
+                    {" · "}cheapest distribution price {money(r.lowestCostMinor, data.currency, data.exponent)}
                     {pct !== null ? <> · margin <span className={pct < 0 ? "pill pill-warn" : ""}>{pct}%</span></> : null}
                   </span>
                   <span className="record-meta">

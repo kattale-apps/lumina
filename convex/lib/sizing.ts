@@ -677,7 +677,19 @@ function ranked(
   stock?: UnitsInStock
 ): CandidatesResult {
   if (prices) {
-    const priced = candidates.map((c) => ({ c, price: designPrice(c, prices) })).filter((x) => x.price !== null);
+    const allPriced = candidates.map((c) => ({ c, price: designPrice(c, prices) })).filter((x) => x.price !== null);
+    // Stock decides only among sensible designs: no more than about 1.5 times the fewest panels
+    // any design needs, and an inverter no more than twice the smallest that works. Otherwise a
+    // pile of small panels or an oversized inverter that happens to be in stock would win.
+    const byIdP = new Map(catalogue.map((c) => [c.id, c]));
+    const invW = (c: Candidate) => num(byIdP.get(c.inverterId)!, "rated_output_power") ?? Infinity;
+    const withPanels = allPriced.filter((x) => x.c.counts.panels > 0);
+    const fewestPanels = withPanels.length ? Math.min(...withPanels.map((x) => x.c.counts.panels)) : 0;
+    const smallestInverter = allPriced.length ? Math.min(...allPriced.map((x) => invW(x.c))) : Infinity;
+    const sensible = allPriced.filter(
+      (x) => (x.c.counts.panels === 0 || x.c.counts.panels <= Math.max(fewestPanels + 2, Math.ceil(fewestPanels * 1.5))) && invW(x.c) <= smallestInverter * 2
+    );
+    const priced = sensible.length > 0 ? sensible : allPriced;
     if (priced.length > 0) {
       const rankOf = (c: Candidate) => (c.status === "compatible" ? 0 : c.checks.some((k) => k.id.startsWith("estimated_")) ? 2 : 1);
       // Decided 2026-12-02: parts in stock first. Designs whose inverter, battery, panels and

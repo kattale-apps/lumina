@@ -2261,3 +2261,29 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .order-item-handler select { flex: 1 1 12rem; min-width: 0; }
 .order-totals { margin: 4px 0; font-size: 15px; }
 .offer-action select { width: 100%; }
+
+/* Product editing (brand catalogue): the most typed-in screen, so big boxes and text for phones. */
+.brand-editor input:not([type="checkbox"]):not([type="file"]):not([type="radio"]),
+.brand-editor textarea,
+.brand-editor select,
+.panel-form .spec-grid input,
+.panel-form .spec-grid select {
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 14px;
+  border: 1px solid #b9c9c1;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 18px;
+}
+.brand-editor textarea { min-height: 130px; line-height: 1.5; resize: vertical; }
+.brand-editor input:focus, .brand-editor textarea:focus, .brand-editor select:focus { outline: 3px solid #26a269; outline-offset: 1px; border-color: var(--green); }
+.brand-editor label, .spec-field label { font-size: 15px; font-weight: 700; color: var(--ink); }
+.brand-editor input[type="checkbox"] { width: 24px; height: 24px; vertical-align: middle; }
+.brand-editor .button { min-height: 48px; }
+@media (max-width: 560px) {
+  .brand-editor { padding: 12px; }
+  .spec-grid { grid-template-columns: 1fr; gap: 12px; }
+}

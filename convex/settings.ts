@@ -3,6 +3,7 @@ import type { Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
+import { locationsOf, supplierFor } from "./suppliers";
 import {
   requireText,
   validateCurrency,
@@ -74,6 +75,22 @@ export const listWarehouses = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
     const { membership } = await requireTenantMembership(ctx, args.tenantId);
+    // A brand manager or distributor (and their team) sees only their own warehouses and shops,
+    // which they keep on My products, stock & costs.
+    const supplier = await supplierFor(ctx, membership);
+    if (supplier) {
+      return {
+        canManage: false,
+        own: true,
+        warehouses: (await locationsOf(ctx, args.tenantId, supplier.userId)).map((w) => ({
+          id: w._id,
+          name: w.name,
+          code: w.code,
+          location: w.location ?? "",
+          status: w.status
+        }))
+      };
+    }
     const warehouses = await ctx.db
       .query("warehouses")
       .withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId))
@@ -81,6 +98,7 @@ export const listWarehouses = query({
 
     return {
       canManage: (WAREHOUSE_ADMINS as readonly string[]).includes(membership.role),
+      own: false,
       // The company's own; suppliers keep their warehouses and shops themselves.
       warehouses: warehouses
         .filter((w) => !w.ownerUserId)

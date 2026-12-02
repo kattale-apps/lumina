@@ -179,7 +179,7 @@ function SupplyEditor({ product, data }: { product: Product; data: Data }) {
     try {
       const raw = cost.replace(/,/g, "").trim();
       const value = raw ? Number(raw) : null;
-      if (value !== null && (!Number.isFinite(value) || value <= 0)) throw new Error("Cost price: enter an amount above 0, or leave it empty.");
+      if (value !== null && (!Number.isFinite(value) || value <= 0)) throw new Error("Distribution price: enter an amount above 0, or leave it empty.");
       const pieces = locations.map((l) => {
         const n = Number((counts[l.id] ?? "0").trim() || "0");
         if (!Number.isInteger(n) || n < 0) throw new Error(`${l.name}: pieces must be a whole number, 0 or more.`);
@@ -190,7 +190,7 @@ function SupplyEditor({ product, data }: { product: Product; data: Data }) {
         if ((product.myStock[locationId] ?? 0) === onHand) continue;
         changed = (await setStock({ productId: product.id, locationId, onHand })).changed || changed;
       }
-      setNotice({ ok: true, text: changed ? "Saved. The super admin sees your cost and stock." : "Nothing changed." });
+      setNotice({ ok: true, text: changed ? "Saved. The super admin sees your distribution price and stock." : "Nothing changed." });
     } catch (e) {
       setNotice({ ok: false, text: e instanceof Error && !("data" in e) ? e.message : errorMessage(e) });
     } finally {
@@ -200,14 +200,14 @@ function SupplyEditor({ product, data }: { product: Product; data: Data }) {
 
   return (
     <div className="panel-form">
-      <h4>Your cost price and stock</h4>
+      <h4>Your distribution price and stock</h4>
       <p className="hint">
-        What you charge the app for one piece{data.supplier?.name ? ` (for ${data.supplier.name})` : ""}, and how many you have at each of your
-        locations. Only you and the super admin see your cost.
+        Your distribution price: what you charge the app for one piece{data.supplier?.name ? ` (for ${data.supplier.name})` : ""}. Then how many
+        you have at each of your locations. Only you and the super admin see your distribution price.
       </p>
       <div className="spec-grid">
         <div className="spec-field">
-          <label htmlFor={`c-${product.id}`}>Cost price ({data.currency})</label>
+          <label htmlFor={`c-${product.id}`}>Distribution price ({data.currency})</label>
           <input id={`c-${product.id}`} inputMode="decimal" value={cost} onChange={(e) => setCostText(e.target.value)} />
         </div>
         {locations.map((l) => (
@@ -224,7 +224,7 @@ function SupplyEditor({ product, data }: { product: Product; data: Data }) {
       </div>
       {locations.length === 0 ? <p className="muted">Add a warehouse or shop at the top of this page to enter stock.</p> : null}
       <div className="record-actions">
-        <button type="button" className="button button-small" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save cost and stock"}</button>
+        <button type="button" className="button button-small" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save distribution price and stock"}</button>
       </div>
       <NoticeText notice={notice} />
     </div>
@@ -404,7 +404,7 @@ function ProductEditor({ tenantId, product, category, data, brands }: {
 
       {data.supplier ? <SupplyEditor product={product} data={data} /> : null}
 
-      <h4>Shop price</h4>
+      {data.setsShopPrice ? <h4>Shop price</h4> : null}
       {data.setsShopPrice ? (
         <>
           <p className="hint">
@@ -420,12 +420,7 @@ function ProductEditor({ tenantId, product, category, data, brands }: {
             ) : null}
           </div>
         </>
-      ) : (
-        <p className="hint">
-          The shop shows {money(product.listPriceMinor, data.currency, data.exponent)}. The super admin sets the shop price after comparing
-          suppliers&apos; cost prices.
-        </p>
-      )}
+      ) : null}
       <NoticeText notice={priceNotice} />
 
       <h4>On sale</h4>
@@ -490,7 +485,7 @@ function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; da
         </>
       ) : null}
       <p className="hint">
-        {data.setsShopPrice ? "Add the price, photos and spec sheets after creating it." : "Add your cost price, stock, photos and spec sheets after creating it."}
+        {data.setsShopPrice ? "Add the price, photos and spec sheets after creating it." : "Add your distribution price, stock, photos and spec sheets after creating it."}
       </p>
       <div className="record-actions">
         <button
@@ -642,7 +637,7 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
           ? <>Your brands: <strong>{data.brands.length ? data.brands.join(", ") : "none yet: ask the super admin to give you your brands"}</strong>. </>
           : "Every brand. "}
         {data.supplier
-          ? "Add your warehouses and shops, then for each item your cost price, how many pieces you have where, photos and specs. The super admin compares suppliers and sets the shop price."
+          ? "Add your warehouses and shops, then for each item your distribution price, how many pieces you have where, photos and specs."
           : "What you change here is what customers see in the shop: photos, price, specifications, warranty and spec sheets."}
       </p>
       {data.supplier && data.supplier.name === null ? <SupplierLocations tenantId={tenantId} locations={data.supplier.locations} /> : null}
@@ -670,13 +665,13 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
                 <span className="record-title">{p.name} {p.status !== "active" ? <span className="pill pill-warn">Off sale</span> : null}</span>
                 <span className="record-meta">{p.brand} · {p.model} · {p.sku} · {p.categoryName}</span>
                 <span className="record-meta">
-                  {money(p.listPriceMinor, data.currency, data.exponent)}
-                  {p.warrantyMonths ? ` · ${p.warrantyMonths} months warranty` : " · no warranty set"}
+                  {data.setsShopPrice ? `Shop ${money(p.listPriceMinor, data.currency, data.exponent)} · ` : ""}
+                  {p.warrantyMonths ? `${p.warrantyMonths} months warranty` : "no warranty set"}
                   {` · ${p.images} photo${p.images === 1 ? "" : "s"} · ${p.datasheets} spec sheet${p.datasheets === 1 ? "" : "s"}`}
                 </span>
                 {data.supplier ? (
                   <span className="record-meta">
-                    Your cost: {p.myCostMinor === null ? "not given" : money(p.myCostMinor, data.currency, data.exponent)} · {pieces(p)} piece{pieces(p) === 1 ? "" : "s"} in stock
+                    Your distribution price: {p.myCostMinor === null ? "not given" : money(p.myCostMinor, data.currency, data.exponent)} · {pieces(p)} piece{pieces(p) === 1 ? "" : "s"} in stock
                   </span>
                 ) : null}
               </div>
