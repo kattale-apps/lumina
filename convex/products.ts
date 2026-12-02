@@ -581,3 +581,44 @@ export const moveToCategory = internalMutation({
     return { moved: product.sku, to: category.name, specValues };
   }
 });
+
+/**
+ * Sets the recommended depth of discharge (%) on every lithium battery of the given brands, e.g.
+ * the figures a brand publishes. Run from the command line only:
+ * npx convex run products:setLithiumDod '{"tenantSlug":"…","brands":["Lumina"],"dod":80,"actorEmail":"…"}'
+ */
+export const setLithiumDod = internalMutation({
+  args: { tenantSlug: v.string(), brands: v.array(v.string()), dod: v.number(), actorEmail: v.string() },
+  handler: async (ctx, args) => {
+    if (!Number.isInteger(args.dod) || args.dod < 10 || args.dod > 100) throw new ConvexError("Depth of discharge must be a whole % from 10 to 100.");
+    const tenant = await ctx.db.query("tenants").withIndex("by_slug", (q) => q.eq("slug", args.tenantSlug)).unique();
+    if (!tenant) throw new ConvexError("Company not found.");
+    const actor = (await ctx.db.query("userProfiles").collect()).find((p) => p.email?.toLowerCase() === args.actorEmail.toLowerCase());
+    const membership = actor
+      ? await ctx.db.query("memberships").withIndex("by_user_tenant", (q) => q.eq("userId", actor._id).eq("tenantId", tenant._id)).unique()
+      : null;
+    if (!actor || membership?.status !== "active" || membership.role !== "super_admin") throw new ConvexError("The staff member must be an active super admin.");
+    const category = await ctx.db.query("productCategories").withIndex("by_tenant_key", (q) => q.eq("tenantId", tenant._id).eq("key", "battery")).unique();
+    if (!category) throw new ConvexError("No battery category.");
+    const wanted = new Set(args.brands.map((b) => b.trim().replace(/\s+/g, " ").toLowerCase()));
+    const changed: string[] = [];
+    for (const product of await ctx.db.query("products").withIndex("by_category", (q) => q.eq("categoryId", category._id)).collect()) {
+      const chemistry = String(product.specValues.chemistry ?? "");
+      if (!wanted.has(product.brand.trim().replace(/\s+/g, " ").toLowerCase())) continue;
+      if (chemistry !== "LiFePO4" && !chemistry.startsWith("Lithium")) continue;
+      const before = product.specValues.recommended_dod ?? null;
+      if (before === args.dod) continue;
+      await ctx.db.patch(product._id, { specValues: { ...product.specValues, recommended_dod: args.dod }, updatedAt: Date.now() });
+      await recordAudit(ctx, actor, {
+        tenantId: tenant._id,
+        action: "product.updated",
+        entityType: "products",
+        entityId: product._id,
+        summary: `${product.sku} depth of discharge set to ${args.dod}%.`,
+        metadata: { before: { recommended_dod: before }, after: { recommended_dod: args.dod } }
+      });
+      changed.push(product.sku);
+    }
+    return { changed: changed.length, skus: changed };
+  }
+});
