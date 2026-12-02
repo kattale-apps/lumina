@@ -1153,6 +1153,18 @@ export default defineSchema({
     .index("by_tenant", ["tenantId"])
     .index("by_tenant_key", ["tenantId", "key"]),
 
+  // Brands the super admin has taken out of the public shop. Every other brand is shown, so a new
+  // brand appears without extra steps. Its products stay in the catalogue for staff and quotes.
+  shopHiddenBrands: defineTable({
+    tenantId: v.id("tenants"),
+    // Brand key (trimmed, single-spaced, lower case), as for brandLogos.
+    key: v.string(),
+    hiddenAt: v.number(),
+    hiddenBy: v.string()
+  })
+    .index("by_tenant", ["tenantId"])
+    .index("by_tenant_key", ["tenantId", "key"]),
+
   // A brand team's technicians' WhatsApp numbers, set by its brand manager. Customers' product
   // problems with the team's brands go to each technician in turn.
   brandSupport: defineTable({

@@ -10,6 +10,7 @@ import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
 import { brandKey, inScope, scopeForMembership } from "./lib/brandAccess";
 import { sniffFile } from "./lib/files";
+import { hiddenShopBrands } from "./shopBrands";
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 
@@ -59,10 +60,11 @@ export const editableBrands = query({
       brands.set(key, row);
     }
     const logos = await ctx.db.query("brandLogos").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).collect();
+    const hidden = await hiddenShopBrands(ctx, args.tenantId);
     const out = [];
     for (const b of [...brands.values()].sort((x, y) => x.name.localeCompare(y.name))) {
       const logo = logos.find((l) => l.key === b.key);
-      out.push({ ...b, logoUrl: logo ? await ctx.storage.getUrl(logo.storageId) : null });
+      out.push({ ...b, logoUrl: logo ? await ctx.storage.getUrl(logo.storageId) : null, inShop: !hidden.has(b.key) });
     }
     return out;
   }

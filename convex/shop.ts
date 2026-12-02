@@ -13,6 +13,7 @@ import { STILL_SIGNING_IN } from "./lib/signup";
 import { requireText } from "./lib/validation";
 import { requesterAccount } from "./lib/requester";
 import { activeSupportFor } from "./support";
+import { hiddenShopBrands, shownInShop } from "./shopBrands";
 
 const MAX_LISTED = 3000;
 // Prices and photos are looked up for one page of cards (plus the basket) at a time.
@@ -144,9 +145,10 @@ export const catalogue = query({
       .withIndex("by_tenant", (q) => q.eq("tenantId", tenant._id))
       .take(MAX_LISTED));
     const categories = new Map<string, Doc<"productCategories"> | null>();
+    const hidden = await hiddenShopBrands(ctx, tenant._id);
     const items = [];
     for (const product of products) {
-      if (product.status !== "active") continue;
+      if (product.status !== "active" || !shownInShop(hidden, product)) continue;
       if (!categories.has(product.categoryId)) categories.set(product.categoryId, await ctx.db.get(product.categoryId));
       const category = categories.get(product.categoryId);
       if (!category || category.status !== "active") continue;
@@ -182,10 +184,11 @@ export const catalogueDetails = query({
     if (args.ids.length > MAX_DETAILS) throw new ConvexError(`At most ${MAX_DETAILS} products at a time.`);
     const tenant = await openCompany(ctx);
     if (!tenant) throw new ConvexError("The public shop is not open right now.");
+    const hidden = await hiddenShopBrands(ctx, tenant._id);
     const out = [];
     for (const id of args.ids) {
       const product = await ctx.db.get(id);
-      if (!product || product.tenantId !== tenant._id || product.status !== "active") continue;
+      if (!product || product.tenantId !== tenant._id || product.status !== "active" || !shownInShop(hidden, product)) continue;
       const category = await ctx.db.get(product.categoryId);
       if (!category || category.status !== "active") continue;
       const price = await productPrice(ctx, product);
@@ -216,6 +219,7 @@ export const productPage = query({
     if (!tenant) return null;
     const product = await ctx.db.get(args.productId);
     if (!product || product.tenantId !== tenant._id || product.status !== "active") return null;
+    if (!shownInShop(await hiddenShopBrands(ctx, tenant._id), product)) return null;
     const category = await ctx.db.get(product.categoryId);
     if (!category || category.status !== "active") return null;
     const price = await productPrice(ctx, product);
@@ -306,6 +310,7 @@ export const placeOrder = mutation({
       .collect();
     if (recent.length >= MAX_ORDERS_PER_DAY) throw new ConvexError("You have placed many orders today. Please contact us.");
 
+    const hidden = await hiddenShopBrands(ctx, tenant._id);
     const seen = new Set<string>();
     const lines = [];
     let currency: string | null = null;
@@ -317,7 +322,7 @@ export const placeOrder = mutation({
         throw new ConvexError("Quantity must be a whole number from 1 to 1000.");
       }
       const product = await ctx.db.get(item.productId);
-      if (!product || product.tenantId !== tenant._id || product.status !== "active") {
+      if (!product || product.tenantId !== tenant._id || product.status !== "active" || !shownInShop(hidden, product)) {
         throw new ConvexError("One of the products is no longer available.");
       }
       const category = await ctx.db.get(product.categoryId);

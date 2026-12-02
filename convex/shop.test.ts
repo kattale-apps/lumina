@@ -64,6 +64,41 @@ describe("shop: the public storefront", () => {
     void tenantId;
   });
 
+  test("the super admin chooses which brands the shop shows", async () => {
+    const { t, asOwner, tenantId, productId } = await setup();
+    const cats = (await asOwner.query(api.catalogue.listCategories, { tenantId })).categories;
+    const { productId: deye } = await asOwner.mutation(api.products.createProduct, {
+      tenantId, categoryId: cats.find((c) => c.key === "pv_panel")!.id, name: "Deye panel", brand: "Deye", model: "D1", sku: "D-1",
+      specValues: { rated_power: 550, voc: 49.9, vmp: 41.8, isc: 14, imp: 13.2, voc_temp_coeff: -0.27, max_system_voltage: 1500 }
+    });
+    await asOwner.mutation(api.stock.setSellingPrice, { productId: deye, price: 200_000 });
+    // Every brand is shown until the super admin takes one out.
+    expect((await t.query(api.shop.catalogue, {})).products.map((p) => p.brand).sort()).toEqual(["B", "Deye"]);
+
+    // Taking "deye" out hides "Deye" too: the same brand whatever the spelling.
+    await asOwner.mutation(api.shopBrands.setBrandInShop, { tenantId, brand: " deye ", shown: false });
+    expect((await t.query(api.shop.catalogue, {})).products.map((p) => p.brand)).toEqual(["B"]);
+    expect(await t.query(api.shop.productPage, { productId: deye })).toBeNull();
+    expect(await t.query(api.shop.catalogueDetails, { ids: [deye, productId] })).toHaveLength(1);
+    await expect(t.mutation(api.shop.placeOrder, {
+      items: [{ productId: deye, quantity: 1 }], deliveryLocation: "Jinja", name: "Guest", phone: "+256 700 000222"
+    })).rejects.toThrow(/no longer available/);
+    expect((await asOwner.query(api.brandLogos.editableBrands, { tenantId })).map((b) => [b.name, b.inShop])).toEqual([["B", true], ["Deye", false]]);
+
+    // Only the super admin decides, not a brand manager, even for their own brand.
+    const bm = await registerUser(t, "bm@acme.ug");
+    await asOwner.mutation(api.staff.grantAccess, { tenantId, email: "bm@acme.ug", role: "brand_manager" });
+    const bmRow = (await asOwner.query(api.staff.listStaff, { tenantId })).find((s) => s.email === "bm@acme.ug")!;
+    await asOwner.mutation(api.staff.setBrands, { membershipId: bmRow.membershipId, brands: ["deye"] });
+    await expect(t.withIdentity({ subject: bm.subject }).mutation(api.shopBrands.setBrandInShop, { tenantId, brand: "Deye", shown: true })).rejects.toThrow();
+
+    // Putting it back shows it again; repeating a choice changes nothing.
+    expect(await asOwner.mutation(api.shopBrands.setBrandInShop, { tenantId, brand: "Deye", shown: true })).toEqual({ changed: true });
+    expect(await asOwner.mutation(api.shopBrands.setBrandInShop, { tenantId, brand: "Deye", shown: true })).toEqual({ changed: false });
+    expect((await t.query(api.shop.catalogue, {})).products).toHaveLength(2);
+    expect(await t.query(api.shop.productPage, { productId: deye })).not.toBeNull();
+  });
+
   test("guests and customers order; the server sets the price; staff see who placed it", async () => {
     const { t, asOwner, asCustomer, tenantId, productId } = await setup();
     await t.mutation(api.shop.placeOrder, { items: [{ productId, quantity: 1 }], deliveryLocation: "Jinja", name: "Guest", phone: "+256 700 000222" });

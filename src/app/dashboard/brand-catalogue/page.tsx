@@ -359,12 +359,16 @@ function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; da
   );
 }
 
-/** Brand logos for the shop's brand buttons and stores: the super admin for every brand, a brand manager for theirs. */
-function BrandLogos({ tenantId }: { tenantId: Id<"tenants"> }) {
+/**
+ * Brands in the shop: logos for each brand's button and store (the super admin for every brand, a
+ * brand manager for theirs), and which brands the public shop shows (the super admin only).
+ */
+function BrandLogos({ tenantId, admin }: { tenantId: Id<"tenants">; admin: boolean }) {
   const brands = useQuery(api.brandLogos.editableBrands, { tenantId });
   const uploadUrl = useMutation(api.brandLogos.logoUploadUrl);
   const setLogo = useAction(api.brandLogos.setLogo);
   const removeLogo = useMutation(api.brandLogos.removeLogo);
+  const setBrandInShop = useMutation(api.shopBrands.setBrandInShop);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   if (!brands || brands.length === 0) return null;
@@ -390,18 +394,43 @@ function BrandLogos({ tenantId }: { tenantId: Id<"tenants"> }) {
 
   return (
     <section className="workspace-section">
-      <h3>Brand logos</h3>
-      <p className="hint">Shown on each brand&apos;s button and store in the shop. PNG, JPEG or WebP up to 2 MB; a wide logo on a plain or see-through background looks best.</p>
+      <h3>Brands in the shop</h3>
+      <p className="hint">
+        {admin ? <>Untick <strong>Shown in the shop</strong> to take a brand out of the public shop: customers can no longer see or order its products. They stay in the catalogue for staff and quotes. </> : null}
+        Logos are shown on each brand&apos;s button and store in the shop. PNG, JPEG or WebP up to 2 MB; a wide logo on a plain or see-through background looks best.
+      </p>
       <ul className="record-list">
         {brands.map((b) => (
           <li key={b.key} className="record-card brand-logo-row">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {b.logoUrl ? <img className="brand-logo-preview" src={b.logoUrl} alt={`${b.name} logo`} /> : <span className="brand-logo-preview brand-thumb-empty" aria-hidden="true">🏷️</span>}
             <div>
-              <span className="record-title">{b.name}</span>
+              <span className="record-title">{b.name} {b.inShop ? null : <span className="pill pill-warn">Not in the shop</span>}</span>
               <span className="record-meta">{b.products} product{b.products === 1 ? "" : "s"}{b.logoUrl ? "" : " · no logo yet"}</span>
             </div>
             <div className="record-actions">
+              {admin ? (
+                <label className="spec-check">
+                  <input
+                    type="checkbox"
+                    checked={b.inShop}
+                    disabled={busy !== null}
+                    onChange={async (e) => {
+                      const shown = e.target.checked;
+                      setNotice(null);
+                      setBusy(`shop:${b.name}`);
+                      try {
+                        await setBrandInShop({ tenantId, brand: b.name, shown });
+                        setNotice({ ok: true, text: shown ? `${b.name} is shown in the shop again.` : `${b.name} is no longer shown in the shop.` });
+                      } catch (err) {
+                        setNotice({ ok: false, text: errorMessage(err) });
+                      } finally {
+                        setBusy(null);
+                      }
+                    }}
+                  /> Shown in the shop
+                </label>
+              ) : null}
               <label className="button button-small" aria-disabled={busy === b.name}>
                 {busy === b.name ? "Uploading…" : b.logoUrl ? "Change logo" : "Upload logo"}
                 <input
@@ -450,7 +479,7 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
           : "Every brand. "}
         What you change here is what customers see in the shop: photos, price, specifications, warranty and spec sheets.
       </p>
-      {data.role === "super_admin" || data.role === "brand_manager" ? <BrandLogos tenantId={tenantId} /> : null}
+      {data.role === "super_admin" || data.role === "brand_manager" ? <BrandLogos tenantId={tenantId} admin={data.role === "super_admin"} /> : null}
       <NewProduct tenantId={tenantId} data={data} onCreated={(id) => setOpenId(id)} />
       <div className="upload-row">
         <label className="visually-hidden" htmlFor="bc-search">Search</label>
