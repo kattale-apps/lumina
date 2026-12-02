@@ -85,6 +85,9 @@ function LeadList({ tenantId, currency }: { tenantId: Id<"tenants">; currency: s
             <div className="record-card">
               <div>
                 <span className="record-title">{l.name} · {l.phone}</span>
+                <span className="record-meta lead-when">
+                  🕒 {new Date(l.createdAt).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                </span>
                 <span className="record-meta">
                   {l.location} · {GRID_LABELS[l.gridAvailability]} · {l.isUpgrade ? "has solar already" : `${l.dailyKwh} kWh/day`}
                   {l.costPerMonthMinor !== null ? ` · ${currency} ${l.costPerMonthMinor.toLocaleString("en-US")}/month` : ""}

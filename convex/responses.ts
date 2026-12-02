@@ -19,11 +19,12 @@ import { currencyExponent, toMinorUnits } from "./lib/money";
 import { productPrice } from "./lib/pricing";
 import { matchesWords, searchWords } from "./lib/search";
 import { LEAD_MANAGERS, LEAD_VIEWERS } from "./leads";
+import { designOptions } from "./estimator";
 
 /** Who may prepare and send a recommendation: every staff role (nobody answers their own request). */
 export const RESPONDERS = ["super_admin", "inventory_admin", "sales_manager", "sales_agent", "technician"] as const;
 
-const MAX_OPTIONS = 3;
+const MAX_OPTIONS = 4;
 const MAX_COMPONENTS = 20;
 const MAX_IMAGES_PER_OPTION = 4;
 const MAX_MESSAGE = 2000;
@@ -139,6 +140,8 @@ export const getLead = query({
       budget: lead.budget ? { ...lead.budget, equipmentMinor: await equipmentPrice(ctx, lead, tenant) } : null,
       upgradeStudyId: lead.upgradeStudyId ?? null,
       components: lead.components,
+      // More options the customer asked about in the same request.
+      moreOptions: lead.moreOptions ?? [],
       dailyKwh: lead.dailyKwh,
       costPerMonthMinor: lead.costPerMonthMinor ?? null,
       companyName: tenant.name,
@@ -303,6 +306,74 @@ export const saveResponse = mutation({
 async function listPriceMinor(ctx: Ctx, product: Doc<"products">) {
   return (await productPrice(ctx, product))?.listMinor ?? null;
 }
+
+/** A part's name as a response lists it: brand and model, and its size. */
+function partLabel(c: { name: string; brand?: string; model?: string; detail?: string }) {
+  const base = [c.brand, c.model ?? c.name].filter(Boolean).join(" ") || c.name;
+  return c.detail ? `${base} (${c.detail})` : base;
+}
+
+/**
+ * What a new response starts from, for the technician to confirm or edit (decided 2026-12-02):
+ * each option the customer asked about, with its catalogue parts and their total at list price.
+ * For "recommend a system for me", the app's recommended design for the request's load instead.
+ */
+export const startingOptions = query({
+  args: { leadId: v.id("quoteRequests") },
+  handler: async (ctx, args) => {
+    const { lead, tenant } = await visibleLead(ctx, args.leadId, RESPONDERS);
+    const priced = async (components: { productId?: Id<"products">; quantity: number }[]) => {
+      let total = 0;
+      for (const c of components) {
+        const product = c.productId ? await ctx.db.get(c.productId) : null;
+        const unit = product && product.tenantId === lead.tenantId ? await listPriceMinor(ctx, product) : null;
+        if (unit === null) return null;
+        total += unit * c.quantity;
+      }
+      return total > 0 ? total : null;
+    };
+    const asked = [{ title: lead.optionTitle, components: lead.components }, ...(lead.moreOptions ?? [])].filter(
+      (o) => o.components.length > 0
+    );
+    const out = [];
+    for (const o of asked.slice(0, MAX_OPTIONS)) {
+      out.push({
+        title: o.title,
+        description: "",
+        components: o.components.map((c) => ({ name: partLabel(c), quantity: c.quantity, productId: c.productId ?? null })),
+        priceMinor: await priced(o.components),
+        source: "customer" as const
+      });
+    }
+    if (out.length === 0 && lead.inputMode !== "existing_system" && lead.lines.length > 0) {
+      const load = computeLoad(lead.lines);
+      const summary = {
+        dailyKwh: lead.dailyKwh,
+        costPerDayMinor: null,
+        costPerMonthMinor: lead.costPerMonthMinor ?? null,
+        ratePerKwhMinor: null,
+        peakW: load.coincidentPeakW,
+        basis: lead.inputMode === "bill" ? ("bill" as const) : ("appliances" as const)
+      };
+      const { options } = await designOptions(ctx, tenant, lead.lines, summary, lead.gridAvailability);
+      const best = options[0];
+      if (best) {
+        out.push({
+          title: best.title.replace(/\s*\(recommended\)$/i, ""),
+          description: [
+            `Covers about ${lead.dailyKwh} kWh a day.`,
+            best.arrayKw !== null ? `${best.arrayKw} kW of solar panels run the home directly by day.` : "",
+            best.batteryKwh !== null ? `A ${best.batteryKwh} kWh battery carries the night.` : ""
+          ].filter(Boolean).join(" "),
+          components: best.components.map((c) => ({ name: partLabel(c), quantity: c.quantity, productId: (c.productId as Id<"products"> | undefined) ?? null })),
+          priceMinor: best.partsPriceComplete ? best.partsPriceMinor : null,
+          source: "app" as const
+        });
+      }
+    }
+    return out;
+  }
+});
 
 /**
  * Catalogue products a technician can add to a recommendation, with the list price customers

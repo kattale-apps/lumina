@@ -2,6 +2,20 @@ import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
+/** A part of a solar option a customer asked about, as stored with their request. */
+export const requestComponent = v.object({
+  role: v.string(),
+  name: v.string(),
+  brand: v.optional(v.string()),
+  model: v.optional(v.string()),
+  quantity: v.number(),
+  detail: v.optional(v.string()),
+  // Some of this part’s figures were safe estimates, pending technician verification.
+  estimated: v.optional(v.boolean()),
+  // The catalogue product, so staff can price the request.
+  productId: v.optional(v.id("products"))
+});
+
 export const appRole = v.union(
   v.literal("super_admin"),
   v.literal("brand_manager"),
@@ -833,19 +847,11 @@ export default defineSchema({
     autonomyDays: v.optional(v.number()),
     optionKey: v.string(),
     optionTitle: v.string(),
-    components: v.array(
-      v.object({
-        role: v.string(),
-        name: v.string(),
-        brand: v.optional(v.string()),
-        model: v.optional(v.string()),
-        quantity: v.number(),
-        detail: v.optional(v.string()),
-        // Some of this part's figures were safe estimates, pending technician verification.
-        estimated: v.optional(v.boolean()),
-        // The catalogue product, so staff can price the request.
-        productId: v.optional(v.id("products"))
-      })
+    components: v.array(requestComponent),
+    // More options the customer added to the same request (decided 2026-12-02: they can ask
+    // about several at once). The first choice is optionKey, optionTitle and components.
+    moreOptions: v.optional(
+      v.array(v.object({ key: v.string(), title: v.string(), components: v.array(requestComponent), partsPriceMinor: v.optional(v.number()) }))
     ),
     // The load lines the estimate used, so a conversion starts from the same numbers.
     lines: v.array(assessmentLine),

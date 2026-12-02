@@ -443,6 +443,47 @@ describe("recommendations follow the need", () => {
     expect(part(arrived, "Battery")).toMatchObject({ model: "LI-10", quantity: 1 });
   });
 
+  test("one request can ask about several options; the response starts from them with catalogue prices", async () => {
+    const { t, asOwner, addProduct } = await setup();
+    await addProduct("inverter", "OFF-3K", 1_500_000, {
+      topology: "Off-grid", rated_output_power: 3000, rated_output_apparent: 3000, surge_power: 6000, surge_duration: 5,
+      phase: "Single-phase", output_voltage: 230, battery_voltage: 48, max_charge_current: 60
+    });
+    await addProduct("charge_controller", "MPPT-60", 400_000, { technology: "MPPT", max_charge_current: 60, battery_voltage: 48 });
+    const result = await t.query(api.estimator.recommend, { input: bill, grid: "reliable" });
+    expect(result.options.map((o) => o.key)).toEqual(["hybrid_bypass", "mppt_system"]);
+    // Decided 2026-12-02: the customer adds each option they like and sends once.
+    await t.mutation(api.estimator.submitRequest, {
+      input: bill, grid: "reliable", optionKey: "hybrid_bypass", optionKeys: ["hybrid_bypass", "mppt_system", "recommendation"], ...person
+    });
+    const [row] = await t.run((ctx) => ctx.db.query("quoteRequests").collect());
+    expect(row.optionKey).toBe("hybrid_bypass");
+    expect(row.moreOptions!.map((o) => o.key)).toEqual(["mppt_system", "recommendation"]);
+    expect(row.moreOptions![0].partsPriceMinor).toBe(result.options[1].partsPriceMinor);
+    // The response starts from what they chose: catalogue parts with their total at list price.
+    const starting = await asOwner.query(api.responses.startingOptions, { leadId: row._id });
+    expect(starting.map((o) => [o.source, o.priceMinor])).toEqual([
+      ["customer", result.options[0].partsPriceMinor],
+      ["customer", result.options[1].partsPriceMinor]
+    ]);
+    expect(starting[0].components.every((c) => c.productId !== null)).toBe(true);
+    await expect(t.mutation(api.estimator.submitRequest, {
+      input: bill, grid: "reliable", optionKey: "hybrid_bypass", optionKeys: ["hybrid_bypass", "made_up"], ...person, phone: "+256 700 999999"
+    })).rejects.toThrow(/Choose one/);
+  });
+
+  test("a 'recommend for me' request starts the response from the app's recommended design", async () => {
+    const { t, asOwner } = await setup();
+    const result = await t.query(api.estimator.recommend, { input: bill, grid: "unreliable" });
+    await t.mutation(api.estimator.submitRequest, { input: bill, grid: "unreliable", optionKey: "recommendation", ...person });
+    const [row] = await t.run((ctx) => ctx.db.query("quoteRequests").collect());
+    const [first, ...rest] = await asOwner.query(api.responses.startingOptions, { leadId: row._id });
+    expect(rest).toEqual([]);
+    expect(first).toMatchObject({ source: "app", priceMinor: result.options[0].partsPriceMinor });
+    expect(first.title).not.toMatch(/recommended/i);
+    expect(first.components.map((c) => c.quantity)).toEqual(result.options[0].components.map((c) => c.quantity));
+  });
+
   test("two goals that need identical hardware are shown once", async () => {
     const { t } = await setup();
     const result = await t.query(api.estimator.recommend, { input: smallBill, grid: "unreliable" });

@@ -18,7 +18,8 @@ import {
   type ApplianceInput,
   type GridAvailability,
   type ProductLabel,
-  type PublicOption
+  type PublicOption,
+  type Summary
 } from "./lib/estimate";
 import { categoryRateMinor, CUSTOMER_CATEGORIES } from "./lib/tariff";
 import { currencyExponent, toMinorUnits } from "./lib/money";
@@ -42,6 +43,8 @@ const MAX_NAME = 60;
 const MAX_APPLIANCE_W = 50_000;
 export const MAX_REQUESTS_PER_PHONE_PER_DAY = 3;
 export const MAX_REQUESTS_PER_HOUR = 300;
+/** Options one request can ask about. */
+const MAX_OPTIONS_PER_REQUEST = 4;
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
@@ -192,6 +195,33 @@ async function compute(
     if (problem) throw new ConvexError(problem);
   }
 
+  const { options, unavailable, optionInputs } = await designOptions(ctx, tenant, built.lines, built.summary, grid);
+
+  return {
+    engineVersion: ESTIMATE_ENGINE_VERSION,
+    currency,
+    exponent,
+    summary: built.summary,
+    options,
+    unavailable,
+    lines: built.lines,
+    optionInputs
+  };
+}
+
+
+/**
+ * The solar options for a load, best first, each with its parts at shop prices: what the energy
+ * check shows, and what a staff response starts from for a "recommend a system for me" request.
+ */
+export async function designOptions(
+  ctx: QueryCtx,
+  tenant: Doc<"tenants">,
+  lines: LoadLine[],
+  summary: Summary,
+  grid: GridAvailability
+) {
+  const currency = tenant.defaultCurrency;
   const { catalogue: everything, labels, active } = await sizingCatalogue(ctx, tenant._id);
   // Decided 2026-12-02: the energy check designs with lithium (LiFePO4) batteries only.
   const catalogue = everything.filter((c) => c.categoryKey !== "battery" || c.specValues.chemistry === "LiFePO4");
@@ -219,7 +249,7 @@ async function compute(
       autonomyDays: template.autonomyDays,
       batteryForNight: template.batteryForNight,
       chargeController: template.chargeController,
-      lines: built.lines
+      lines: lines
     };
     const requirements = computeRequirements(sizingInputs, PUBLIC_ASSUMPTIONS);
     const outcome = buildCandidates(sizingInputs, requirements, PUBLIC_ASSUMPTIONS, catalogue, prices, stock);
@@ -228,7 +258,7 @@ async function compute(
       unavailable.push(template.title);
       continue;
     }
-    const option = toPublicOption(template, best, catalogue, labels, built.summary, PUBLIC_ASSUMPTIONS);
+    const option = toPublicOption(template, best, catalogue, labels, summary, PUBLIC_ASSUMPTIONS);
     // A small home can need the same hardware for two goals; showing it twice only looks like a repeat.
     const signature = option.components.map((c) => `${c.role}:${c.model ?? c.name}:${c.quantity}`).join("|");
     if (shown.has(signature)) continue;
@@ -247,16 +277,7 @@ async function compute(
     optionInputs.set(template.key, sizingInputs);
   }
 
-  return {
-    engineVersion: ESTIMATE_ENGINE_VERSION,
-    currency,
-    exponent,
-    summary: built.summary,
-    options,
-    unavailable,
-    lines: built.lines,
-    optionInputs
-  };
+  return { options, unavailable, optionInputs };
 }
 
 /**
@@ -394,6 +415,9 @@ export const submitRequest = mutation({
     input: estimateInput,
     grid: gridArg,
     optionKey: v.string(),
+    // Every option the customer added to this request, in the order they added them (optionKey
+    // is the first). Older app versions send optionKey only.
+    optionKeys: v.optional(v.array(v.string())),
     name: v.optional(v.string()),
     phone: v.optional(v.string()),
     email: v.optional(v.string()),
@@ -419,9 +443,15 @@ export const submitRequest = mutation({
     const phone = validatePhone(account?.phone ?? args.phone ?? "");
     const email = validateOptionalEmail(signedIn?.email ?? args.email);
     const location = requireText(args.location, "Location", 200);
-    // "recommendation": no option fits or none was chosen; a technician designs one.
-    const recommendation = args.optionKey === RECOMMENDATION_KEY;
-    if (!recommendation && !templateByKey(args.optionKey)) throw new ConvexError("Choose one of the options.");
+    // The options asked about, first choice first. "recommendation": a technician designs one.
+    const keys = [...new Set(args.optionKeys?.length ? args.optionKeys : [args.optionKey])];
+    if (keys.length > MAX_OPTIONS_PER_REQUEST) throw new ConvexError(`Choose at most ${MAX_OPTIONS_PER_REQUEST} options.`);
+    for (const key of keys) {
+      if (key !== RECOMMENDATION_KEY && !templateByKey(key)) throw new ConvexError("Choose one of the options.");
+    }
+    // A catalogue option leads when there is one; asking for a recommendation as well rides along.
+    const firstKey = keys.find((k) => k !== RECOMMENDATION_KEY) ?? RECOMMENDATION_KEY;
+    const recommendation = firstKey === RECOMMENDATION_KEY;
 
     const now = Date.now();
     const recent = await ctx.db
@@ -451,11 +481,27 @@ export const submitRequest = mutation({
       option = { key: RECOMMENDATION_KEY, title: "System recommendation and quotation", components: [] };
       sizing = { systemType: best.systemType, backupHours: best.backupHours, autonomyDays: best.autonomyDays };
     } else {
-      const found = result.options.find((o) => o.key === args.optionKey);
-      const inputs = result.optionInputs.get(args.optionKey);
+      const found = result.options.find((o) => o.key === firstKey);
+      const inputs = result.optionInputs.get(firstKey);
       if (!found || !inputs) throw new ConvexError("That option is not available. Please choose another.");
       option = found;
       sizing = inputs;
+    }
+    const moreOptions = [];
+    for (const key of keys) {
+      if (key === firstKey) continue;
+      if (key === RECOMMENDATION_KEY) {
+        moreOptions.push({ key, title: "System recommendation and quotation", components: [] });
+        continue;
+      }
+      const found = result.options.find((o) => o.key === key);
+      if (!found) throw new ConvexError("That option is not available. Please choose another.");
+      moreOptions.push({
+        key,
+        title: found.title,
+        components: found.components as Doc<"quoteRequests">["components"],
+        ...(found.partsPriceMinor !== null ? { partsPriceMinor: found.partsPriceMinor } : {})
+      });
     }
 
     // Signed-in customers get the recommendation in their account. Anyone else gets a
@@ -485,6 +531,7 @@ export const submitRequest = mutation({
       optionKey: option.key,
       optionTitle: option.title,
       components: option.components as Doc<"quoteRequests">["components"],
+      ...(moreOptions.length ? { moreOptions } : {}),
       lines: requestLines(result.lines),
       status: route?.userId ? "assigned" : "new",
       createdAt: now,

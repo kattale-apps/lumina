@@ -319,7 +319,16 @@ function UpgradeSpecs({ lead }: { lead: Lead }) {
           <div><dt>Grid</dt><dd>{GRID[lead.gridAvailability]}</dd></div>
           <div>
             <dt>Asked about</dt>
-            <dd>{lead.components.length ? lead.components.map((c) => `${c.quantity} × ${c.name}${c.estimated ? " (specs estimated — verify)" : ""}`).join(", ") : "A recommendation"}</dd>
+            <dd>
+              {lead.components.length ? <><strong>{lead.optionTitle}:</strong> {lead.components.map((c) => `${c.quantity} × ${c.name}${c.estimated ? " (specs estimated — verify)" : ""}`).join(", ")}</> : "A recommendation"}
+              {lead.moreOptions.map((o) => (
+                <span key={o.key} className="asked-more">
+                  <br /><strong>Also: {o.title}</strong>
+                  {o.components.length ? `: ${o.components.map((c) => `${c.quantity} × ${c.name}`).join(", ")}` : ""}
+                  {o.partsPriceMinor !== undefined ? ` · parts ${money(o.partsPriceMinor, lead.exponent, lead.currency)}` : ""}
+                </span>
+              ))}
+            </dd>
           </div>
         </dl>
         <p className="hint">
@@ -358,6 +367,24 @@ function ResponseEditor({ lead }: { lead: Lead }) {
         }))
       : [blankOption(0)]
   );
+  // A new response starts from what the customer chose, or the app's recommended design, with
+  // catalogue parts and prices filled in for the technician to confirm or edit.
+  const starting = useQuery(api.responses.startingOptions, existing ? "skip" : { leadId: lead.id });
+  const [prefilled, setPrefilled] = useState<"customer" | "app" | null>(null);
+  const [edited, setEdited] = useState(false);
+  useEffect(() => {
+    if (existing || edited || prefilled || !starting || starting.length === 0) return;
+    setOptions(
+      starting.map((o) => ({
+        key: newKey(),
+        title: o.title,
+        description: o.description,
+        components: o.components.map((c) => ({ name: c.name, quantity: String(c.quantity), productId: c.productId ?? undefined })),
+        price: o.priceMinor !== null ? String(o.priceMinor / 10 ** lead.exponent) : ""
+      }))
+    );
+    setPrefilled(starting[0].source);
+  }, [existing, edited, prefilled, starting, lead.exponent]);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   // Which option has the catalogue search open.
@@ -381,7 +408,10 @@ function ResponseEditor({ lead }: { lead: Lead }) {
   const images = new Map((existing?.options ?? []).map((o) => [o.key, o.images]));
   const sent = existing?.status === "sent";
 
-  const update = (i: number, patch: Partial<EditOption>) => setOptions((all) => all.map((o, j) => (j === i ? { ...o, ...patch } : o)));
+  const update = (i: number, patch: Partial<EditOption>) => {
+    setEdited(true);
+    setOptions((all) => all.map((o, j) => (j === i ? { ...o, ...patch } : o)));
+  };
 
   function payload() {
     return options.map((o) => ({
@@ -451,6 +481,13 @@ function ResponseEditor({ lead }: { lead: Lead }) {
       <label htmlFor="rs-message">Message to the customer</label>
       <textarea id="rs-message" rows={4} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} />
 
+      {prefilled ? (
+        <p className="hint prefill-note">
+          {prefilled === "customer"
+            ? "Filled in from the option(s) the customer chose, with catalogue parts and their list prices. Check everything, add installation and other parts, then send."
+            : "Filled in with the app's recommended design for this load, with catalogue parts and their list prices. Check everything, add installation and other parts, then send."}
+        </p>
+      ) : null}
       {options.map((o, i) => (
         <fieldset key={o.key} className="response-option">
           <legend>Option {i + 1}</legend>

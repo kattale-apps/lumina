@@ -2213,3 +2213,18 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .why-hybrid .table-scroll th, .why-hybrid .table-scroll td { white-space: normal; text-align: left; vertical-align: top; }
 /* "Forgot password?" opens customer care on WhatsApp; it reads like the other sign-in links. */
 .auth-form .auth-forgot { display: flex; align-items: center; justify-content: center; text-align: center; text-decoration: underline; }
+
+/* Appliance cards on phones: each stepper gets its own row, so "24" hours and "2.5" fit comfortably. */
+@media (max-width: 480px) {
+  .appliance-fields { grid-template-columns: 1fr; }
+  .stepper button { width: 52px; }
+}
+.estimate-form .stepper input { min-width: 4ch; }
+.lead-when { font-weight: 700; color: var(--ink); }
+
+/* Energy check: the options added to one request. */
+.option-added { border-color: var(--green); color: var(--green); font-weight: 800; }
+.request-chosen { padding: 10px 12px; border: 1px solid #cfe9dc; border-radius: 10px; background: #f3faf6; }
+.request-chosen ul { margin: 6px 0; padding-left: 20px; display: grid; gap: 4px; }
+.request-chosen li, .option-added { text-align: left; }
+.option-added { text-align: center; }

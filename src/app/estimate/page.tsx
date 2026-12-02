@@ -127,7 +127,15 @@ function Estimator() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<FunctionReturnType<typeof api.estimator.recommend> | null>(null);
-  const [chosen, setChosen] = useState<string | null>(null);
+  // Every option the customer added to their request, in the order they added them (decided
+  // 2026-12-02: they can ask about several at once and send them together).
+  const [chosen, setChosen] = useState<string[]>([]);
+  const toggleChoice = (key: string) => {
+    const adding = !chosen.includes(key);
+    setChosen((all) => (all.includes(key) ? all.filter((k) => k !== key) : [...all, key]));
+    setError(null);
+    if (adding) setTimeout(() => document.getElementById("request")?.scrollIntoView({ behavior: "smooth" }), 50);
+  };
   const [form, setForm] = useState({ name: "", phone: "", email: "", location: "", website: "" });
   const signedInCustomer = customer?.signedIn === true;
   const hasCustomerAccount = signedInCustomer && customer.account !== null;
@@ -223,7 +231,7 @@ function Estimator() {
     }
     setBusy(true);
     setError(null);
-    setChosen(null);
+    setChosen([]);
     try {
       const check = { input: buildInput(), grid };
       const response = await runQuery(check);
@@ -313,7 +321,14 @@ function Estimator() {
     const fmt = (minor: number | null) => (minor === null ? null : money(minor, result.exponent, result.currency));
     const appliances = (snapshot?.lines ?? []).slice(0, 15).map((l) => `• ${l.quantity} × ${l.name} (${l.hoursPerDay} h a day)`);
     const more = (snapshot?.lines.length ?? 0) > 15 ? [`• …and ${(snapshot?.lines.length ?? 0) - 15} more`] : [];
-    const chosenTitle = chosen === RECOMMENDATION ? "A system recommendation and quotation" : result.options.find((o) => o.key === chosen)?.title ?? "";
+    const chosenLines = chosen.flatMap((key) => {
+      if (key === RECOMMENDATION) return ["• A system recommendation and quotation"];
+      const o = result.options.find((x) => x.key === key);
+      if (!o) return [];
+      const parts = o.components.map((c) => `${c.quantity} × ${[c.brand, c.model ?? c.name].filter(Boolean).join(" ")}`).join(", ");
+      const price = o.partsPriceMinor !== null ? ` (parts about ${fmt(o.partsPriceMinor)})` : "";
+      return [`• ${o.title}${price}`, parts ? `  ${parts}` : ""].filter(Boolean);
+    });
     const month = fmt(result.summary.costPerMonthMinor);
     return [
       `Hello ${config.companyName}, I would like a solar recommendation.`,
@@ -327,7 +342,8 @@ function Estimator() {
       `Busiest moment: about ${result.summary.peakW.toLocaleString("en-US")} W`,
       ...(appliances.length ? ["", "Appliances:", ...appliances, ...more] : []),
       "",
-      `Interested in: ${chosenTitle}`,
+      chosen.length > 1 ? "Interested in these options:" : "Interested in:",
+      ...chosenLines,
       `Reference: ${requestReference(requestId)}`,
       `Open in the app: ${PUBLIC_SITE}/dashboard/leads/${requestId}`
     ].filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n");
@@ -335,7 +351,7 @@ function Estimator() {
 
   async function request(event: FormEvent) {
     event.preventDefault();
-    if (!grid || !chosen) return;
+    if (!grid || chosen.length === 0) return;
     if (photos.uploading) {
       setError(t("photos.wait"));
       return;
@@ -347,7 +363,8 @@ function Estimator() {
         checkId: checkId ?? undefined,
         input: buildInput(),
         grid,
-        optionKey: chosen,
+        optionKey: chosen[0],
+        optionKeys: chosen,
         // Profile identity is authoritative for signed-in users; never trust editable client fields.
         // The server takes these from the account when signed in, so only send them otherwise.
         name: hasCustomerAccount ? undefined : form.name,
@@ -545,7 +562,7 @@ function Estimator() {
         <section id="results" className="estimate-results" aria-live="polite">
           <div className="results-head">
             <h1>{t("estimate.resultsTitle")}</h1>
-            <button type="button" className="button button-secondary button-small" onClick={() => { setView("questions"); setChosen(null); goToStep(1); }}>
+            <button type="button" className="button button-secondary button-small" onClick={() => { setView("questions"); setChosen([]); goToStep(1); }}>
               ← {t("estimate.changeAnswers")}
             </button>
           </div>
@@ -585,7 +602,7 @@ function Estimator() {
 
           <div className="option-list">
             {result.options.map((o) => (
-              <article key={o.key} className={`option-card ${chosen === o.key ? "option-on" : ""} ${o.recommended ? "option-recommended" : ""}`}>
+              <article key={o.key} className={`option-card ${chosen.includes(o.key) ? "option-on" : ""} ${o.recommended ? "option-recommended" : ""}`}>
                 {o.recommended ? <span className="option-badge">{t("estimate.recommendedBadge")}</span> : null}
                 <h3>{optionText(t, `option.${o.key}.title`, o.title)}</h3>
                 <p className="muted">{optionText(t, `option.${o.key}.blurb`, o.blurb)}</p>
@@ -615,22 +632,28 @@ function Estimator() {
                   </p>
                 ) : null}
                 {o.notes.map((n) => <p key={n} className="hint">{n}</p>)}
-                <button type="button" className="button" onClick={() => { setChosen(o.key); setError(null); setTimeout(() => document.getElementById("request")?.scrollIntoView({ behavior: "smooth" }), 50); }}>
-                  {chosen === o.key ? t("estimate.selected") : t("estimate.requestThis")}
+                <button
+                  type="button"
+                  className={chosen.includes(o.key) ? "button button-secondary option-added" : "button"}
+                  aria-pressed={chosen.includes(o.key)}
+                  onClick={() => toggleChoice(o.key)}
+                >
+                  {chosen.includes(o.key) ? t("estimate.addedToRequest") : t("estimate.addToRequest")}
                 </button>
               </article>
             ))}
           </div>
 
-          <div className={`recommend-card ${chosen === RECOMMENDATION ? "option-on" : ""}`}>
+          <div className={`recommend-card ${chosen.includes(RECOMMENDATION) ? "option-on" : ""}`}>
             <h3>{result.options.length === 0 ? t("estimate.designForYou") : t("estimate.notSure")}</h3>
             <p>{t("estimate.recommendText")}</p>
             <button
               type="button"
               className="button"
-              onClick={() => { setChosen(RECOMMENDATION); setError(null); setTimeout(() => document.getElementById("request")?.scrollIntoView({ behavior: "smooth" }), 50); }}
+              aria-pressed={chosen.includes(RECOMMENDATION)}
+              onClick={() => toggleChoice(RECOMMENDATION)}
             >
-              {chosen === RECOMMENDATION ? t("estimate.selected") : t("estimate.requestRecommendation")}
+              {chosen.includes(RECOMMENDATION) ? t("estimate.addedToRequest") : t("estimate.requestRecommendation")}
             </button>
           </div>
           </div>
@@ -643,12 +666,26 @@ function Estimator() {
           </div>
 
 
-          {chosen ? (
+          {chosen.length > 0 ? (
             <form id="request" className="panel-form" onSubmit={request}>
-              <h2>{chosen === RECOMMENDATION ? t("estimate.formTitleRecommendation") : t("estimate.formTitleQuote")}</h2>
+              <h2>{chosen.length === 1 && chosen[0] === RECOMMENDATION ? t("estimate.formTitleRecommendation") : t("estimate.formTitleQuote")}</h2>
               <p className="hint">
-                {chosen === RECOMMENDATION ? t("estimate.formHintRecommendation") : t("estimate.formHintQuote")}
+                {chosen.length === 1 && chosen[0] === RECOMMENDATION ? t("estimate.formHintRecommendation") : t("estimate.formHintQuote")}
               </p>
+              <div className="request-chosen">
+                <strong>{t("estimate.askingAbout")}</strong>
+                <ul>
+                  {chosen.map((key) => (
+                    <li key={key}>
+                      {key === RECOMMENDATION
+                        ? t("estimate.designForYou")
+                        : optionText(t, `option.${key}.title`, result.options.find((o) => o.key === key)?.title ?? key)}{" "}
+                      <button type="button" className="link-button" onClick={() => toggleChoice(key)}>{t("estimate.removeChoice")}</button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="hint">{t("estimate.addMoreHint")}</p>
+              </div>
               {customer === undefined ? (
                 <p className="hint">{t("estimate.checkingAccount")}</p>
               ) : hasCustomerAccount ? (
