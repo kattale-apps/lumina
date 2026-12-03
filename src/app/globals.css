@@ -912,6 +912,24 @@ label.button:focus-within { outline: 3px solid #26a269; outline-offset: 2px; }
   .landing-secondary { text-align: left; }
 }
 
+/* Footer of the public pages: About us and the copyright line. */
+.site-footer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px;
+  padding: 18px 0 22px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 13px; line-height: 1.5;
+}
+.site-footer p { margin: 0; text-align: left; }
+.site-footer a { color: var(--green); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
+/* About us */
+.about-page { display: grid; flex: 1; align-content: start; gap: 16px; max-width: 760px; padding: 28px 0 40px; }
+.about-page h1 { margin: 0; color: #000; font-size: clamp(32px, 9vw, 56px); font-weight: 900; line-height: 1.05; letter-spacing: -.04em; }
+.about-owners { margin: 0; color: var(--ink); font-size: 17px; line-height: 1.6; }
+.about-address { padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.about-address h2 { margin: 0 0 8px; font-size: 15px; color: var(--muted); }
+.about-address address { display: grid; gap: 2px; font-style: normal; font-size: 16px; line-height: 1.5; }
+.about-back { justify-self: start; color: var(--green); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
 /* Keep every power-check box inside the phone screen: grid children may shrink. */
 .estimate-form > *, .sms-import > *, .sms-found > *, .appliance-editor > *, .estimate-results > * { min-width: 0; }
 .estimate-form { padding: 20px 16px; }

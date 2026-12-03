@@ -44,6 +44,15 @@ export const en = {
   "home.shopHint": "Panels, batteries, inverters and more, with prices.",
   "home.account": "Want to see our products and order? [Create an account]",
 
+  // ------------------------------------------------------------ footer and about us
+  "footer.about": "About us",
+  "footer.rights": "All rights reserved.",
+  "about.title": "About us",
+  "about.intro": "Solar Switch helps people find, price and buy the right solar system: energy checks, system design, quotations and the shop.",
+  "about.owners": "This software is under proprietary development by {owners}.",
+  "about.addressTitle": "Where to find us",
+  "about.back": "Back to the home page",
+
   // ------------------------------------------------------------ Android app download
   "app.iphone": "📱 Our app is for Android phones. On iPhone, keep using this website: it does everything the app does.",
   "app.get": "Get the Android app",

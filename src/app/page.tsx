@@ -7,6 +7,7 @@ import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { AppDownload } from "@/components/AppDownload";
 import { CustomerShell } from "@/components/CustomerShell";
+import { SiteFooter } from "@/components/SiteFooter";
 import { useStaffRole } from "@/components/StaffFrame";
 import { DraftNotice, LanguagePicker, Rich, useT } from "@/lib/i18n";
 
@@ -140,6 +141,7 @@ function Landing() {
           </div>
           <AppDownload />
         </section>
+        <SiteFooter />
       </main>
     </div>
   );
