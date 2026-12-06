@@ -174,6 +174,28 @@ export const setMyCost = mutation({
   }
 });
 
+function checkPieces(onHand: number) {
+  if (!Number.isInteger(onHand) || onHand < 0 || onHand > MAX_UNITS) {
+    throw new ConvexError(`Pieces must be a whole number from 0 to ${MAX_UNITS.toLocaleString()}.`);
+  }
+}
+
+/** Counts a product's pieces at a location as `onHand`. True when the count changed. */
+async function countStock(ctx: MutationCtx, profile: Doc<"userProfiles">, product: Doc<"products">, location: Doc<"warehouses">, onHand: number) {
+  const delta = onHand - ((await getBalance(ctx, product._id, location._id))?.onHand ?? 0);
+  if (delta === 0) return false;
+  await postMovement(ctx, profile, {
+    tenantId: product.tenantId,
+    product,
+    warehouse: location,
+    type: "adjustment",
+    delta,
+    reason: "Stock count by the supplier",
+    protectReserved: false
+  });
+  return true;
+}
+
 /** How many pieces of a product the signed-in supplier has at one of their locations (a stock count). */
 export const setMyStock = mutation({
   args: { productId: v.id("products"), locationId: v.id("warehouses"), onHand: v.number() },
@@ -184,22 +206,43 @@ export const setMyStock = mutation({
       throw new ConvexError("This is not one of your locations.");
     }
     if (location.status !== "active") throw new ConvexError(`${location.name} is closed. Open it again first.`);
-    if (!Number.isInteger(args.onHand) || args.onHand < 0 || args.onHand > MAX_UNITS) {
-      throw new ConvexError(`Pieces must be a whole number from 0 to ${MAX_UNITS.toLocaleString()}.`);
+    checkPieces(args.onHand);
+    return { changed: await countStock(ctx, profile, product, location, args.onHand) };
+  }
+});
+
+/**
+ * The "In stock" box on an item: either the pieces the signed-in supplier has at each of the
+ * places listed (every other open location of theirs then has none), or, not in stock, none
+ * anywhere. All or nothing: a mistake in one line saves none of them.
+ */
+export const setMyItemStock = mutation({
+  args: {
+    productId: v.id("products"),
+    inStock: v.boolean(),
+    places: v.array(v.object({ locationId: v.id("warehouses"), onHand: v.number() }))
+  },
+  handler: async (ctx, args) => {
+    const { profile, supplier, product } = await requireSupplierProduct(ctx, args.productId);
+    const open = (await locationsOf(ctx, product.tenantId, supplier.userId)).filter((l) => l.status === "active");
+    const byId = new Map(open.map((l) => [l._id as string, l]));
+    const wanted = new Map<string, number>();
+    if (args.inStock) {
+      if (args.places.length === 0) throw new ConvexError("Choose where the stock is.");
+      for (const p of args.places) {
+        const location = byId.get(p.locationId);
+        if (!location) throw new ConvexError("Choose one of your open warehouses or shops.");
+        if (wanted.has(p.locationId)) throw new ConvexError(`${location.name} is listed twice.`);
+        checkPieces(p.onHand);
+        if (p.onHand === 0) throw new ConvexError(`${location.name}: enter how many pieces, 1 or more.`);
+        wanted.set(p.locationId, p.onHand);
+      }
     }
-    const onHand = (await getBalance(ctx, product._id, location._id))?.onHand ?? 0;
-    const delta = args.onHand - onHand;
-    if (delta === 0) return { changed: false };
-    await postMovement(ctx, profile, {
-      tenantId: product.tenantId,
-      product,
-      warehouse: location,
-      type: "adjustment",
-      delta,
-      reason: "Stock count by the supplier",
-      protectReserved: false
-    });
-    return { changed: true };
+    let changed = false;
+    for (const location of open) {
+      changed = (await countStock(ctx, profile, product, location, wanted.get(location._id) ?? 0)) || changed;
+    }
+    return { changed };
   }
 });
 

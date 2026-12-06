@@ -161,15 +161,158 @@ function ReadSpecSheet({ fields, onUse }: { fields: Field[]; onUse: (found: Spec
   );
 }
 
-/** A supplier's own cost price for a product and how many pieces they have at each location. */
-function SupplyEditor({ product, data }: { product: Product; data: Data }) {
-  const setCost = useMutation(api.suppliers.setMyCost);
-  const setStock = useMutation(api.suppliers.setMyStock);
-  const locations = (data.supplier?.locations ?? []).filter((l) => l.active);
-  const [cost, setCostText] = useState(product.myCostMinor !== null ? String(product.myCostMinor / 10 ** data.exponent) : "");
-  const [counts, setCounts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(locations.map((l) => [l.id as string, String(product.myStock[l.id] ?? 0)]))
+type Location = NonNullable<Data["supplier"]>["locations"][number];
+
+// ------------------------------------------------------------------ "In stock" box
+
+/** One place the stock is: one of the supplier's warehouses or shops, or a new one ("new") typed here. */
+type StockRow = { key: number; locationId: string; pieces: string; newName: string; newWhere: string; newKind: "warehouse" | "shop" };
+type StockState = { inStock: boolean; rows: StockRow[] };
+
+let rowKey = 0;
+function blankRow(open: Location[], canAdd: boolean, taken: string[] = []): StockRow {
+  const free = open.find((l) => !taken.includes(l.id));
+  return { key: ++rowKey, locationId: free ? free.id : canAdd ? "new" : "", pieces: "", newName: "", newWhere: "", newKind: "warehouse" };
+}
+
+/** The box as it stands: ticked, with a line per place, when the item has pieces anywhere. */
+function stockState(myStock: Record<string, number>, open: Location[], canAdd: boolean): StockState {
+  const rows = open
+    .filter((l) => (myStock[l.id] ?? 0) > 0)
+    .map((l) => ({ ...blankRow(open, canAdd), locationId: l.id as string, pieces: String(myStock[l.id]) }));
+  return rows.length ? { inStock: true, rows } : { inStock: false, rows: [blankRow(open, canAdd)] };
+}
+
+/** Checks every line before anything is saved; throws the first mistake. */
+function checkStock(state: StockState, open: Location[]) {
+  if (!state.inStock) return;
+  const seen = new Set<string>();
+  for (const r of state.rows) {
+    const name = r.locationId === "new" ? r.newName.trim() || "The new place" : open.find((l) => l.id === r.locationId)?.name;
+    if (!name) throw new Error("Choose where the stock is.");
+    if (r.locationId === "new" && (!r.newName.trim() || !r.newWhere.trim())) throw new Error("New warehouse or shop: enter its name and where it is.");
+    if (r.locationId !== "new" && seen.has(r.locationId)) throw new Error(`${name} is listed twice.`);
+    seen.add(r.locationId);
+    const n = Number(r.pieces.replace(/,/g, "").trim());
+    if (!r.pieces.trim() || !Number.isInteger(n) || n < 1) throw new Error(`${name}: enter the quantity, a whole number of 1 or more.`);
+  }
+}
+
+/**
+ * Saves the box: adds any new warehouse or shop typed in, then the pieces at each place (every
+ * other place then has none; unticked, none anywhere). Returns the lines with new places' ids.
+ */
+async function saveStock(
+  state: StockState,
+  tenantId: Id<"tenants">,
+  productId: Id<"products">,
+  saveLocation: (a: { tenantId: Id<"tenants">; name: string; kind: "warehouse" | "shop"; location: string; active: boolean }) => Promise<{ locationId: Id<"warehouses"> }>,
+  setItemStock: (a: { productId: Id<"products">; inStock: boolean; places: { locationId: Id<"warehouses">; onHand: number }[] }) => Promise<{ changed: boolean }>
+) {
+  const rows: StockRow[] = [];
+  let added = false;
+  for (const r of state.inStock ? state.rows : []) {
+    if (r.locationId !== "new") rows.push(r);
+    else {
+      const { locationId } = await saveLocation({ tenantId, name: r.newName, kind: r.newKind, location: r.newWhere, active: true });
+      rows.push({ ...r, locationId, newName: "", newWhere: "" });
+      added = true;
+    }
+  }
+  const places = rows.map((r) => ({ locationId: r.locationId as Id<"warehouses">, onHand: Number(r.pieces.replace(/,/g, "").trim()) }));
+  const { changed } = await setItemStock({ productId, inStock: state.inStock, places });
+  return { rows, changed: changed || added };
+}
+
+/** "In stock" tick box; ticked, the quantity at each place, with a way to add a new place. */
+function StockPicker({ idPrefix, open, canAdd, value, onChange, hadStock }: {
+  idPrefix: string;
+  open: Location[];
+  canAdd: boolean;
+  value: StockState;
+  onChange: (next: StockState) => void;
+  hadStock: boolean;
+}) {
+  const setRow = (key: number, patch: Partial<StockRow>) =>
+    onChange({ ...value, rows: value.rows.map((r) => (r.key === key ? { ...r, ...patch } : r)) });
+  const taken = value.rows.map((r) => r.locationId);
+  const canAddRow = canAdd || open.some((l) => !taken.includes(l.id));
+
+  return (
+    <div className="stock-picker">
+      <label className="check-row">
+        <input type="checkbox" checked={value.inStock} onChange={(e) => onChange({ ...value, inStock: e.target.checked })} /> In stock
+      </label>
+      {!value.inStock && hadStock ? <p className="hint">Saving sets this item to 0 pieces at all your places.</p> : null}
+      {value.inStock && open.length === 0 && !canAdd ? (
+        <p className="muted">Your team lead has no warehouse or shop yet. Ask them to add one.</p>
+      ) : null}
+      {value.inStock
+        ? value.rows.map((r) => (
+            <div className="stock-place" key={r.key}>
+              <div className="spec-grid">
+                <div className="spec-field">
+                  <label htmlFor={`${idPrefix}-loc-${r.key}`}>Location</label>
+                  <select id={`${idPrefix}-loc-${r.key}`} value={r.locationId} onChange={(e) => setRow(r.key, { locationId: e.target.value })}>
+                    {r.locationId === "" ? <option value="">Choose…</option> : null}
+                    {open.map((l) => (
+                      <option key={l.id} value={l.id}>{l.name}{l.location ? ` (${l.location})` : ""}</option>
+                    ))}
+                    {canAdd ? <option value="new">+ New warehouse or shop</option> : null}
+                  </select>
+                </div>
+                <div className="spec-field">
+                  <label htmlFor={`${idPrefix}-qty-${r.key}`}>Quantity (pieces)</label>
+                  <input id={`${idPrefix}-qty-${r.key}`} inputMode="numeric" value={r.pieces} onChange={(e) => setRow(r.key, { pieces: e.target.value })} />
+                </div>
+              </div>
+              {r.locationId === "new" ? (
+                <div className="spec-grid">
+                  <div className="spec-field">
+                    <label htmlFor={`${idPrefix}-nn-${r.key}`}>Name of the warehouse or shop</label>
+                    <input id={`${idPrefix}-nn-${r.key}`} maxLength={80} value={r.newName} onChange={(e) => setRow(r.key, { newName: e.target.value })} />
+                  </div>
+                  <div className="spec-field">
+                    <label htmlFor={`${idPrefix}-nk-${r.key}`}>Type</label>
+                    <select id={`${idPrefix}-nk-${r.key}`} value={r.newKind} onChange={(e) => setRow(r.key, { newKind: e.target.value as "warehouse" | "shop" })}>
+                      <option value="warehouse">Warehouse</option>
+                      <option value="shop">Shop</option>
+                    </select>
+                  </div>
+                  <div className="spec-field">
+                    <label htmlFor={`${idPrefix}-nw-${r.key}`}>Where it is (town, street or landmark)</label>
+                    <input id={`${idPrefix}-nw-${r.key}`} maxLength={160} value={r.newWhere} onChange={(e) => setRow(r.key, { newWhere: e.target.value })} />
+                  </div>
+                </div>
+              ) : null}
+              {value.rows.length > 1 ? (
+                <button type="button" className="link-button" onClick={() => onChange({ ...value, rows: value.rows.filter((x) => x.key !== r.key) })}>
+                  Remove this location
+                </button>
+              ) : null}
+            </div>
+          ))
+        : null}
+      {value.inStock && canAddRow ? (
+        <button type="button" className="button button-small button-secondary" onClick={() => onChange({ ...value, rows: [...value.rows, blankRow(open, canAdd, taken)] })}>
+          Add another location
+        </button>
+      ) : null}
+    </div>
   );
+}
+
+/** A supplier's own cost price for a product and whether, and where, they have it in stock. */
+function SupplyEditor({ tenantId, product, data }: { tenantId: Id<"tenants">; product: Product; data: Data }) {
+  const setCost = useMutation(api.suppliers.setMyCost);
+  const saveLocation = useMutation(api.suppliers.saveLocation);
+  const setItemStock = useMutation(api.suppliers.setMyItemStock);
+  const open = (data.supplier?.locations ?? []).filter((l) => l.active);
+  // Only the supplier themself adds places; a team member uses their team lead's.
+  const canAdd = data.supplier?.name === null;
+  const [cost, setCostText] = useState(product.myCostMinor !== null ? String(product.myCostMinor / 10 ** data.exponent) : "");
+  const [stock, setStock] = useState<StockState>(() => stockState(product.myStock, open, canAdd));
+  const hadStock = Object.values(product.myStock).some((n) => n > 0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
 
@@ -180,16 +323,11 @@ function SupplyEditor({ product, data }: { product: Product; data: Data }) {
       const raw = cost.replace(/,/g, "").trim();
       const value = raw ? Number(raw) : null;
       if (value !== null && (!Number.isFinite(value) || value <= 0)) throw new Error("Distribution price: enter an amount above 0, or leave it empty.");
-      const pieces = locations.map((l) => {
-        const n = Number((counts[l.id] ?? "0").trim() || "0");
-        if (!Number.isInteger(n) || n < 0) throw new Error(`${l.name}: pieces must be a whole number, 0 or more.`);
-        return [l.id, n] as const;
-      });
+      checkStock(stock, open);
       let changed = (await setCost({ productId: product.id, cost: value })).changed;
-      for (const [locationId, onHand] of pieces) {
-        if ((product.myStock[locationId] ?? 0) === onHand) continue;
-        changed = (await setStock({ productId: product.id, locationId, onHand })).changed || changed;
-      }
+      const saved = await saveStock(stock, tenantId, product.id, saveLocation, setItemStock);
+      changed = saved.changed || changed;
+      if (stock.inStock) setStock({ inStock: true, rows: saved.rows });
       setNotice({ ok: true, text: changed ? "Saved. The super admin sees your distribution price and stock." : "Nothing changed." });
     } catch (e) {
       setNotice({ ok: false, text: e instanceof Error && !("data" in e) ? e.message : errorMessage(e) });
@@ -202,27 +340,16 @@ function SupplyEditor({ product, data }: { product: Product; data: Data }) {
     <div className="panel-form">
       <h4>Your distribution price and stock</h4>
       <p className="hint">
-        Your distribution price: what you charge the app for one piece{data.supplier?.name ? ` (for ${data.supplier.name})` : ""}. Then how many
-        you have at each of your locations. Only you and the super admin see your distribution price.
+        Your distribution price: what you charge the app for one piece{data.supplier?.name ? ` (for ${data.supplier.name})` : ""}. Only you and
+        the super admin see it. Tick <strong>In stock</strong> if you have this item, then how many pieces and where.
       </p>
       <div className="spec-grid">
         <div className="spec-field">
           <label htmlFor={`c-${product.id}`}>Distribution price ({data.currency})</label>
           <input id={`c-${product.id}`} inputMode="decimal" value={cost} onChange={(e) => setCostText(e.target.value)} />
         </div>
-        {locations.map((l) => (
-          <div className="spec-field" key={l.id}>
-            <label htmlFor={`q-${product.id}-${l.id}`}>Pieces at {l.name}</label>
-            <input
-              id={`q-${product.id}-${l.id}`}
-              inputMode="numeric"
-              value={counts[l.id] ?? "0"}
-              onChange={(e) => setCounts({ ...counts, [l.id]: e.target.value })}
-            />
-          </div>
-        ))}
       </div>
-      {locations.length === 0 ? <p className="muted">Add a warehouse or shop at the top of this page to enter stock.</p> : null}
+      <StockPicker idPrefix={`s-${product.id}`} open={open} canAdd={canAdd} value={stock} onChange={setStock} hadStock={hadStock} />
       <div className="record-actions">
         <button type="button" className="button button-small" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save distribution price and stock"}</button>
       </div>
@@ -230,8 +357,6 @@ function SupplyEditor({ product, data }: { product: Product; data: Data }) {
     </div>
   );
 }
-
-type Location = NonNullable<Data["supplier"]>["locations"][number];
 
 /** A supplier's warehouses and shops: where their stock is. */
 function SupplierLocations({ tenantId, locations }: { tenantId: Id<"tenants">; locations: Location[] }) {
@@ -402,7 +527,7 @@ function ProductEditor({ tenantId, product, category, data, brands }: {
       </div>
       <NoticeText notice={notice} />
 
-      {data.supplier ? <SupplyEditor product={product} data={data} /> : null}
+      {data.supplier ? <SupplyEditor tenantId={tenantId} product={product} data={data} /> : null}
 
       {data.setsShopPrice ? <h4>Shop price</h4> : null}
       {data.setsShopPrice ? (
@@ -447,12 +572,23 @@ function ProductEditor({ tenantId, product, category, data, brands }: {
 
 function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; data: Data; onCreated: (id: string) => void }) {
   const create = useMutation(api.products.createProduct);
+  const saveLocation = useMutation(api.suppliers.saveLocation);
+  const setItemStock = useMutation(api.suppliers.setMyItemStock);
+  const places = (data.supplier?.locations ?? []).filter((l) => l.active);
+  const canAdd = data.supplier?.name === null;
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ categoryId: "", name: "", brand: data.brands?.[0] ?? "", model: "", sku: "" });
   const [specs, setSpecs] = useState<Record<string, string>>({});
+  const [stock, setStock] = useState<StockState>(() => stockState({}, places, canAdd));
   const [notice, setNotice] = useState<Notice>(null);
   const fields = data.categories.find((c) => c.id === form.categoryId)?.specFields ?? [];
-  if (!open) return <button type="button" className="button button-secondary" onClick={() => setOpen(true)}>Add a product</button>;
+  if (!open) {
+    return (
+      <button type="button" className="button button-secondary" onClick={() => { setStock(stockState({}, places, canAdd)); setOpen(true); }}>
+        Add a product
+      </button>
+    );
+  }
   return (
     <div className="panel-form">
       <h3>New product</h3>
@@ -484,8 +620,14 @@ function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; da
           <SpecFields fields={fields} values={specs} onChange={(key, value) => setSpecs({ ...specs, [key]: value })} />
         </>
       ) : null}
+      {data.supplier ? (
+        <>
+          <h4>Stock</h4>
+          <StockPicker idPrefix="np" open={places} canAdd={canAdd} value={stock} onChange={setStock} hadStock={false} />
+        </>
+      ) : null}
       <p className="hint">
-        {data.setsShopPrice ? "Add the price, photos and spec sheets after creating it." : "Add your distribution price, stock, photos and spec sheets after creating it."}
+        {data.setsShopPrice ? "Add the price, photos and spec sheets after creating it." : "Add your distribution price, photos and spec sheets after creating it."}
       </p>
       <div className="record-actions">
         <button
@@ -494,17 +636,25 @@ function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; da
           disabled={!form.categoryId}
           onClick={async () => {
             setNotice(null);
+            let created: Id<"products"> | null = null;
             try {
+              if (data.supplier) checkStock(stock, places);
               const { productId } = await create({
                 tenantId, categoryId: form.categoryId as Id<"productCategories">, name: form.name, brand: form.brand, model: form.model, sku: form.sku,
                 specValues: fromInputs(fields, specs)
               });
+              created = productId;
+              if (data.supplier && stock.inStock) await saveStock(stock, tenantId, productId, saveLocation, setItemStock);
               setOpen(false);
               setForm({ ...form, name: "", model: "", sku: "" });
               setSpecs({});
+              setStock(stockState({}, places, canAdd));
               onCreated(productId);
             } catch (e) {
-              setNotice({ ok: false, text: e instanceof Error && !("data" in e) ? e.message : errorMessage(e) });
+              const text = e instanceof Error && !("data" in e) ? e.message : errorMessage(e);
+              // The product was made but its stock was not saved: open it to try the stock again.
+              if (created) onCreated(created);
+              setNotice({ ok: false, text: created ? `The product was created, but its stock was not saved: ${text} Enter it again below the product.` : text });
             }
           }}
         >Create</button>
@@ -671,7 +821,8 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
                 </span>
                 {data.supplier ? (
                   <span className="record-meta">
-                    Your distribution price: {p.myCostMinor === null ? "not given" : money(p.myCostMinor, data.currency, data.exponent)} · {pieces(p)} piece{pieces(p) === 1 ? "" : "s"} in stock
+                    Your distribution price: {p.myCostMinor === null ? "not given" : money(p.myCostMinor, data.currency, data.exponent)} ·{" "}
+                    {pieces(p) > 0 ? <span className="pill">In stock: {pieces(p)} piece{pieces(p) === 1 ? "" : "s"}</span> : <span className="pill pill-warn">Not in stock</span>}
                   </span>
                 ) : null}
               </div>

@@ -2330,14 +2330,18 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
   .spec-grid { grid-template-columns: 1fr; gap: 12px; }
 }
 
+/* "In stock" box on an item (brand catalogue): a line per place, quantity beside it */
+.stock-picker { display: grid; gap: 12px; margin: 8px 0 14px; }
+.stock-picker .check-row { font-size: 18px; font-weight: 700 !important; }
+.stock-place { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #f7faf8; }
+.stock-place .link-button { justify-self: start; }
+
 /* Referral sign-up links (Academy certificate card, customer profile, Referrals page) */
 .referral-link { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .referral-link h3 { margin: 0; }
 .referral-link .button { justify-self: start; }
-.referral-url { margin: 0; overflow-wrap: anywhere; }
+.referral-url { margin: 0 0 10px; overflow-wrap: anywhere; text-align: left; }
 .referral-url code { font-size: 14px; user-select: all; }
 .stat-row { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 14px 0; }
 .stat-row p { margin: 0; }
-.share-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-.share-buttons .button { justify-self: auto; }
 .link-button { justify-self: start; padding: 4px 0; border: 0; background: none; color: var(--muted); font-size: 13px; text-decoration: underline; cursor: pointer; }
