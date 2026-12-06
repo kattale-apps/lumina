@@ -51,6 +51,7 @@ export const myProducts = query({
         .withIndex("by_product", (q) => q.eq("productId", p._id))
         .collect();
       const image = files.find((f) => f.kind === "image");
+      const balances = await Promise.all(locations.map(async (l) => [l._id as string, await getBalance(ctx, p._id, l._id)] as const));
       products.push({
         id: p._id,
         categoryId: p.categoryId,
@@ -69,9 +70,9 @@ export const myProducts = query({
         listPriceMinor: price?.listMinor ?? null,
         // The supplier's own cost price (minor units) and pieces at each of their locations.
         myCostMinor: myCosts.get(p._id) ?? null,
-        myStock: Object.fromEntries(
-          await Promise.all(locations.map(async (l) => [l._id as string, (await getBalance(ctx, p._id, l._id))?.onHand ?? 0] as const))
-        ) as Record<string, number>,
+        myStock: Object.fromEntries(balances.map(([id, b]) => [id, b?.onHand ?? 0])) as Record<string, number>,
+        // Locations where it is in stock but how many was not given.
+        myUncounted: balances.filter(([, b]) => b?.uncounted).map(([id]) => id),
         imageUrl: image ? await ctx.storage.getUrl(image.storageId) : null,
         images: files.filter((f) => f.kind === "image").length,
         datasheets: files.filter((f) => f.kind === "datasheet").length

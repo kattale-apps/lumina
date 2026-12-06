@@ -123,12 +123,12 @@ function CostOptions({ tenantId, order }: { tenantId: Id<"tenants">; order: Admi
                           <span className="offer-figures">
                             <span>Distribution price <strong>{o.costMinor !== null && o.currency ? money(o.costMinor, o.currency, options.exponent) : "not given"}</strong></span>
                             <span>Margin each <strong>{o.marginMinor !== null ? money(o.marginMinor, options.currency, options.exponent) : "—"}</strong></span>
-                            <span>In stock <strong>{o.onHand}</strong>{o.enough ? "" : <span className="pill pill-warn"> short</span>}</span>
+                            <span>In stock <strong>{o.uncounted ? (o.onHand > 0 ? `${o.onHand} + not counted` : "yes, not counted") : o.onHand}</strong>{o.enough ? "" : <span className="pill pill-warn"> short</span>}</span>
                           </span>
                           {o.locations.length ? (
                             <ul className="offer-places">
                               {o.locations.map((l) => (
-                                <li key={l.warehouseId}>📍 {l.name}{l.location ? `, ${l.location}` : ""}: <strong>{l.onHand}</strong> in stock</li>
+                                <li key={l.warehouseId}>📍 {l.name}{l.location ? `, ${l.location}` : ""}: {l.uncounted && l.onHand === 0 ? "in stock, not counted" : <><strong>{l.onHand}</strong> in stock</>}</li>
                               ))}
                             </ul>
                           ) : <span className="muted">No stock recorded.</span>}

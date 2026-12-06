@@ -196,6 +196,23 @@ async function countStock(ctx: MutationCtx, profile: Doc<"userProfiles">, produc
   return true;
 }
 
+/**
+ * Marks a product at a location as in stock with no count given (or clears the mark). The ledger
+ * is untouched: the pieces stay as counted. True when the mark changed.
+ */
+async function markUncounted(ctx: MutationCtx, product: Doc<"products">, location: Doc<"warehouses">, uncounted: boolean) {
+  const balance = await getBalance(ctx, product._id, location._id);
+  if (Boolean(balance?.uncounted) === uncounted) return false;
+  const now = Date.now();
+  if (balance) await ctx.db.patch(balance._id, { uncounted: uncounted || undefined, updatedAt: now });
+  else {
+    await ctx.db.insert("stockBalances", {
+      tenantId: product.tenantId, productId: product._id, warehouseId: location._id, onHand: 0, uncounted: true, updatedAt: now
+    });
+  }
+  return true;
+}
+
 /** How many pieces of a product the signed-in supplier has at one of their locations (a stock count). */
 export const setMyStock = mutation({
   args: { productId: v.id("products"), locationId: v.id("warehouses"), onHand: v.number() },
@@ -207,7 +224,8 @@ export const setMyStock = mutation({
     }
     if (location.status !== "active") throw new ConvexError(`${location.name} is closed. Open it again first.`);
     checkPieces(args.onHand);
-    return { changed: await countStock(ctx, profile, product, location, args.onHand) };
+    const counted = await countStock(ctx, profile, product, location, args.onHand);
+    return { changed: (await markUncounted(ctx, product, location, false)) || counted };
   }
 });
 
@@ -220,27 +238,35 @@ export const setMyItemStock = mutation({
   args: {
     productId: v.id("products"),
     inStock: v.boolean(),
-    places: v.array(v.object({ locationId: v.id("warehouses"), onHand: v.number() }))
+    // onHand left out: in stock there, but how many is not given.
+    places: v.array(v.object({ locationId: v.id("warehouses"), onHand: v.optional(v.number()) }))
   },
   handler: async (ctx, args) => {
     const { profile, supplier, product } = await requireSupplierProduct(ctx, args.productId);
     const open = (await locationsOf(ctx, product.tenantId, supplier.userId)).filter((l) => l.status === "active");
     const byId = new Map(open.map((l) => [l._id as string, l]));
-    const wanted = new Map<string, number>();
+    // Pieces at each place; null: in stock, how many not given.
+    const wanted = new Map<string, number | null>();
     if (args.inStock) {
       if (args.places.length === 0) throw new ConvexError("Choose where the stock is.");
       for (const p of args.places) {
         const location = byId.get(p.locationId);
         if (!location) throw new ConvexError("Choose one of your open warehouses or shops.");
         if (wanted.has(p.locationId)) throw new ConvexError(`${location.name} is listed twice.`);
+        if (p.onHand === undefined) {
+          wanted.set(p.locationId, null);
+          continue;
+        }
         checkPieces(p.onHand);
-        if (p.onHand === 0) throw new ConvexError(`${location.name}: enter how many pieces, 1 or more.`);
+        if (p.onHand === 0) throw new ConvexError(`${location.name}: enter how many pieces, 1 or more, or leave it empty.`);
         wanted.set(p.locationId, p.onHand);
       }
     }
     let changed = false;
     for (const location of open) {
-      changed = (await countStock(ctx, profile, product, location, wanted.get(location._id) ?? 0)) || changed;
+      const pieces = wanted.get(location._id);
+      changed = (await countStock(ctx, profile, product, location, pieces ?? 0)) || changed;
+      changed = (await markUncounted(ctx, product, location, pieces === null)) || changed;
     }
     return { changed };
   }
@@ -254,7 +280,9 @@ export type Offer = {
   costMinor: number | null;
   currency: string | null;
   onHand: number;
-  locations: { warehouseId: Id<"warehouses">; name: string; kind: string; location: string; onHand: number }[];
+  /** In stock at one or more places without a count (onHand counts only the counted pieces). */
+  uncounted: boolean;
+  locations: { warehouseId: Id<"warehouses">; name: string; kind: string; location: string; onHand: number; uncounted: boolean }[];
 };
 
 /** Loads what offers need for many products at once: locations, supplier names and costs. */
@@ -283,6 +311,7 @@ export async function offerBook(ctx: Ctx, tenant: Doc<"tenants">) {
           costMinor: null,
           currency: null,
           onHand: 0,
+          uncounted: false,
           locations: []
         });
       }
@@ -296,12 +325,14 @@ export async function offerBook(ctx: Ctx, tenant: Doc<"tenants">) {
     }
     for (const b of await ctx.db.query("stockBalances").withIndex("by_product_warehouse", (q) => q.eq("productId", product._id)).collect()) {
       const w = byId.get(b.warehouseId);
-      if (!w || b.onHand <= 0) continue;
+      const uncounted = Boolean(b.uncounted);
+      if (!w || (b.onHand <= 0 && !uncounted)) continue;
       const owner = w.ownerUserId ?? null;
       if (owner && !activeSupplier.has(owner)) continue;
       const offer = offerOf(owner);
-      offer.onHand += b.onHand;
-      offer.locations.push({ warehouseId: w._id, name: w.name, kind: w.kind ?? "warehouse", location: w.location ?? "", onHand: b.onHand });
+      offer.onHand += Math.max(b.onHand, 0);
+      offer.uncounted = offer.uncounted || uncounted;
+      offer.locations.push({ warehouseId: w._id, name: w.name, kind: w.kind ?? "warehouse", location: w.location ?? "", onHand: Math.max(b.onHand, 0), uncounted });
     }
     return [...offers.values()].sort(
       (a, b) => (a.costMinor ?? Infinity) - (b.costMinor ?? Infinity) || b.onHand - a.onHand || a.name.localeCompare(b.name)
@@ -339,6 +370,7 @@ export const supplyOverview = query({
         lowestCostMinor: cheapest?.costMinor ?? null,
         suppliers: offers.filter((o) => o.supplierUserId !== null).length,
         onHand: offers.reduce((s, o) => s + o.onHand, 0),
+        uncounted: offers.some((o) => o.uncounted),
         offers
       });
     }

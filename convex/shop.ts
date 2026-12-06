@@ -640,7 +640,8 @@ export const orderOptions = query({
           ...o,
           // Margin per piece at the customer's price, when the cost is in the order's currency.
           marginMinor: o.costMinor !== null && o.currency === order.currency ? i.unitPriceMinor - o.costMinor : null,
-          enough: o.onHand >= i.quantity
+          // In stock with no count given: taken as enough.
+          enough: o.onHand >= i.quantity || o.uncounted
         }))
       });
     }

@@ -33,7 +33,7 @@ async function setup() {
   await asOwner.mutation(api.staff.grantAccess, { tenantId, email: "dist@acme.ug", role: "distributor" });
   const row = (await asOwner.query(api.staff.listStaff, { tenantId })).find((s) => s.email === "dist@acme.ug")!;
   await asOwner.mutation(api.staff.setBrands, { membershipId: row.membershipId, brands: ["deye"] });
-  return { t, tenantId, productId, dist: t.withIdentity({ subject: user.subject }) };
+  return { t, tenantId, productId, owner: asOwner, dist: t.withIdentity({ subject: user.subject }) };
 }
 
 describe("supplier stock: the In stock box on an item", () => {
@@ -63,6 +63,33 @@ describe("supplier stock: the In stock box on an item", () => {
     // Unticked: none anywhere.
     await dist.mutation(api.suppliers.setMyItemStock, { productId, inStock: false, places: [] });
     expect(await stock()).toEqual({ [shop]: 0, [store]: 0 });
+  });
+
+  test("in stock with no quantity: the place is listed, the count stays empty", async () => {
+    const { tenantId, productId, owner, dist } = await setup();
+    const { locationId: shop } = await dist.mutation(api.suppliers.saveLocation, { tenantId, name: "Shop", kind: "shop", location: "Kampala Road", active: true });
+    const { locationId: store } = await dist.mutation(api.suppliers.saveLocation, { tenantId, name: "Store", kind: "warehouse", location: "Jinja", active: true });
+    const mine = async () => (await dist.query(api.brandCatalogue.myProducts, { tenantId })).products[0];
+
+    await dist.mutation(api.suppliers.setMyItemStock, { productId, inStock: true, places: [{ locationId: shop }, { locationId: store, onHand: 3 }] });
+    expect((await mine()).myStock).toEqual({ [shop]: 0, [store]: 3 });
+    expect((await mine()).myUncounted).toEqual([shop]);
+    // The super admin sees the shop as in stock, not counted.
+    const row = (await owner.query(api.suppliers.supplyOverview, { tenantId })).products[0];
+    expect(row.uncounted).toBe(true);
+    expect(row.onHand).toBe(3);
+    expect(row.offers[0].locations.find((l) => l.warehouseId === shop)).toMatchObject({ onHand: 0, uncounted: true });
+    // Same again changes nothing.
+    expect(await dist.mutation(api.suppliers.setMyItemStock, { productId, inStock: true, places: [{ locationId: shop }, { locationId: store, onHand: 3 }] })).toEqual({ changed: false });
+
+    // Giving a count clears the mark; unticking clears everything.
+    await dist.mutation(api.suppliers.setMyItemStock, { productId, inStock: true, places: [{ locationId: shop, onHand: 2 }] });
+    expect((await mine()).myUncounted).toEqual([]);
+    expect((await mine()).myStock).toEqual({ [shop]: 2, [store]: 0 });
+    await dist.mutation(api.suppliers.setMyItemStock, { productId, inStock: true, places: [{ locationId: store }] });
+    await dist.mutation(api.suppliers.setMyItemStock, { productId, inStock: false, places: [] });
+    expect((await mine()).myUncounted).toEqual([]);
+    expect((await mine()).myStock).toEqual({ [shop]: 0, [store]: 0 });
   });
 
   test("only the supplier's own open places", async () => {

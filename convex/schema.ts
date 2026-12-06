@@ -391,6 +391,8 @@ export default defineSchema({
     productId: v.id("products"),
     warehouseId: v.id("warehouses"),
     onHand: v.number(),
+    // A supplier ticked In stock here without giving how many: in stock, pieces not counted.
+    uncounted: v.optional(v.boolean()),
     updatedAt: v.number()
   })
     .index("by_tenant", ["tenantId"])

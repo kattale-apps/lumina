@@ -294,7 +294,8 @@ async function unitsInStock(ctx: QueryCtx, tenantId: Id<"tenants">) {
   const stock = new Map<string, number>();
   const add = (productId: string, units: number) => stock.set(productId, (stock.get(productId) ?? 0) + units);
   for (const b of await ctx.db.query("stockBalances").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).take(5000)) {
-    if (open.has(b.warehouseId)) add(b.productId, b.onHand);
+    // In stock with no count given counts as enough of it.
+    if (open.has(b.warehouseId)) add(b.productId, b.uncounted ? Infinity : b.onHand);
   }
   const now = Date.now();
   const holds = await ctx.db

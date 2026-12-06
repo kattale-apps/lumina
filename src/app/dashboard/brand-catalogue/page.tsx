@@ -175,11 +175,14 @@ function blankRow(open: Location[], canAdd: boolean, taken: string[] = []): Stoc
   return { key: ++rowKey, locationId: free ? free.id : canAdd ? "new" : "", pieces: "", newName: "", newWhere: "", newKind: "warehouse" };
 }
 
-/** The box as it stands: ticked, with a line per place, when the item has pieces anywhere. */
-function stockState(myStock: Record<string, number>, open: Location[], canAdd: boolean): StockState {
+/**
+ * The box as it stands: ticked, with a line per place, when the item is in stock anywhere (a
+ * place in stock with no count given has an empty quantity).
+ */
+function stockState(myStock: Record<string, number>, open: Location[], canAdd: boolean, uncounted: string[] = []): StockState {
   const rows = open
-    .filter((l) => (myStock[l.id] ?? 0) > 0)
-    .map((l) => ({ ...blankRow(open, canAdd), locationId: l.id as string, pieces: String(myStock[l.id]) }));
+    .filter((l) => (myStock[l.id] ?? 0) > 0 || uncounted.includes(l.id))
+    .map((l) => ({ ...blankRow(open, canAdd), locationId: l.id as string, pieces: (myStock[l.id] ?? 0) > 0 ? String(myStock[l.id]) : "" }));
   return rows.length ? { inStock: true, rows } : { inStock: false, rows: [blankRow(open, canAdd)] };
 }
 
@@ -193,8 +196,10 @@ function checkStock(state: StockState, open: Location[]) {
     if (r.locationId === "new" && (!r.newName.trim() || !r.newWhere.trim())) throw new Error("New warehouse or shop: enter its name and where it is.");
     if (r.locationId !== "new" && seen.has(r.locationId)) throw new Error(`${name} is listed twice.`);
     seen.add(r.locationId);
+    // The quantity is optional: empty means in stock, how many not given.
+    if (!r.pieces.trim()) continue;
     const n = Number(r.pieces.replace(/,/g, "").trim());
-    if (!r.pieces.trim() || !Number.isInteger(n) || n < 1) throw new Error(`${name}: enter the quantity, a whole number of 1 or more.`);
+    if (!Number.isInteger(n) || n < 1) throw new Error(`${name}: the quantity must be a whole number of 1 or more, or leave it empty.`);
   }
 }
 
@@ -207,7 +212,7 @@ async function saveStock(
   tenantId: Id<"tenants">,
   productId: Id<"products">,
   saveLocation: (a: { tenantId: Id<"tenants">; name: string; kind: "warehouse" | "shop"; location: string; active: boolean }) => Promise<{ locationId: Id<"warehouses"> }>,
-  setItemStock: (a: { productId: Id<"products">; inStock: boolean; places: { locationId: Id<"warehouses">; onHand: number }[] }) => Promise<{ changed: boolean }>
+  setItemStock: (a: { productId: Id<"products">; inStock: boolean; places: { locationId: Id<"warehouses">; onHand?: number }[] }) => Promise<{ changed: boolean }>
 ) {
   const rows: StockRow[] = [];
   let added = false;
@@ -219,7 +224,10 @@ async function saveStock(
       added = true;
     }
   }
-  const places = rows.map((r) => ({ locationId: r.locationId as Id<"warehouses">, onHand: Number(r.pieces.replace(/,/g, "").trim()) }));
+  const places = rows.map((r) => {
+    const raw = r.pieces.replace(/,/g, "").trim();
+    return { locationId: r.locationId as Id<"warehouses">, ...(raw ? { onHand: Number(raw) } : {}) };
+  });
   const { changed } = await setItemStock({ productId, inStock: state.inStock, places });
   return { rows, changed: changed || added };
 }
@@ -244,6 +252,7 @@ function StockPicker({ idPrefix, open, canAdd, value, onChange, hadStock }: {
         <input type="checkbox" checked={value.inStock} onChange={(e) => onChange({ ...value, inStock: e.target.checked })} /> In stock
       </label>
       {!value.inStock && hadStock ? <p className="hint">Saving sets this item to 0 pieces at all your places.</p> : null}
+      {value.inStock ? <p className="hint">Leave the quantity empty if you don&apos;t know how many.</p> : null}
       {value.inStock && open.length === 0 && !canAdd ? (
         <p className="muted">Your team lead has no warehouse or shop yet. Ask them to add one.</p>
       ) : null}
@@ -262,7 +271,7 @@ function StockPicker({ idPrefix, open, canAdd, value, onChange, hadStock }: {
                   </select>
                 </div>
                 <div className="spec-field">
-                  <label htmlFor={`${idPrefix}-qty-${r.key}`}>Quantity (pieces)</label>
+                  <label htmlFor={`${idPrefix}-qty-${r.key}`}>Quantity (pieces, optional)</label>
                   <input id={`${idPrefix}-qty-${r.key}`} inputMode="numeric" value={r.pieces} onChange={(e) => setRow(r.key, { pieces: e.target.value })} />
                 </div>
               </div>
@@ -311,8 +320,8 @@ function SupplyEditor({ tenantId, product, data }: { tenantId: Id<"tenants">; pr
   // Only the supplier themself adds places; a team member uses their team lead's.
   const canAdd = data.supplier?.name === null;
   const [cost, setCostText] = useState(product.myCostMinor !== null ? String(product.myCostMinor / 10 ** data.exponent) : "");
-  const [stock, setStock] = useState<StockState>(() => stockState(product.myStock, open, canAdd));
-  const hadStock = Object.values(product.myStock).some((n) => n > 0);
+  const [stock, setStock] = useState<StockState>(() => stockState(product.myStock, open, canAdd, product.myUncounted));
+  const hadStock = Object.values(product.myStock).some((n) => n > 0) || product.myUncounted.length > 0;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
 
@@ -341,7 +350,7 @@ function SupplyEditor({ tenantId, product, data }: { tenantId: Id<"tenants">; pr
       <h4>Your distribution price and stock</h4>
       <p className="hint">
         Your distribution price: what you charge the app for one piece{data.supplier?.name ? ` (for ${data.supplier.name})` : ""}. Only you and
-        the super admin see it. Tick <strong>In stock</strong> if you have this item, then how many pieces and where.
+        the super admin see it. Tick <strong>In stock</strong> if you have this item, then where (and how many pieces, if you know).
       </p>
       <div className="spec-grid">
         <div className="spec-field">
@@ -775,7 +784,7 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
   const pieces = (p: Product) => Object.values(p.myStock).reduce((s, n) => s + n, 0);
   const shown = data.products.filter((p) =>
     (!onlyOnSale || p.status === "active") &&
-    (!onlyMine || p.myCostMinor !== null || pieces(p) > 0) &&
+    (!onlyMine || p.myCostMinor !== null || pieces(p) > 0 || p.myUncounted.length > 0) &&
     words.every((w) => `${p.name} ${p.brand} ${p.model} ${p.sku} ${p.categoryName}`.toLowerCase().includes(w))
   );
 
@@ -822,7 +831,11 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
                 {data.supplier ? (
                   <span className="record-meta">
                     Your distribution price: {p.myCostMinor === null ? "not given" : money(p.myCostMinor, data.currency, data.exponent)} ·{" "}
-                    {pieces(p) > 0 ? <span className="pill">In stock: {pieces(p)} piece{pieces(p) === 1 ? "" : "s"}</span> : <span className="pill pill-warn">Not in stock</span>}
+                    {pieces(p) > 0 ? (
+                      <span className="pill">In stock: {pieces(p)} piece{pieces(p) === 1 ? "" : "s"}{p.myUncounted.length ? " + more" : ""}</span>
+                    ) : p.myUncounted.length ? (
+                      <span className="pill">In stock</span>
+                    ) : <span className="pill pill-warn">Not in stock</span>}
                   </span>
                 ) : null}
               </div>

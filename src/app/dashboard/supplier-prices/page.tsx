@@ -61,8 +61,8 @@ function ProductOffers({ row, data }: { row: Row; data: Overview }) {
                         ? <>{money(row.shopPriceMinor - o.costMinor, data.currency, data.exponent)} <span className={pct < 0 ? "pill pill-warn" : "muted"}>({pct}%)</span></>
                         : "—"}
                     </td>
-                    <td>{o.onHand}</td>
-                    <td>{o.locations.map((l) => `${l.kind === "shop" ? "🏪" : "🏭"} ${l.name}${l.location ? `, ${l.location}` : ""}: ${l.onHand}`).join("; ") || "—"}</td>
+                    <td>{o.uncounted ? (o.onHand > 0 ? `${o.onHand} + not counted` : "In stock, not counted") : o.onHand}</td>
+                    <td>{o.locations.map((l) => `${l.kind === "shop" ? "🏪" : "🏭"} ${l.name}${l.location ? `, ${l.location}` : ""}: ${l.uncounted && l.onHand === 0 ? "in stock, not counted" : l.onHand}`).join("; ") || "—"}</td>
                   </tr>
                 );
               })}
@@ -130,7 +130,7 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
                     {pct !== null ? <> · margin <span className={pct < 0 ? "pill pill-warn" : ""}>{pct}%</span></> : null}
                   </span>
                   <span className="record-meta">
-                    {r.suppliers} supplier{r.suppliers === 1 ? "" : "s"} · {r.onHand} piece{r.onHand === 1 ? "" : "s"} in stock
+                    {r.suppliers} supplier{r.suppliers === 1 ? "" : "s"} · {r.uncounted && r.onHand === 0 ? "in stock, not counted" : `${r.onHand} piece${r.onHand === 1 ? "" : "s"} in stock${r.uncounted ? " + some not counted" : ""}`}
                   </span>
                 </div>
                 <div className="record-actions">
