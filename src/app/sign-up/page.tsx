@@ -17,6 +17,7 @@ import { STILL_SIGNING_IN } from "../../../convex/lib/signup";
 import { normaliseLoginId, type LoginId } from "../../../convex/lib/identifier";
 import { CodeStep, serverMessage } from "@/components/CodeStep";
 import { forgetReferral, pendingReferral, rememberReferral } from "@/lib/referral";
+import { clearPendingCode, readPendingCode } from "@/lib/pendingCode";
 
 /** Where to go after signing up: only paths on this site, defaulting to the shop. */
 function nextPath() {
@@ -46,11 +47,24 @@ function SignUpForm() {
   const [created, setCreated] = useState(false);
   // Set once the code is on its way: the second step, typing it in.
   const [codeFor, setCodeFor] = useState<LoginId | null>(null);
+  // Set when the code screen was brought back after leaving to read the code: when it was sent.
+  const [restoredAt, setRestoredAt] = useState<number | undefined>(undefined);
   const fallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const login = useSavedLogin();
   const status = useQuery(api.access.signUpStatus, {});
   // Until SMS codes are set up, accounts are made with an email address.
   const phoneAllowed = status?.phoneSignUp !== false;
+
+  // Back from reading the code in the inbox (within its 10 minutes): straight to the code screen.
+  // The password is not kept; the code alone finishes the sign-up.
+  useEffect(() => {
+    const pending = readPendingCode();
+    if (pending?.page !== "sign-up") return;
+    setForm((f) => ({ ...f, name: pending.name ?? f.name, login: pending.login.value }));
+    if (pending.ref) setTypedRef(pending.ref);
+    setRestoredAt(pending.sentAt);
+    setCodeFor(pending.login);
+  }, []);
 
   // If the page is left normally, the hard-navigation fallback must not fire afterwards.
   useEffect(() => () => clearTimeout(fallback.current), []);
@@ -71,7 +85,8 @@ function SignUpForm() {
         return;
       } catch (e) {
         const text = e instanceof ConvexError && typeof e.data === "string" ? e.data : "";
-        if (text !== STILL_SIGNING_IN || attempt >= 12) throw e;
+        // Just after the code, the new sign-in can take a few seconds to reach the server.
+        if (text !== STILL_SIGNING_IN || attempt >= 20) throw e;
         await new Promise((resolve) => setTimeout(resolve, 600));
       }
     }
@@ -113,6 +128,7 @@ function SignUpForm() {
       await finish(id);
       return;
     }
+    setRestoredAt(undefined);
     setCodeFor(id);
     setBusy(false);
   }
@@ -125,7 +141,7 @@ function SignUpForm() {
     setBusy(true);
     try {
       await attachDetails(id);
-      await login.afterSuccess({ email: id.value, password: form.password }).catch(() => undefined);
+      if (form.password) await login.afterSuccess({ email: id.value, password: form.password }).catch(() => undefined);
     } catch (e) {
       setMessage(e instanceof ConvexError && typeof e.data === "string" && e.data !== STILL_SIGNING_IN ? e.data : t("signup.finishFailed"));
       setBusy(false);
@@ -148,10 +164,19 @@ function SignUpForm() {
           return result.signingIn;
         }}
         onResend={async () => {
+          // Brought back after leaving: a new code needs the password, which is not kept.
+          if (!form.password) {
+            clearPendingCode();
+            setCodeFor(null);
+            setMessage(t("otp.passwordAgain"));
+            return false;
+          }
           const result = await passwordSignIn(id);
           if (result.signingIn) await finish(id);
         }}
         onChange={() => { setCodeFor(null); setMessage(""); }}
+        remember={{ page: "sign-up", name: form.name.trim() || undefined, ref: typedCode || undefined, next: nextPath() }}
+        sentAt={restoredAt}
       />
     );
   }

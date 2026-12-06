@@ -53,6 +53,12 @@ describe("customer sign-up", () => {
     expect(await t.run((ctx) => ctx.db.query("customerAccounts").collect())).toHaveLength(0);
   });
 
+  test("right after the code, a sign-in not yet through means wait, not 'sign in first'", async () => {
+    const t = await setup();
+    await expect(t.mutation(api.shop.registerCustomer, { ...details, email: "tom@mail.com" })).rejects.toThrow(STILL_SIGNING_IN);
+    await expect(t.mutation(api.shop.registerCustomer, details)).rejects.toThrow("Please sign in first.");
+  });
+
   test("the email is optional, so older callers keep working", async () => {
     const t = await setup();
     const tom = await registerUser(t, "tom@mail.com");

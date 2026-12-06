@@ -6,7 +6,8 @@ import type { Id } from "./_generated/dataModel";
 import { saveAccountProfile } from "./lib/accountSetup";
 import { PHONE_NEEDED, requesterAccount } from "./lib/requester";
 import { displayLoginId, normaliseLoginId } from "./lib/identifier";
-import { MAX_CODES_PER_HOUR, SENDING_NOT_SET_UP, SEND_FAILED_SMS, TOO_MANY_CODES, generateOtp, sendOtp } from "./lib/otp";
+import { MAX_CODES_PER_HOUR, SENDING_NOT_SET_UP, SEND_FAILED_SMS, TOO_MANY_CODES, generateOtp, maskPhone, sendOtp } from "./lib/otp";
+import { describeDeliveryReport } from "./smsReports";
 import schema from "./schema";
 import { PENDING_SIGN_UP_MS } from "./verification";
 
@@ -61,6 +62,35 @@ describe("sign-up codes", () => {
     const fetcher = vi.fn(async (..._: unknown[]) => new Response(JSON.stringify(refused), { status: 201 }));
     await expect(sendOtp("+256772123456", "1", { env: { AFRICASTALKING_USERNAME: "u", AFRICASTALKING_API_KEY: "k" }, fetcher: fetcher as never })).rejects.toThrow(SEND_FAILED_SMS);
     await expect(sendOtp("tom@mail.com", "1", { env: {}, fetcher: fetcher as never })).rejects.toThrow(SENDING_NOT_SET_UP);
+  });
+
+  test("each SMS sent is logged with its id and cost, never the whole number or the code", async () => {
+    const ok = { SMSMessageData: { Recipients: [{ statusCode: 101, status: "Success", messageId: "ATXid_1", cost: "UGX 25.0000", number: "+256772123456" }] } };
+    const fetcher = vi.fn(async (..._: unknown[]) => new Response(JSON.stringify(ok), { status: 201 }));
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      await sendOtp("+256772123456", "654321", { env: { AFRICASTALKING_USERNAME: "u", AFRICASTALKING_API_KEY: "k" }, fetcher: fetcher as never });
+      const lines = log.mock.calls.map((c) => String(c[0])).join(" | ");
+      expect(lines).toContain("ATXid_1");
+      expect(lines).toContain("UGX 25.0000");
+      expect(lines).toContain(maskPhone("+256772123456"));
+      expect(lines).not.toContain("+256772123456");
+      expect(lines).not.toContain("654321");
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
+describe("SMS delivery reports", () => {
+  test("a report names the network and the reason, with the number shortened", () => {
+    expect(maskPhone("+256772123456")).toBe("+25677***456");
+    const line = describeDeliveryReport({ id: "ATXid_1", status: "Rejected", phoneNumber: "+256772123456", networkCode: "64110", failureReason: "DoNotDisturbRejection" });
+    expect(line).toContain("ATXid_1");
+    expect(line).toContain("MTN Uganda 64110");
+    expect(line).toContain("Rejected");
+    expect(line).toContain("DoNotDisturbRejection");
+    expect(line).not.toContain("+256772123456");
   });
 });
 

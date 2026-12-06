@@ -13,6 +13,7 @@ import { api } from "../../../convex/_generated/api";
 import { DraftNotice, LanguagePicker, Rich, useT } from "@/lib/i18n";
 import { CodeStep, serverMessage } from "@/components/CodeStep";
 import { takeContinue } from "@/lib/continueAfterSignIn";
+import { clearPendingCode, readPendingCode } from "@/lib/pendingCode";
 import { normaliseLoginId, type LoginId } from "../../../convex/lib/identifier";
 
 function SignInForm() {
@@ -45,6 +46,22 @@ function SignInForm() {
 
   // Set when the account still has to be confirmed with a code sent to its email or phone.
   const [codeFor, setCodeFor] = useState<{ id: LoginId; details: SavedLogin } | null>(null);
+  // Set when a code screen was brought back after leaving to read the code: when it was sent.
+  const [restoredAt, setRestoredAt] = useState<number | undefined>(undefined);
+  const [resumeReset, setResumeReset] = useState<{ id: LoginId; sentAt: number } | undefined>(undefined);
+
+  // Back from reading the code in the inbox (within its 10 minutes): straight to the code screen.
+  // The password is not kept; the code alone confirms the account or resets the password.
+  useEffect(() => {
+    const pending = readPendingCode();
+    if (pending?.page === "sign-in") {
+      setRestoredAt(pending.sentAt);
+      setCodeFor({ id: pending.login, details: { email: pending.login.value, password: "" } });
+    } else if (pending?.page === "reset") {
+      setResumeReset({ id: pending.login, sentAt: pending.sentAt });
+      setForgot(pending.login.value);
+    }
+  }, []);
 
   /** Signs in (or up). True when signed in; false when a code was sent to confirm the account first. */
   async function attempt(details: SavedLogin, flow: "signIn" | "signUp") {
@@ -62,6 +79,7 @@ function SignInForm() {
       // Stay on "Please wait…" until the redirect to the workspace happens.
       return;
     }
+    setRestoredAt(undefined);
     setCodeFor({ id: normaliseLoginId(details.email)!, details });
     setBusy(false);
   }
@@ -105,6 +123,7 @@ function SignInForm() {
     try {
       const signedIn = await attempt(saved, "signIn");
       if (!signedIn && normaliseLoginId(saved.email)) {
+        setRestoredAt(undefined);
         setCodeFor({ id: normaliseLoginId(saved.email)!, details: saved });
         setBusy(false);
       }
@@ -126,13 +145,23 @@ function SignInForm() {
         login={id}
         onVerify={async (code) => {
           const result = await signIn("password", { email: id.value, code, flow: "email-verification" });
-          if (result.signingIn) await login.afterSuccess(details);
+          if (result.signingIn && details.password) await login.afterSuccess(details);
           return result.signingIn;
         }}
         onResend={async () => {
+          // Brought back after leaving: a new code needs the password, which is not kept.
+          if (!details.password) {
+            clearPendingCode();
+            setCodeFor(null);
+            setEmail(details.email);
+            setMessage(t("otp.passwordAgain"));
+            return false;
+          }
           if (await attempt(details, "signIn")) await login.afterSuccess(details);
         }}
         onChange={() => { setCodeFor(null); setMessage(""); setEmail(details.email); }}
+        remember={{ page: "sign-in" }}
+        sentAt={restoredAt}
       />
     );
   }
@@ -141,7 +170,8 @@ function SignInForm() {
     return (
       <ForgotPassword
         startWith={forgot}
-        onBack={() => { setForgot(null); setMessage(""); }}
+        resume={resumeReset}
+        onBack={() => { setForgot(null); setResumeReset(undefined); setMessage(""); }}
         onSignedIn={async (details) => {
           await login.afterSuccess(details).catch(() => undefined);
           // The workspace redirect happens once the new session is in use.
@@ -267,10 +297,13 @@ function SignInForm() {
  */
 function ForgotPassword({
   startWith,
+  resume,
   onBack,
   onSignedIn
 }: {
   startWith: string;
+  /** A reset code screen brought back after leaving to read the code. */
+  resume?: { id: LoginId; sentAt: number };
   onBack: () => void;
   onSignedIn: (details: SavedLogin) => Promise<void>;
 }) {
@@ -278,7 +311,7 @@ function ForgotPassword({
   const { signIn } = useAuthActions();
   const care = useQuery(api.estimator.customerCare, {});
   const [typed, setTyped] = useState(startWith);
-  const [sentTo, setSentTo] = useState<LoginId | null>(null);
+  const [sentTo, setSentTo] = useState<LoginId | null>(resume?.id ?? null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -320,6 +353,8 @@ function ForgotPassword({
         }}
         onResend={() => send(id)}
         onChange={() => { setSentTo(null); setMessage(""); }}
+        remember={{ page: "reset" }}
+        sentAt={id === resume?.id ? resume.sentAt : undefined}
       />
     );
   }

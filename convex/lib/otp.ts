@@ -137,15 +137,27 @@ async function sendSms(to: string, code: string, purpose: OtpPurpose, env: Env, 
   }
   const raw = await response.text().catch(() => "");
   // Africa's Talking answers 201 with a status per recipient: 100 processed, 101 sent, 102 queued.
-  let accepted = false;
+  let recipients: SmsRecipient[] = [];
   try {
-    const recipients = JSON.parse(raw)?.SMSMessageData?.Recipients ?? [];
-    accepted = recipients.some((r: { statusCode?: number }) => [100, 101, 102].includes(Number(r.statusCode)));
+    recipients = JSON.parse(raw)?.SMSMessageData?.Recipients ?? [];
   } catch {
-    accepted = false;
+    recipients = [];
   }
+  const accepted = recipients.some((r) => [100, 101, 102].includes(Number(r.statusCode)));
   if (!response.ok || !accepted) {
-    console.error(`Africa's Talking refused the SMS (${response.status}): ${raw}`);
+    console.error(`Africa's Talking refused the SMS to ${maskPhone(to)} (${response.status}): ${raw.split(to).join(maskPhone(to))}`);
     throw new ConvexError(SEND_FAILED_SMS);
   }
+  // Accepted is not delivered: the network can still drop it. The message id ties this line to
+  // the delivery report Africa's Talking posts later (convex/http.ts, /sms/delivery-report).
+  for (const r of recipients) {
+    console.log(`SMS code to ${maskPhone(to)}: ${r.status ?? "?"} (status ${r.statusCode ?? "?"}), id ${r.messageId ?? "?"}, cost ${r.cost ?? "?"}`);
+  }
+}
+
+type SmsRecipient = { statusCode?: number; status?: string; messageId?: string; cost?: string };
+
+/** A phone number for the logs: enough to tell the network (+25677…, +25678…) without the whole number. */
+export function maskPhone(phone: string) {
+  return phone.length > 9 ? `${phone.slice(0, 6)}***${phone.slice(-3)}` : "***";
 }

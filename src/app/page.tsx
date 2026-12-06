@@ -11,6 +11,12 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { useStaffRole } from "@/components/StaffFrame";
 import { DraftNotice, LanguagePicker, Rich, useT } from "@/lib/i18n";
 import { rememberContinue, signUpHref } from "@/lib/continueAfterSignIn";
+import { loadedAtHome, pendingCodeHref, readPendingCode } from "@/lib/pendingCode";
+
+// Whether this page load has already looked for a code screen to go back to. Only a load that
+// opens at the home page looks, once: someone who leaves the code screen for the home page on
+// purpose is not sent back.
+let pendingCodeChecked = false;
 
 export default function HomePage() {
   // Without a backend there is no account to look up, so everyone gets the public page.
@@ -26,11 +32,20 @@ function AccountAwareHome() {
   const router = useRouter();
   const me = useQuery(api.shop.myAccount, {});
   const staffRole = useStaffRole();
-  const { isAuthenticated } = useConvexAuth();
+  const { isLoading, isAuthenticated } = useConvexAuth();
   const status = useQuery(api.access.signUpStatus, {});
   useEffect(() => {
     if (staffRole) router.replace("/dashboard");
   }, [staffRole, router]);
+  // Left the app to read a sign-up or reset code (the app reopens here): back to the code
+  // screen while the code is still good.
+  useEffect(() => {
+    if (isLoading || pendingCodeChecked) return;
+    pendingCodeChecked = true;
+    if (isAuthenticated || !loadedAtHome()) return;
+    const pending = readPendingCode();
+    if (pending) router.replace(pendingCodeHref(pending));
+  }, [isLoading, isAuthenticated, router]);
   if (staffRole || (me?.signedIn && staffRole === undefined)) return null;
   if (me?.signedIn && me.account) return <CustomerHome name={me.account.name} />;
   // Before signing in only the shop is open; the other tiles go through sign-up first.

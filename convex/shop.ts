@@ -72,6 +72,9 @@ export const registerCustomer = mutation({
   args: { name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()), ref: v.optional(v.string()) },
   handler: async (ctx: MutationCtx, args) => {
     const viewer = await findViewerProfile(ctx);
+    // Just after the code is typed, the new sign-in can take a moment to reach the server. The
+    // sign-up form (which sends `email`) waits and tries again on STILL_SIGNING_IN.
+    if (!viewer?.profile && args.email !== undefined) throw new ConvexError(STILL_SIGNING_IN);
     if (!viewer?.profile || viewer.profile.status !== "active") throw new ConvexError("Please sign in first.");
     // `email` is the login the form signed up with: an email address or a +256 phone number.
     if (args.email !== undefined) {
