@@ -1,5 +1,6 @@
 "use client";
 
+import { RequireAccount } from "@/components/RequireAccount";
 import { PUBLIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -81,7 +82,7 @@ function money(minor: number, exponent: number, currency: string) {
 
 export default function EstimatePage() {
   if (!process.env.NEXT_PUBLIC_CONVEX_URL) return <Unavailable />;
-  return <Estimator />;
+  return <RequireAccount><Estimator /></RequireAccount>;
 }
 
 function Unavailable() {

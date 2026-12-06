@@ -1,5 +1,6 @@
 "use client";
 
+import { RequireAccount } from "@/components/RequireAccount";
 import { PUBLIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
@@ -46,9 +47,11 @@ const filled = (d: Draft) => Boolean(d.type && (Object.values(d.specs).some((v) 
 export default function RequestItemPage() {
   if (!process.env.NEXT_PUBLIC_CONVEX_URL) return null;
   return (
-    <PublicShell>
-      <RequestItem />
-    </PublicShell>
+    <RequireAccount>
+      <PublicShell>
+        <RequestItem />
+      </PublicShell>
+    </RequireAccount>
   );
 }
 

@@ -12,6 +12,7 @@ import { useConvex, useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { DraftNotice, LanguagePicker, Rich, useT } from "@/lib/i18n";
 import { CodeStep, serverMessage } from "@/components/CodeStep";
+import { takeContinue } from "@/lib/continueAfterSignIn";
 import { normaliseLoginId, type LoginId } from "../../../convex/lib/identifier";
 
 function SignInForm() {
@@ -35,7 +36,8 @@ function SignInForm() {
 
   // Covers both a successful sign-in and arriving here already signed in.
   useEffect(() => {
-    if (isAuthenticated) router.replace("/dashboard");
+    // Back to where a page sent them to sign up (the shop basket, a check), otherwise their home.
+    if (isAuthenticated) router.replace(takeContinue() ?? "/dashboard");
   }, [isAuthenticated, router]);
 
   // "Forgot password": set to the email or number to start the reset with.

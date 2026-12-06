@@ -1,5 +1,6 @@
 "use client";
 
+import { RequireAccount } from "@/components/RequireAccount";
 import { PUBLIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -30,7 +31,7 @@ function message(error: unknown, fallback: string) {
 
 export default function UpgradeCheckPage() {
   if (!process.env.NEXT_PUBLIC_CONVEX_URL) return <Unavailable />;
-  return <UpgradeCheck />;
+  return <RequireAccount><UpgradeCheck /></RequireAccount>;
 }
 
 function Unavailable() {

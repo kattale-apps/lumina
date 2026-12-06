@@ -109,6 +109,7 @@ export const en = {
   "otp.resent": "A new code is on its way. Only the newest code works.",
   "otp.resendFailed": "We could not send a new code. Try again in a minute.",
   "otp.change": "Change email or phone number",
+  "shop.signUpToOrder": "Browse freely. To add items to your basket, create a free account: we keep your basket for you while you sign up.",
   "auth.noAccount": "There is no account with this email or phone number. Check it, or [register for a new account].",
   "auth.noAccountClosed": "There is no account with this email or phone number. If you work with us, ask your administrator to invite you.",
   "auth.wrongPassword": "That password is not right for this account. Try again, or [reset your password] with a code.",

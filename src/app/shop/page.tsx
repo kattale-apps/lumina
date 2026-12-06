@@ -11,6 +11,8 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { hasPendingRequests } from "@/lib/pendingRequests";
 import { readPendingEstimate } from "@/lib/pendingEstimate";
+import { clearPendingCart, readPendingCart, savePendingCart } from "@/lib/pendingCart";
+import { rememberContinue, signUpHref, takeContinue } from "@/lib/continueAfterSignIn";
 import { useRouter } from "next/navigation";
 import { useT } from "@/lib/i18n";
 import { Pager, pageFor } from "@/components/Pager";
@@ -168,6 +170,25 @@ function Shop() {
   const [known, setKnown] = useState<Record<string, Detail>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
+  // Decided 2026-12-06: anyone may browse, but adding to the basket needs an account. The basket
+  // and the view are kept while they sign up, and restored when they come back.
+  const { isAuthenticated } = useConvexAuth();
+  const signUpState = useQuery(api.access.signUpStatus, {});
+  const router = useRouter();
+  const mustSignUp = !isAuthenticated && signUpState?.publicSignUpOpen === true;
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const saved = readPendingCart();
+    if (!saved) return;
+    clearPendingCart();
+    takeContinue();
+    setCart(saved.cart);
+    setPart(saved.part);
+    setBrand(saved.brand);
+    setSearch(saved.search);
+    setPaging({ key: `${saved.search.trim().toLowerCase()}|${saved.part}|${saved.brand}`, page: saved.page });
+    if (Object.keys(saved.cart).length > 0) setCartOpen(true);
+  }, [isAuthenticated]);
   // A brand's storefront link (/shop?brand=Deye) opens the shop on that brand.
   const [linkedBrand] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("brand") ?? ""));
   useEffect(() => {
@@ -244,6 +265,18 @@ function Shop() {
   const total = lines.reduce((sum, l) => sum + (l.d.priceMinor ?? 0) * l.qty, 0);
   const currency = lines[0]?.d.currency ?? "";
 
+  /** Adds an item, or (signed out) keeps the basket and view and goes to create an account first. */
+  function addItem(id: string) {
+    if (mustSignUp) {
+      savePendingCart({ cart: { ...cart, [id]: cart[id] ?? 1 }, part, brand, search, page });
+      rememberContinue("/shop");
+      router.push(signUpHref("/shop"));
+      return;
+    }
+    setPlaced(null);
+    setCart((c) => ({ ...c, [id]: c[id] ?? 1 }));
+  }
+
   /** After a filter or page change, bring the first product into view (not the top of the page). */
   function toProducts() {
     requestAnimationFrame(() => document.getElementById("shop-products")?.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -316,6 +349,7 @@ function Shop() {
         {brand ? t("shop.brandStore", { brand }) : t("shop.title")}
       </h1>
       <p className="muted">{brand ? t("shop.brandStoreIntro", { brand }) : t("shop.intro")}</p>
+      {mustSignUp ? <p className="hint shop-sign-up-note">{t("shop.signUpToOrder")}</p> : null}
 
       {placed ? (
         <>
@@ -403,7 +437,7 @@ function Shop() {
                               <button type="button" className="chip" aria-label={t("shop.more", { name: `${p.brand} ${p.name}` })} onClick={() => setCart((c) => ({ ...c, [p.id]: Math.min(1000, c[p.id] + 1) }))}>+</button>
                             </div>
                           ) : (
-                            <button type="button" className="button button-small" onClick={() => { setPlaced(null); setCart((c) => ({ ...c, [p.id]: 1 })); }}>
+                            <button type="button" className="button button-small" onClick={() => addItem(p.id)}>
                               {t("shop.add")}
                             </button>
                           )
@@ -426,7 +460,7 @@ function Shop() {
           brandColour={brandColour}
           logoOf={logoOf}
           onClose={() => setDetailId(null)}
-          onAdd={() => { setPlaced(null); setCart((c) => ({ ...c, [detailId]: c[detailId] ?? 1 })); }}
+          onAdd={() => addItem(detailId)}
         />
       ) : null}
 
@@ -518,7 +552,8 @@ function Gate() {
   const ready = Boolean(me?.signedIn && me.account);
   // Someone who asked for a recommendation before signing up goes to see it; that page attaches it.
   useEffect(() => {
-    if (ready && (hasPendingRequests() || readPendingEstimate())) router.replace("/my-requests");
+    // (Not when they came back to finish a basket: that is restored here.)
+    if (ready && !readPendingCart() && (hasPendingRequests() || readPendingEstimate())) router.replace("/my-requests");
   }, [ready, router]);
 
   if (isLoading || (isAuthenticated && (me === undefined || access === undefined))) return <Page><p className="muted">{t("common.loading")}</p></Page>;

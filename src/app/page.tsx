@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { AppDownload } from "@/components/AppDownload";
 import { CustomerShell } from "@/components/CustomerShell";
 import { SiteFooter } from "@/components/SiteFooter";
 import { useStaffRole } from "@/components/StaffFrame";
 import { DraftNotice, LanguagePicker, Rich, useT } from "@/lib/i18n";
+import { rememberContinue, signUpHref } from "@/lib/continueAfterSignIn";
 
 export default function HomePage() {
   // Without a backend there is no account to look up, so everyone gets the public page.
@@ -25,12 +26,15 @@ function AccountAwareHome() {
   const router = useRouter();
   const me = useQuery(api.shop.myAccount, {});
   const staffRole = useStaffRole();
+  const { isAuthenticated } = useConvexAuth();
+  const status = useQuery(api.access.signUpStatus, {});
   useEffect(() => {
     if (staffRole) router.replace("/dashboard");
   }, [staffRole, router]);
   if (staffRole || (me?.signedIn && staffRole === undefined)) return null;
   if (me?.signedIn && me.account) return <CustomerHome name={me.account.name} />;
-  return <Landing />;
+  // Before signing in only the shop is open; the other tiles go through sign-up first.
+  return <Landing signUpFirst={!isAuthenticated && status?.publicSignUpOpen === true} />;
 }
 
 function CustomerHome({ name }: { name: string }) {
@@ -82,8 +86,16 @@ function CustomerHome({ name }: { name: string }) {
   );
 }
 
-function Landing() {
+/**
+ * The public landing page. With signUpFirst (decided 2026-12-06), every tile but the shop takes a
+ * signed-out visitor to create an account, then on to the tile's page.
+ */
+function Landing({ signUpFirst = false }: { signUpFirst?: boolean }) {
   const t = useT();
+  const go = (path: string) => (signUpFirst ? signUpHref(path) : path);
+  const remember = (path: string) => () => {
+    if (signUpFirst) rememberContinue(path);
+  };
   return (
     <div className="public-bg">
       <main className="shell landing">
@@ -110,28 +122,28 @@ function Landing() {
               <span className="landing-choice-icon" aria-hidden="true">🛒</span>
               <span><strong>{t("home.shopTitle")}</strong><small>{t("home.shopHint")}</small></span>
             </Link>
-            <Link className="landing-choice landing-choice-new" href="/estimate">
+            <Link className="landing-choice landing-choice-new" href={go("/estimate")} onClick={remember("/estimate")}>
               <span className="landing-choice-icon" aria-hidden="true">☀️</span>
               <span>
                 <strong>{t("home.newTitle")}</strong>
                 <small>{t("home.newHint")}</small>
               </span>
             </Link>
-            <Link className="landing-choice landing-choice-existing" href="/estimate/upgrade">
+            <Link className="landing-choice landing-choice-existing" href={go("/estimate/upgrade")} onClick={remember("/estimate/upgrade")}>
               <span className="landing-choice-icon" aria-hidden="true">🔧</span>
               <span>
                 <strong>{t("home.existingTitle")}</strong>
                 <small>{t("home.existingHint")}</small>
               </span>
             </Link>
-            <Link className="landing-choice landing-choice-budget" href="/estimate/budget">
+            <Link className="landing-choice landing-choice-budget" href={go("/estimate/budget")} onClick={remember("/estimate/budget")}>
               <span className="landing-choice-icon" aria-hidden="true">💰</span>
               <span>
                 <strong>{t("home.budgetTitle")}</strong>
                 <small>{t("home.budgetHint")}</small>
               </span>
             </Link>
-            <Link className="landing-choice landing-choice-item" href="/request-item">
+            <Link className="landing-choice landing-choice-item" href={go("/request-item")} onClick={remember("/request-item")}>
               <span className="landing-choice-icon" aria-hidden="true">🔋</span>
               <span>
                 <strong>{t("home.itemTitle")}</strong>

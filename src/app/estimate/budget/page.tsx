@@ -1,5 +1,6 @@
 "use client";
 
+import { RequireAccount } from "@/components/RequireAccount";
 import { PUBLIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -39,9 +40,11 @@ const shortAmount = (n: number) => (n >= 1_000_000 ? `${n / 1_000_000}M` : amoun
 export default function BudgetPage() {
   if (!process.env.NEXT_PUBLIC_CONVEX_URL) return null;
   return (
-    <PublicShell>
-      <BudgetCheck />
-    </PublicShell>
+    <RequireAccount>
+      <PublicShell>
+        <BudgetCheck />
+      </PublicShell>
+    </RequireAccount>
   );
 }
 
