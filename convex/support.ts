@@ -298,7 +298,7 @@ export const reportIssue = mutation({
       `Problem: ${description}`,
       "",
       `Name: ${account.name}`,
-      `Phone: ${account.phone}`,
+      `Phone: ${account.phone ?? order.customerPhone}`,
       `Reference: ${reference(issueId)}`
     ].filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n");
     return { issueId, reference: reference(issueId), whatsapp: sentTo?.number ?? null, sentToName: sentTo?.name ?? null, text };

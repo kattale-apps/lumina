@@ -58,7 +58,7 @@ export const myAccount = query({
       signedIn: true as const,
       email: viewer.profile.email ?? null,
       companyName: tenant?.name ?? null,
-      account: found ? { name: found.account.name, phone: found.account.phone } : null
+      account: found ? { name: found.account.name, phone: found.account.phone ?? null } : null
     };
   }
 });
@@ -68,7 +68,8 @@ export const registerCustomer = mutation({
   // `email` is sent by the sign-up form so details are never attached to a previous account that
   // is still signed in on the same phone while the new one is being switched in.
   // `ref` is the code of the sign-up link the person came through, if any (convex/lib/referral.ts).
-  args: { name: v.string(), phone: v.string(), email: v.optional(v.string()), ref: v.optional(v.string()) },
+  // `phone` is left out when signing up with an email: it is asked for with the first order or request.
+  args: { name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()), ref: v.optional(v.string()) },
   handler: async (ctx: MutationCtx, args) => {
     const viewer = await findViewerProfile(ctx);
     if (!viewer?.profile || viewer.profile.status !== "active") throw new ConvexError("Please sign in first.");
@@ -80,14 +81,14 @@ export const registerCustomer = mutation({
     const tenant = await openCompany(ctx);
     if (!tenant) throw new ConvexError("Customer accounts are not open right now.");
     const name = requireText(args.name, "Name", 100);
-    const phone = validatePhone(args.phone);
+    const phone = args.phone?.trim() ? validatePhone(args.phone) : undefined;
 
     const existing = await ctx.db
       .query("customerAccounts")
       .withIndex("by_user", (q) => q.eq("userId", viewer.profile!._id))
       .first();
     if (existing) {
-      await ctx.db.patch(existing._id, { name, phone });
+      await ctx.db.patch(existing._id, { name, ...(phone ? { phone } : {}) });
       return { ok: true as const };
     }
     await ctx.db.insert("customerAccounts", {

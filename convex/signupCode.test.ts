@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { saveAccountProfile } from "./lib/accountSetup";
+import { PHONE_NEEDED, requesterAccount } from "./lib/requester";
 import { displayLoginId, normaliseLoginId } from "./lib/identifier";
 import { MAX_CODES_PER_HOUR, SENDING_NOT_SET_UP, SEND_FAILED_SMS, TOO_MANY_CODES, generateOtp, sendOtp } from "./lib/otp";
 import schema from "./schema";
@@ -194,5 +195,30 @@ describe("send limit", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("signing up with an email: the phone comes with the first order or request", () => {
+  test("no phone at sign-up; the first request must give one, and it is saved", async () => {
+    const t = convexTest(schema, modules);
+    const tenantId = await setupCompany(t);
+    const owner = await t.run((ctx) => ctx.db.query("userProfiles").first());
+    await t.withIdentity({ subject: `${owner!.authSubject}|s` }).mutation(api.estimator.updateEstimatorSettings, {
+      tenantId, enabled: true, tariffPerKwh: 800, publicSignUp: true
+    });
+    const userId = await startSignUp(t, "tom@mail.com");
+    await t.run((ctx) => saveAccountProfile(ctx, { userId, existingUserId: userId, type: "verification", profile: { email: "tom@mail.com", emailVerified: true } }));
+    const asTom = t.withIdentity({ subject: `${userId}|session` });
+
+    await asTom.mutation(api.shop.registerCustomer, { name: "Tom", email: "tom@mail.com" });
+    expect((await asTom.query(api.shop.myAccount, {})).account).toEqual({ name: "Tom", phone: null });
+
+    const profile = await profileOf(t, userId);
+    await expect(t.run((ctx) => requesterAccount(ctx, tenantId, profile, {}))).rejects.toThrow(PHONE_NEEDED);
+    const account = await t.run((ctx) => requesterAccount(ctx, tenantId, profile, { phone: "0772 123456" }));
+    expect(account!.phone).toBe("0772 123456");
+    // Saved: later requests need no phone.
+    expect((await t.run((ctx) => requesterAccount(ctx, tenantId, profile, {})))!.phone).toBe("0772 123456");
+    expect((await asTom.query(api.shop.myAccount, {})).account).toEqual({ name: "Tom", phone: "0772 123456" });
   });
 });

@@ -297,7 +297,8 @@ a { color: inherit; text-decoration: none; }
 .auth-card > p { margin: 0 0 16px; color: var(--muted); font-size: 15px; line-height: 1.6; }
 .auth-card strong { color: var(--ink); }
 
-.auth-form { display: grid; gap: 8px; margin-top: 22px; }
+/* One column that never grows past the card, whatever is inside (long codes, emails). */
+.auth-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 22px; }
 .auth-form label { margin-top: 8px; font-size: 14px; font-weight: 700; }
 
 .auth-form input {
@@ -316,7 +317,9 @@ a { color: inherit; text-decoration: none; }
 /* Sign-up code: big, spaced digits that are easy to check against the SMS or email */
 .auth-form .auth-code-sent { margin: 0; line-height: 1.5; }
 .auth-form .auth-subtitle { margin: 0; font-size: 20px; }
-.auth-form .auth-code-input { font-size: 28px; font-weight: 700; letter-spacing: 10px; text-align: center; font-variant-numeric: tabular-nums; }
+/* Sized to the 6 digits and allowed to shrink: otherwise the big spaced-out text makes the box
+   wider than a phone screen and pushes the whole card sideways. */
+.auth-form .auth-code-input { width: 100%; min-width: 0; box-sizing: border-box; font-size: 26px; font-weight: 700; letter-spacing: 8px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* Password box with a show/hide eye inside its right edge */
 .password-box { position: relative; display: grid; }

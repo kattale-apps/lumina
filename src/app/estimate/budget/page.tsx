@@ -147,7 +147,7 @@ function BudgetCheck() {
   /** The request as a WhatsApp message to the company, in English for the team. */
   function whatsappMessage(requestId: string, systemTitle: string | null) {
     if (!result || !config?.enabled) return null;
-    const who = account ?? { name: form.name, phone: form.phone };
+    const who = account ? { name: account.name, phone: account.phone ?? form.phone } : { name: form.name, phone: form.phone };
     const system = allShown(result.match).find((s) => s.key === chosen);
     const appliances = rowsToItems(result.rows).slice(0, 15).map((a) => `• ${a.quantity} × ${a.size ? `${a.name}, ${a.size}` : a.name} (${a.hoursPerDay} h a day)`);
     return [
@@ -188,7 +188,8 @@ function BudgetCheck() {
         items: rowsToItems(result.rows),
         systemKey: chosen === "advice" ? undefined : chosen,
         name: account ? undefined : form.name,
-        phone: account ? undefined : form.phone,
+        // An account made with an email has no phone yet: the one typed here is saved to it.
+        phone: account?.phone ? undefined : form.phone,
         location: form.location,
         website: form.website || undefined
       });
@@ -226,7 +227,7 @@ function BudgetCheck() {
   }
 
   const firstEmpty = account
-    ? (form.location.trim() ? "" : "location")
+    ? (!account.phone && !form.phone.trim() ? "phone" : form.location.trim() ? "" : "location")
     : !form.name.trim() ? "name" : !form.phone.trim() ? "phone" : !form.location.trim() ? "location" : "";
   const glowIf = (field: string) => (firstEmpty === field ? "guide-glow" : undefined);
 
@@ -289,6 +290,12 @@ function BudgetCheck() {
             {account ? (
               <div className="signed-in-request">
                 <strong>{t("estimate.requestingAs", { name: account.name })}</strong>
+                {account.phone ? null : (
+                  <>
+                    <label htmlFor="bq-phone">{t("estimate.phone")}</label>
+                    <input id="bq-phone" className={glowIf("phone")} required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                  </>
+                )}
               </div>
             ) : (
               <>

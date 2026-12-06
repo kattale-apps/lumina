@@ -79,6 +79,8 @@ function UpgradeCheck() {
 
   const signedInCustomer = customer?.signedIn === true;
   const hasCustomerAccount = signedInCustomer && customer.account !== null;
+  // An account made with an email has no phone yet: it is asked for here, and saved to the account.
+  const accountPhone = hasCustomerAccount ? customer.account!.phone : null;
 
   if (config === undefined) return <Shell><p className="muted">{t("common.loading")}</p></Shell>;
   if (!config.enabled) {
@@ -174,7 +176,7 @@ function UpgradeCheck() {
   /** The request as a WhatsApp message to the company, in English for the technician. */
   function whatsappMessage(requestId: string) {
     if (!checked || !config?.enabled) return null;
-    const who = hasCustomerAccount ? customer.account! : { name: contact.name, phone: contact.phone };
+    const who = hasCustomerAccount ? { name: customer.account!.name, phone: accountPhone ?? contact.phone } : { name: contact.name, phone: contact.phone };
     const titles = checked.report.sections.flatMap((s) => s.options).filter((o) => selected.includes(o.key)).map((o) => `• ${o.title}`);
     return [
       `Hello ${config.companyName}, I would like help with my existing solar system.`,
@@ -218,7 +220,7 @@ function UpgradeCheck() {
         optionKeys: selected,
         // The server takes these from the account when signed in, so only send them otherwise.
         name: hasCustomerAccount ? undefined : contact.name,
-        phone: hasCustomerAccount ? undefined : contact.phone,
+        phone: accountPhone ? undefined : contact.phone,
         email: hasCustomerAccount ? undefined : contact.email || undefined,
         location: contact.location,
         website: contact.website || undefined,
@@ -241,7 +243,7 @@ function UpgradeCheck() {
       <Shell>
         <h1>{t("estimate.thanks", { name: (hasCustomerAccount ? customer.account!.name : contact.name).split(" ")[0] })}</h1>
         <p>
-          <Rich text={t("upgrade.thanksText", { phone: hasCustomerAccount ? customer.account!.phone : contact.phone })} />
+          <Rich text={t("upgrade.thanksText", { phone: accountPhone ?? contact.phone })} />
         </p>
         {done.whatsappNumber && done.whatsappText ? <WhatsAppSend number={done.whatsappNumber} text={done.whatsappText} onOpen={() => { if (done.requestId) void opened({ quoteRequestId: done.requestId }); }} /> : null}
         {done.hasAccount ? (
@@ -374,6 +376,12 @@ function UpgradeCheck() {
                 <div className="signed-in-request">
                   <strong>{t("estimate.requestingAs", { name: customer.account!.name })}</strong>
                   {customer.email ? <p className="hint">{customer.email}</p> : null}
+                  {accountPhone ? null : (
+                    <>
+                      <label htmlFor="rq-phone">{t("estimate.phone")}</label>
+                      <input id="rq-phone" required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} />
+                    </>
+                  )}
                   <label htmlFor="rq-loc">{t("upgrade.location")}</label>
                   <input id="rq-loc" required maxLength={200} autoComplete="address-level2" value={contact.location} onChange={(e) => setContact({ ...contact, location: e.target.value })} />
                 </div>

@@ -107,6 +107,10 @@ function SavedCheck() {
   const [result, setResult] = useState<FunctionReturnType<typeof api.estimator.recommend> | null>(null);
   const [failed, setFailed] = useState(false);
   const [location, setLocation] = useState("");
+  // An account made with an email has no phone yet: asked for here, and saved to the account.
+  const me = useQuery(api.shop.myAccount, {});
+  const needsPhone = me?.signedIn === true && me.account !== null && !me.account.phone;
+  const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -133,7 +137,7 @@ function SavedCheck() {
     setBusy(optionKey);
     setError(null);
     try {
-      await submit({ input: saved.input, grid: saved.grid, optionKey, location });
+      await submit({ input: saved.input, grid: saved.grid, optionKey, location, phone: needsPhone ? phone : undefined });
       clearPendingEstimate();
       setSent(true);
     } catch (e) {
@@ -156,6 +160,12 @@ function SavedCheck() {
             <div className="panel-form saved-location">
               <label htmlFor="saved-loc">{t("requests.savedLocation")}</label>
               <input id="saved-loc" required maxLength={200} autoComplete="address-level2" value={location} onChange={(e) => setLocation(e.target.value)} />
+              {needsPhone ? (
+                <>
+                  <label htmlFor="saved-phone">{t("estimate.phone")}</label>
+                  <input id="saved-phone" required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                </>
+              ) : null}
             </div>
           ) : null}
           <div className="option-list">
@@ -177,7 +187,7 @@ function SavedCheck() {
                     </li>
                   ))}
                 </ul>
-                <button type="button" className="button" disabled={busy !== null || !location.trim()} onClick={() => void send(o.key)}>
+                <button type="button" className="button" disabled={busy !== null || !location.trim() || (needsPhone && !phone.trim())} onClick={() => void send(o.key)}>
                   {busy === o.key ? t("common.pleaseWait") : t("requests.savedSend")}
                 </button>
               </article>

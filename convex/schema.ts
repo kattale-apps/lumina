@@ -1118,7 +1118,9 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     userId: v.id("userProfiles"),
     name: v.string(),
-    phone: v.string(),
+    // Missing for someone who signed up with an email: asked for (and saved) with their first
+    // order or request (convex/lib/requester.ts).
+    phone: v.optional(v.string()),
     createdAt: v.number()
   })
     .index("by_user", ["userId"])

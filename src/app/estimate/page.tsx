@@ -154,6 +154,8 @@ function Estimator() {
   const [form, setForm] = useState({ name: "", phone: "", email: "", location: "", website: "" });
   const signedInCustomer = customer?.signedIn === true;
   const hasCustomerAccount = signedInCustomer && customer.account !== null;
+  // An account made with an email has no phone yet: it is asked for here, and saved to the account.
+  const accountPhone = hasCustomerAccount ? customer.account!.phone : null;
   // After sending: whether the request already went to a signed-in customer account.
   const [done, setDone] = useState<null | { hasAccount: boolean; whatsappText: string | null; whatsappNumber: string | null; requestId: Id<"quoteRequests"> | null }>(null);
 
@@ -334,7 +336,7 @@ function Estimator() {
   /** The request as a WhatsApp message to the company, in English for the technician. */
   function whatsappMessage(requestId: string) {
     if (!result || !config?.enabled) return null;
-    const who = hasCustomerAccount ? customer.account! : { name: form.name, phone: form.phone };
+    const who = hasCustomerAccount ? { name: customer.account!.name, phone: accountPhone ?? form.phone } : { name: form.name, phone: form.phone };
     const fmt = (minor: number | null) => (minor === null ? null : money(minor, result.exponent, result.currency));
     const appliances = (snapshot?.lines ?? []).slice(0, 15).map((l) => `• ${l.quantity} × ${l.name} (${l.hoursPerDay} h a day)`);
     const more = (snapshot?.lines.length ?? 0) > 15 ? [`• …and ${(snapshot?.lines.length ?? 0) - 15} more`] : [];
@@ -385,7 +387,7 @@ function Estimator() {
         // Profile identity is authoritative for signed-in users; never trust editable client fields.
         // The server takes these from the account when signed in, so only send them otherwise.
         name: hasCustomerAccount ? undefined : form.name,
-        phone: hasCustomerAccount ? undefined : form.phone,
+        phone: accountPhone ? undefined : form.phone,
         email: hasCustomerAccount ? undefined : form.email || undefined,
         location: form.location,
         website: form.website || undefined,
@@ -404,7 +406,7 @@ function Estimator() {
   }
 
   const firstEmpty = hasCustomerAccount
-    ? (form.location.trim() ? "" : "location")
+    ? (!accountPhone && !form.phone.trim() ? "phone" : form.location.trim() ? "" : "location")
     : !form.name.trim() ? "name" : !form.phone.trim() ? "phone" : !form.location.trim() ? "location" : "";
   const glowIf = (field: string) => (firstEmpty === field ? "guide-glow" : undefined);
 
@@ -413,7 +415,7 @@ function Estimator() {
       <Shell>
         <h1>{t("estimate.thanks", { name: (hasCustomerAccount ? customer.account!.name : form.name).split(" ")[0] })}</h1>
         <p>
-          <Rich text={t("estimate.thanksText", { phone: hasCustomerAccount ? customer.account!.phone : form.phone })} />
+          <Rich text={t("estimate.thanksText", { phone: accountPhone ?? form.phone })} />
         </p>
         {done.whatsappNumber && done.whatsappText ? <WhatsAppSend number={done.whatsappNumber} text={done.whatsappText} onOpen={() => { if (done.requestId) void opened({ quoteRequestId: done.requestId }); }} /> : null}
         {done.hasAccount ? (
@@ -719,6 +721,12 @@ function Estimator() {
                   <strong>{t("estimate.requestingAs", { name: customer.account!.name })}</strong>
                   {customer.email ? <p className="hint">{customer.email}</p> : null}
                   <p className="hint">{t("estimate.accountUsed")}</p>
+                  {accountPhone ? null : (
+                    <>
+                      <label htmlFor="rq-phone">{t("estimate.phone")}</label>
+                      <input id="rq-phone" className={glowIf("phone")} required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                    </>
+                  )}
                   <label htmlFor="rq-loc">{t("estimate.location")}</label>
                   <input id="rq-loc" className={glowIf("location")} required maxLength={200} autoComplete="address-level2" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
                 </div>

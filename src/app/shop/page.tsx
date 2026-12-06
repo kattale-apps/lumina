@@ -309,10 +309,11 @@ function Shop() {
         deliveryLocation: location,
         note: note || undefined,
         name: account ? undefined : guest.name,
-        phone: account ? undefined : guest.phone,
+        // An account made with an email has no phone yet: the one typed here is saved to it.
+        phone: account?.phone ? undefined : guest.phone,
         website: guest.website || undefined
       });
-      const who = account ?? guest;
+      const who = account ? { name: account.name, phone: account.phone ?? guest.phone } : guest;
       const text = sent.orderId
         ? [
             `Hello ${data!.companyName}, I have placed an order:`,
@@ -500,6 +501,12 @@ function Shop() {
                 ))}
               </ul>
               <p className="stat-value">{t("shop.total", { amount: money(total, data.exponent, currency) })}</p>
+              {account && !account.phone ? (
+                <>
+                  <label htmlFor="o-phone">{t("estimate.phone")}</label>
+                  <input id="o-phone" required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={guest.phone} onChange={(e) => setGuest({ ...guest, phone: e.target.value })} />
+                </>
+              ) : null}
               {account ? null : (
                 <>
                   <label htmlFor="o-name">{t("estimate.yourName")}</label>

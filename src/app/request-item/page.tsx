@@ -130,7 +130,7 @@ function RequestItem() {
 
   function whatsappMessage(requestId: string, items: RequestItem[]) {
     if (!hints?.open) return null;
-    const who = account ?? { name: form.name, phone: form.phone };
+    const who = account ? { name: account.name, phone: account.phone ?? form.phone } : { name: form.name, phone: form.phone };
     return [
       `Hello ${hints.companyName}, please send me prices for these items:`,
       "",
@@ -159,7 +159,8 @@ function RequestItem() {
       const sent = await submit({
         items,
         name: account ? undefined : form.name,
-        phone: account ? undefined : form.phone,
+        // An account made with an email has no phone yet: the one typed here is saved to it.
+        phone: account?.phone ? undefined : form.phone,
         location: form.location,
         website: form.website || undefined
       });
@@ -199,7 +200,7 @@ function RequestItem() {
   }
 
   const firstEmpty = account
-    ? (form.location.trim() ? "" : "location")
+    ? (!account.phone && !form.phone.trim() ? "phone" : form.location.trim() ? "" : "location")
     : !form.name.trim() ? "name" : !form.phone.trim() ? "phone" : !form.location.trim() ? "location" : "";
   const glowIf = (field: string) => (firstEmpty === field ? "guide-glow" : undefined);
 
@@ -332,6 +333,12 @@ function RequestItem() {
           {account ? (
             <div className="signed-in-request">
               <strong>{t("estimate.requestingAs", { name: account.name })}</strong>
+              {account.phone ? null : (
+                <>
+                  <label htmlFor="ir-phone">{t("estimate.phone")}</label>
+                  <input id="ir-phone" className={glowIf("phone")} required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                </>
+              )}
             </div>
           ) : (
             <>

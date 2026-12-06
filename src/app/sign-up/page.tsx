@@ -33,7 +33,7 @@ function SignUpForm() {
   const { signIn } = useAuthActions();
   const register = useMutation(api.shop.registerCustomer);
   const router = useRouter();
-  const [form, setForm] = useState({ name: "", login: "", phone: "", password: "" });
+  const [form, setForm] = useState({ name: "", login: "", password: "" });
   // The referral code from the sign-up link they came through, if any (src/lib/referral.ts). It is
   // used without being shown; someone with only a code can type it after "I have a referral code".
   const [linkRef, setLinkRef] = useState<string | undefined>(undefined);
@@ -51,9 +51,6 @@ function SignUpForm() {
   const status = useQuery(api.access.signUpStatus, {});
   // Until SMS codes are set up, accounts are made with an email address.
   const phoneAllowed = status?.phoneSignUp !== false;
-  // Signing up with a phone number: that number is also the one we call about orders.
-  const typed = normaliseLoginId(form.login);
-  const needsPhone = typed?.kind !== "phone";
 
   // If the page is left normally, the hard-navigation fallback must not fire afterwards.
   useEffect(() => () => clearTimeout(fallback.current), []);
@@ -64,7 +61,9 @@ function SignUpForm() {
    * change, which never comes when the phone was still signed in as someone else.
    */
   async function attachDetails(id: LoginId) {
-    const phone = id.kind === "phone" ? id.value : form.phone.trim();
+    // Signing up with a phone number: that is the number we call about orders. Signing up with an
+    // email: the phone is asked for with the first order or request (convex/lib/requester.ts).
+    const phone = id.kind === "phone" ? id.value : undefined;
     for (let attempt = 0; ; attempt++) {
       try {
         await register({ name: form.name.trim(), phone, email: id.value, ref: typedCode || linkRef });
@@ -176,12 +175,6 @@ function SignUpForm() {
         onChange={(e) => setForm({ ...form, login: e.target.value })}
       />
       <p className="hint">{t("signup.loginHint")}</p>
-      {needsPhone ? (
-        <>
-          <label htmlFor="su-phone">{t("signup.phone")}</label>
-          <input id="su-phone" required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-        </>
-      ) : null}
       <label htmlFor="su-password">{t("signup.passwordRule")}</label>
       <PasswordInput id="su-password" autoComplete="new-password" value={form.password} onChange={(password) => setForm({ ...form, password })} />
       {/* Came through a link: its code is used as it is. Otherwise a code can be typed, if they have one. */}

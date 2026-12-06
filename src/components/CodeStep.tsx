@@ -94,6 +94,7 @@ export function CodeStep({ login, onVerify, onResend, onChange, askNewPassword =
         autoComplete="one-time-code"
         pattern={`[0-9]{${OTP_LENGTH}}`}
         maxLength={OTP_LENGTH}
+        size={OTP_LENGTH}
         value={code}
         onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, OTP_LENGTH))}
         autoFocus
