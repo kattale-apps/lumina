@@ -2106,6 +2106,13 @@ body:has(.care-float) { padding-bottom: 76px; }
 
 /* Brand catalogue. */
 .brand-product { align-items: center; }
+/* The thumbnail comes first, so the details need their own column: one line each. */
+.brand-product-text { display: grid; gap: 3px; flex: 1 1 200px; min-width: 0; }
+/* Brand catalogue search: a full-width row of its own, big enough to tap and read. */
+.upload-row .catalogue-search {
+  flex: 1 1 100%; width: 100%; min-height: 52px; padding: 0 16px;
+  border: 1px solid #c9d6cf; border-radius: 12px; background: #fff; font: inherit; font-size: 17px;
+}
 .brand-thumb { width: 64px; height: 64px; flex: none; border-radius: 10px; object-fit: cover; background: #f1f5f3; border: 1px solid var(--line); }
 .brand-thumb-empty { display: grid; place-items: center; font-size: 28px; }
 .brand-editor { display: grid; gap: 10px; margin: 8px 0 16px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }

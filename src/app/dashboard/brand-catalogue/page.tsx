@@ -807,7 +807,7 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
       <NewProduct tenantId={tenantId} data={data} onCreated={(id) => setOpenId(id)} />
       <div className="upload-row">
         <label className="visually-hidden" htmlFor="bc-search">Search</label>
-        <input id="bc-search" type="search" placeholder="Search name, model or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input id="bc-search" className="catalogue-search" type="search" placeholder="Search name, model or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
         <label><input type="checkbox" checked={onlyOnSale} onChange={(e) => setOnlyOnSale(e.target.checked)} /> On sale only</label>
         {data.supplier ? (
           <label><input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} /> Only items I supply</label>
@@ -820,7 +820,7 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
             <div className="record-card brand-product">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {p.imageUrl ? <img className="brand-thumb" src={p.imageUrl} alt="" loading="lazy" /> : <span className="brand-thumb brand-thumb-empty" aria-hidden="true">📦</span>}
-              <div>
+              <div className="brand-product-text">
                 <span className="record-title">{p.name} {p.status !== "active" ? <span className="pill pill-warn">Off sale</span> : null}</span>
                 <span className="record-meta">{p.brand} · {p.model} · {p.sku} · {p.categoryName}</span>
                 <span className="record-meta">
