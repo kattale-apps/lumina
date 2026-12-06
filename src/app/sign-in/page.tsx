@@ -5,10 +5,10 @@ import { RememberLogin } from "@/components/RememberLogin";
 import { useSavedLogin, type SavedLogin } from "@/lib/savedLogin";
 import Link from "next/link";
 import { AuthHome } from "@/components/AuthHome";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvex, useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { DraftNotice, LanguagePicker, Rich, useT } from "@/lib/i18n";
 import { CodeStep, serverMessage } from "@/components/CodeStep";
@@ -23,9 +23,10 @@ function SignInForm() {
   const [password, setPassword] = useState("");
   const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
   const signUp = useQuery(api.access.signUpStatus, {});
+  const convex = useConvex();
   const [message, setMessage] = useState("");
-  // Set while a first-time sign-in is creating the account, so it goes on to finish signing up.
-  const firstTime = useRef(false);
+  // Why the last sign-in failed: no account with that email or number, or a wrong password.
+  const [problem, setProblem] = useState<"noAccount" | "wrongPassword" | null>(null);
   const [busy, setBusy] = useState(false);
   const login = useSavedLogin();
   // With a saved login the form starts folded away behind a one-tap button.
@@ -34,7 +35,7 @@ function SignInForm() {
 
   // Covers both a successful sign-in and arriving here already signed in.
   useEffect(() => {
-    if (isAuthenticated) router.replace(firstTime.current ? "/sign-up?complete=1" : "/dashboard");
+    if (isAuthenticated) router.replace("/dashboard");
   }, [isAuthenticated, router]);
 
   // "Forgot password": set to the email or number to start the reset with.
@@ -66,6 +67,7 @@ function SignInForm() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage("");
+    setProblem(null);
     const id = normaliseLoginId(email);
     if (!id) {
       setMessage(t("auth.badLogin"));
@@ -76,25 +78,19 @@ function SignInForm() {
     try {
       await afterAttempt(await attempt(details, mode), details);
     } catch (e) {
-      // Decided 2026-12-02: one form for everyone. Someone signing in for the first time has no
-      // account yet, so create it with the same details and go on to finish signing up, instead
-      // of showing an error. If an account already exists, creating it fails: the password was wrong.
-      if (mode === "signIn" && signUp?.publicSignUpOpen) {
-        firstTime.current = true;
-        try {
-          await afterAttempt(await attempt(details, "signUp"), details);
-          return;
-        } catch {
-          firstTime.current = false;
-        }
+      if (mode === "signIn") {
+        // Decided 2026-12-06 (replacing 2026-12-02's "create the account from the sign-in form"):
+        // no account for this email or number blocks entry and points to sign-up; an account
+        // that exists means the password was wrong, so offer a reset by code.
+        const exists = await convex.query(api.access.loginExists, { login: id.value }).catch(() => null);
+        if (exists === false) setProblem("noAccount");
+        else if (serverMessage(e)) setMessage(serverMessage(e)!);
+        else setProblem("wrongPassword");
+      } else {
+        // A new account for an email nobody invited is refused by the server.
+        const refused = /for staff only/i.test(String((e as { data?: unknown })?.data ?? (e as Error)?.message ?? ""));
+        setMessage(refused ? t("auth.notInvited") : serverMessage(e) ?? t("auth.registerFailed"));
       }
-      // A new account for an email nobody invited is refused by the server.
-      const refused = /for staff only/i.test(String((e as { data?: unknown })?.data ?? (e as Error)?.message ?? ""));
-      setMessage(
-        mode === "signIn"
-          ? serverMessage(e) ?? t("auth.signInFailedLogin")
-          : refused ? t("auth.notInvited") : serverMessage(e) ?? t("auth.registerFailed")
-      );
       setBusy(false);
     }
   }
@@ -134,7 +130,7 @@ function SignInForm() {
         onResend={async () => {
           if (await attempt(details, "signIn")) await login.afterSuccess(details);
         }}
-        onChange={() => { setCodeFor(null); setMessage(""); firstTime.current = false; setEmail(details.email); }}
+        onChange={() => { setCodeFor(null); setMessage(""); setEmail(details.email); }}
       />
     );
   }
@@ -191,17 +187,38 @@ function SignInForm() {
         autoComplete="username"
         required
         value={email}
-        onChange={(event) => setEmail(event.target.value)}
+        onChange={(event) => { setEmail(event.target.value); setProblem(null); }}
       />
       <label htmlFor="password">{t("auth.password")}</label>
       <PasswordInput
         id="password"
         autoComplete={mode === "signIn" ? "current-password" : "new-password"}
         value={password}
-        onChange={setPassword}
+        onChange={(value) => { setPassword(value); setProblem(null); }}
       />
       {login.supported ? <RememberLogin checked={login.remember} onChange={login.setRemember} /> : null}
       {message ? <p className="auth-message" role="alert">{message}</p> : null}
+      {problem === "noAccount" ? (
+        <p className="auth-message" role="alert">
+          {signUp?.publicSignUpOpen === false ? (
+            t("auth.noAccountClosed")
+          ) : (
+            <Rich text={t("auth.noAccount")} link={(label) => <Link href="/sign-up"><u>{label}</u></Link>} />
+          )}
+        </p>
+      ) : null}
+      {problem === "wrongPassword" ? (
+        <p className="auth-message" role="alert">
+          <Rich
+            text={t("auth.wrongPassword")}
+            link={(label) => (
+              <button type="button" className="auth-staff-link" onClick={() => { setProblem(null); setForgot(email.trim()); }}>
+                {label}
+              </button>
+            )}
+          />
+        </p>
+      ) : null}
       <button type="submit" disabled={busy}>
         {busy ? t("common.pleaseWait") : mode === "signIn" ? t("common.signIn") : t("auth.createAccount")}
       </button>

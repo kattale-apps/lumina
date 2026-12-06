@@ -135,3 +135,19 @@ describe("before SMS is set up", () => {
     }
   });
 });
+
+describe("sign-in tells a missing account from a wrong password", () => {
+  test("loginExists finds the account however the phone is typed, and nothing else", async () => {
+    const t = convexTest(schema, modules);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      await t.action(api.auth.signIn, { provider: "password", params: { email: "+256772123456", password: "secret123", flow: "signUp" } });
+      expect(await t.query(api.access.loginExists, { login: "0772 123 456" })).toBe(true);
+      expect(await t.query(api.access.loginExists, { login: "+256701000000" })).toBe(false);
+      expect(await t.query(api.access.loginExists, { login: "nobody@mail.com" })).toBe(false);
+      expect(await t.query(api.access.loginExists, { login: "not a login" })).toBe(false);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});

@@ -11,6 +11,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
+import { normaliseLoginId } from "./lib/identifier";
 import { smsReady } from "./lib/otp";
 
 export const SIGN_UP_CLOSED =
@@ -74,6 +75,24 @@ export const signUpStatus = query({
   args: {},
   // phoneSignUp: whether codes can be sent by SMS yet, so a phone number can be used to sign up.
   handler: async (ctx) => ({ publicSignUpOpen: await publicSignUpOpen(ctx), phoneSignUp: smsReady() })
+});
+
+/**
+ * For the sign-in page, after a failed sign-in: is there an account with this email or phone
+ * number at all? Decided 2026-12-06: no account means "register instead"; an account means the
+ * password was wrong, so offer a reset. Sign-in no longer creates accounts.
+ */
+export const loginExists = query({
+  args: { login: v.string() },
+  handler: async (ctx, args) => {
+    const login = normaliseLoginId(args.login);
+    if (!login) return false;
+    const account = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) => q.eq("provider", "password").eq("providerAccountId", login.value))
+      .unique();
+    return account !== null;
+  }
 });
 
 /**
