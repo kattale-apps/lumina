@@ -59,6 +59,8 @@ export const listAllUsers = query({
     const profiles = await ctx.db.query("userProfiles").order("desc").take(2000);
     const people = [];
     for (const p of profiles) {
+      // A sign-up still waiting for its email or SMS code is not a person yet.
+      if (p.pendingVerification) continue;
       const memberships = await ctx.db
         .query("memberships")
         .withIndex("by_user", (q) => q.eq("userId", p._id))

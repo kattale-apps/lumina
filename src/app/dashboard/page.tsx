@@ -34,6 +34,7 @@ function salesModules(role: Role) {
     { href: "/dashboard/quotations", title: "Quotations", text: "Priced quotations and approvals", show: crm },
     { href: "/dashboard/installations", title: "Installations", text: "Jobs from order to handover", show: crm },
     { href: "/dashboard/commissions", title: "Commissions", text: "What each agent has earned", show: SALES.includes(role ?? "") },
+    { href: "/dashboard/referrals", title: "Referrals", text: role === "super_admin" ? "Sign-up links, the referral rate and commissions to pay" : "Your sign-up link, who joined and what you earned", show: role !== undefined },
     { href: "/dashboard/overview", title: "Overview", text: "Sales and pipeline at a glance", show: role === "super_admin" || role === "sales_manager" },
     { href: "/shop", title: "Shop", text: "The public storefront: every brand with prices, specs and warranties", show: true }
   ].filter((m) => m.show);

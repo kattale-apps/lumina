@@ -1,0 +1,151 @@
+/**
+ * One-time codes: confirming a new account's email or phone number, and resetting a forgotten
+ * password.
+ *
+ * Emails go out through Resend, SMS to Ugandan numbers through Africa's Talking. Set on the
+ * Convex deployment:
+ *   AUTH_RESEND_KEY            Resend API key
+ *   AUTH_EMAIL_FROM            e.g. "Solar Switch <no-reply@solarswitchapp.com>" (a domain verified in Resend)
+ *   AFRICASTALKING_USERNAME    the app's username ("sandbox" for the test sandbox)
+ *   AFRICASTALKING_API_KEY     its API key
+ *   AFRICASTALKING_SENDER_ID   optional: an approved sender name or short code
+ * For local development only, OTP_LOG_CODES=true writes codes to the Convex logs instead.
+ */
+import { ConvexError } from "convex/values";
+import { OTP_LENGTH, OTP_MINUTES, normaliseLoginId } from "./identifier";
+
+export { OTP_LENGTH, OTP_MINUTES };
+
+/** A random 6-digit code, every value equally likely. */
+export function generateOtp() {
+  const limit = Math.floor(0x1_0000_0000 / 1_000_000) * 1_000_000;
+  const buffer = new Uint32Array(1);
+  for (;;) {
+    crypto.getRandomValues(buffer);
+    if (buffer[0] < limit) return String(buffer[0] % 1_000_000).padStart(OTP_LENGTH, "0");
+  }
+}
+
+export const SEND_FAILED_EMAIL = "We could not send the code to that email. Check the address and try again in a minute.";
+export const SEND_FAILED_SMS = "We could not send the code by SMS. Check the number and try again in a minute.";
+export const SENDING_NOT_SET_UP = "Codes cannot be sent right now. Please contact customer care.";
+export const TOO_MANY_CODES = "Too many codes were asked for. Wait a few minutes, then try again.";
+
+/**
+ * At most this many codes an hour to one email or number, and never two within the gap: someone
+ * typing other people's numbers into "Forgot password" cannot flood their phone or use up SMS credit.
+ */
+export const MAX_CODES_PER_HOUR = 5;
+export const MIN_GAP_MS = 30 * 1000;
+
+/** Until an SMS sender is set up, new accounts are made with an email address only. */
+export const PHONE_SIGN_UP_LATER = "For now, please sign up with your email address. Signing up with a phone number is coming soon.";
+
+/** Whether codes can go out by SMS (Africa's Talking is set up), so phone numbers can sign up. */
+export function smsReady(env: Record<string, string | undefined> = process.env) {
+  return Boolean(env.AFRICASTALKING_USERNAME && env.AFRICASTALKING_API_KEY) || env.OTP_LOG_CODES === "true";
+}
+
+type Fetch = typeof fetch;
+type Env = Record<string, string | undefined>;
+export type OtpPurpose = "signup" | "reset";
+
+function wording(purpose: OtpPurpose, code: string) {
+  return purpose === "reset"
+    ? {
+        subject: `${code} is your Solar Switch password reset code`,
+        lead: "Your Solar Switch password reset code is:",
+        use: "Type it on the sign-in page, then choose a new password.",
+        sms: `Your Solar Switch password reset code is ${code}. It expires in ${OTP_MINUTES} minutes. Do not share it with anyone.`
+      }
+    : {
+        subject: `${code} is your Solar Switch code`,
+        lead: "Your Solar Switch code is:",
+        use: "Type it on the sign-up page to confirm it is you.",
+        sms: `Your Solar Switch code is ${code}. It expires in ${OTP_MINUTES} minutes. Do not share it with anyone.`
+      };
+}
+
+/** Sends the code to the email or phone the account was made with. Throws a message people can act on. */
+export async function sendOtp(
+  identifier: string,
+  code: string,
+  { purpose = "signup", env = process.env, fetcher = fetch }: { purpose?: OtpPurpose; env?: Env; fetcher?: Fetch } = {}
+) {
+  const id = normaliseLoginId(identifier);
+  if (!id) throw new ConvexError(SENDING_NOT_SET_UP);
+  if (env.OTP_LOG_CODES === "true") {
+    console.log(`${purpose === "reset" ? "Reset" : "Sign-up"} code for ${id.value}: ${code}`);
+    return;
+  }
+  if (id.kind === "email") await sendEmail(id.value, code, purpose, env, fetcher);
+  else await sendSms(id.value, code, purpose, env, fetcher);
+}
+
+async function sendEmail(to: string, code: string, purpose: OtpPurpose, env: Env, fetcher: Fetch) {
+  const key = env.AUTH_RESEND_KEY;
+  const from = env.AUTH_EMAIL_FROM;
+  if (!key || !from) {
+    console.error("Email codes are not set up: AUTH_RESEND_KEY and AUTH_EMAIL_FROM are needed.");
+    throw new ConvexError(SENDING_NOT_SET_UP);
+  }
+  const words = wording(purpose, code);
+  const text = `${words.lead} ${code}\n\n${words.use} It expires in ${OTP_MINUTES} minutes.\n\nIf you did not ask for this, ignore this email. Never share this code with anyone.`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:16px;color:#1d2b24;max-width:480px">
+<p>${words.lead}</p>
+<p style="font-size:32px;font-weight:700;letter-spacing:6px;margin:16px 0">${code}</p>
+<p>${words.use} It expires in ${OTP_MINUTES} minutes.</p>
+<p style="color:#5b6b63;font-size:14px">If you did not ask for this, ignore this email. Never share this code with anyone.</p>
+</div>`;
+  let response: Response;
+  try {
+    response = await fetcher("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: [to], subject: words.subject, text, html })
+    });
+  } catch (error) {
+    console.error("Resend request failed", error);
+    throw new ConvexError(SEND_FAILED_EMAIL);
+  }
+  if (!response.ok) {
+    console.error(`Resend refused the email (${response.status}): ${await response.text().catch(() => "")}`);
+    throw new ConvexError(SEND_FAILED_EMAIL);
+  }
+}
+
+async function sendSms(to: string, code: string, purpose: OtpPurpose, env: Env, fetcher: Fetch) {
+  const username = env.AFRICASTALKING_USERNAME;
+  const apiKey = env.AFRICASTALKING_API_KEY;
+  if (!username || !apiKey) {
+    console.error("SMS codes are not set up: AFRICASTALKING_USERNAME and AFRICASTALKING_API_KEY are needed.");
+    throw new ConvexError(SENDING_NOT_SET_UP);
+  }
+  const host = username === "sandbox" ? "api.sandbox.africastalking.com" : "api.africastalking.com";
+  const body = new URLSearchParams({ username, to, message: wording(purpose, code).sms });
+  if (env.AFRICASTALKING_SENDER_ID) body.set("from", env.AFRICASTALKING_SENDER_ID);
+  let response: Response;
+  try {
+    response = await fetcher(`https://${host}/version1/messaging`, {
+      method: "POST",
+      headers: { apiKey, Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString()
+    });
+  } catch (error) {
+    console.error("Africa's Talking request failed", error);
+    throw new ConvexError(SEND_FAILED_SMS);
+  }
+  const raw = await response.text().catch(() => "");
+  // Africa's Talking answers 201 with a status per recipient: 100 processed, 101 sent, 102 queued.
+  let accepted = false;
+  try {
+    const recipients = JSON.parse(raw)?.SMSMessageData?.Recipients ?? [];
+    accepted = recipients.some((r: { statusCode?: number }) => [100, 101, 102].includes(Number(r.statusCode)));
+  } catch {
+    accepted = false;
+  }
+  if (!response.ok || !accepted) {
+    console.error(`Africa's Talking refused the SMS (${response.status}): ${raw}`);
+    throw new ConvexError(SEND_FAILED_SMS);
+  }
+}

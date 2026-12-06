@@ -14,6 +14,9 @@ import { useStaffRole } from "@/components/StaffFrame";
 import { ConvexError } from "convex/values";
 import { api } from "../../../convex/_generated/api";
 import { STILL_SIGNING_IN } from "../../../convex/lib/signup";
+import { normaliseLoginId, type LoginId } from "../../../convex/lib/identifier";
+import { CodeStep, serverMessage } from "@/components/CodeStep";
+import { forgetReferral, pendingReferral, rememberReferral } from "@/lib/referral";
 
 /** Where to go after signing up: only paths on this site, defaulting to the shop. */
 function nextPath() {
@@ -30,25 +33,42 @@ function SignUpForm() {
   const { signIn } = useAuthActions();
   const register = useMutation(api.shop.registerCustomer);
   const router = useRouter();
-  const [form, setForm] = useState({ name: "", phone: "", email: "", password: "" });
+  const [form, setForm] = useState({ name: "", login: "", phone: "", password: "" });
+  // The referral code from the sign-up link they came through, if any (src/lib/referral.ts). It is
+  // used without being shown; someone with only a code can type it after "I have a referral code".
+  const [linkRef, setLinkRef] = useState<string | undefined>(undefined);
+  const [typedRef, setTypedRef] = useState<string | null>(null);
+  useEffect(() => setLinkRef(pendingReferral()), []);
+  const typedCode = typedRef?.trim() ?? "";
+  const typedOwner = useQuery(api.referrals.lookup, typedCode.length >= 7 ? { code: typedCode } : "skip");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState(false);
+  // Set once the code is on its way: the second step, typing it in.
+  const [codeFor, setCodeFor] = useState<LoginId | null>(null);
   const fallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const login = useSavedLogin();
+  const status = useQuery(api.access.signUpStatus, {});
+  // Until SMS codes are set up, accounts are made with an email address.
+  const phoneAllowed = status?.phoneSignUp !== false;
+  // Signing up with a phone number: that number is also the one we call about orders.
+  const typed = normaliseLoginId(form.login);
+  const needsPhone = typed?.kind !== "phone";
 
   // If the page is left normally, the hard-navigation fallback must not fire afterwards.
   useEffect(() => () => clearTimeout(fallback.current), []);
 
   /**
    * Attaches the customer details to the account just created. Waits for the new login to be
-   * the one in use (the server checks the email) instead of waiting for a sign-in state change,
-   * which never comes when the phone was still signed in as someone else.
+   * the one in use (the server checks the email or number) instead of waiting for a sign-in state
+   * change, which never comes when the phone was still signed in as someone else.
    */
-  async function attachDetails(email: string) {
+  async function attachDetails(id: LoginId) {
+    const phone = id.kind === "phone" ? id.value : form.phone.trim();
     for (let attempt = 0; ; attempt++) {
       try {
-        await register({ name: form.name.trim(), phone: form.phone.trim(), email });
+        await register({ name: form.name.trim(), phone, email: id.value, ref: typedCode || linkRef });
+        forgetReferral();
         return;
       } catch (e) {
         const text = e instanceof ConvexError && typeof e.data === "string" ? e.data : "";
@@ -58,28 +78,55 @@ function SignUpForm() {
     }
   }
 
+  /** Signs in with the password. For an account not yet confirmed this sends a new code instead. */
+  async function passwordSignIn(id: LoginId) {
+    return await signIn("password", { email: id.value, password: form.password, flow: "signIn" });
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage("");
-    setBusy(true);
-    const email = form.email.trim().toLowerCase();
-    try {
-      const data = new FormData();
-      data.set("email", email);
-      data.set("password", form.password);
-      data.set("name", form.name.trim());
-      data.set("flow", "signUp");
-      await signIn("password", data);
-    } catch {
-      setMessage(t("signup.failed"));
-      setBusy(false);
+    const id = normaliseLoginId(form.login);
+    if (!id) {
+      setMessage(t("auth.badLogin"));
       return;
     }
+    if (id.kind === "phone" && !phoneAllowed) {
+      setMessage(t("signup.phoneLater"));
+      return;
+    }
+    setBusy(true);
+    let result: { signingIn: boolean };
+    try {
+      result = await signIn("password", { email: id.value, password: form.password, name: form.name.trim(), flow: "signUp" });
+    } catch (e) {
+      // Already started (the code did not arrive, or the page was reloaded): the same details send
+      // a new code. Someone who already has a confirmed account is simply signed in.
+      try {
+        result = await passwordSignIn(id);
+      } catch {
+        setMessage(serverMessage(e) ?? t("signup.failedLogin"));
+        setBusy(false);
+        return;
+      }
+    }
+    if (result.signingIn) {
+      await finish(id);
+      return;
+    }
+    setCodeFor(id);
+    setBusy(false);
+  }
+
+  /** The code was right (or the account was already confirmed): save the details and move on. */
+  async function finish(id: LoginId) {
     // The account exists from here on. Whatever happens next, the shop can finish the details.
     setCreated(true);
+    setCodeFor(null);
+    setBusy(true);
     try {
-      await attachDetails(email);
-      await login.afterSuccess({ email, password: form.password }).catch(() => undefined);
+      await attachDetails(id);
+      await login.afterSuccess({ email: id.value, password: form.password }).catch(() => undefined);
     } catch (e) {
       setMessage(e instanceof ConvexError && typeof e.data === "string" && e.data !== STILL_SIGNING_IN ? e.data : t("signup.finishFailed"));
       setBusy(false);
@@ -91,16 +138,73 @@ function SignUpForm() {
     fallback.current = setTimeout(() => window.location.assign(next), 3000);
   }
 
+  if (codeFor) {
+    const id = codeFor;
+    return (
+      <CodeStep
+        login={id}
+        onVerify={async (code) => {
+          const result = await signIn("password", { email: id.value, code, flow: "email-verification" });
+          if (result.signingIn) await finish(id);
+          return result.signingIn;
+        }}
+        onResend={async () => {
+          const result = await passwordSignIn(id);
+          if (result.signingIn) await finish(id);
+        }}
+        onChange={() => { setCodeFor(null); setMessage(""); }}
+      />
+    );
+  }
+
   return (
     <form className="auth-form" onSubmit={submit}>
       <label htmlFor="su-name">{t("signup.name")}</label>
       <input id="su-name" required maxLength={100} autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-      <label htmlFor="su-phone">{t("signup.phone")}</label>
-      <input id="su-phone" required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-      <label htmlFor="su-email">{t("auth.email")}</label>
-      <input id="su-email" required type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+      <label htmlFor="su-login">{phoneAllowed ? t("signup.login") : t("auth.email")}</label>
+      <input
+        id="su-login"
+        required
+        type="text"
+        inputMode="email"
+        autoComplete="username"
+        autoCapitalize="none"
+        autoCorrect="off"
+        maxLength={120}
+        placeholder={phoneAllowed ? "name@mail.com / 0772 123456" : "name@mail.com"}
+        value={form.login}
+        onChange={(e) => setForm({ ...form, login: e.target.value })}
+      />
+      <p className="hint">{t("signup.loginHint")}</p>
+      {needsPhone ? (
+        <>
+          <label htmlFor="su-phone">{t("signup.phone")}</label>
+          <input id="su-phone" required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+        </>
+      ) : null}
       <label htmlFor="su-password">{t("signup.passwordRule")}</label>
       <PasswordInput id="su-password" autoComplete="new-password" value={form.password} onChange={(password) => setForm({ ...form, password })} />
+      {/* Came through a link: its code is used as it is. Otherwise a code can be typed, if they have one. */}
+      {linkRef ? null : typedRef === null ? (
+        <button type="button" className="link-button" onClick={() => setTypedRef("")}>{t("signup.referralButton")}</button>
+      ) : (
+        <>
+          <label htmlFor="su-ref">{t("signup.referral")} <span className="muted">({t("common.optional")})</span></label>
+          <input
+            id="su-ref"
+            type="text"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            autoComplete="off"
+            maxLength={12}
+            placeholder="GN482913"
+            value={typedRef}
+            onChange={(e) => setTypedRef(e.target.value)}
+          />
+          {typedOwner ? <p className="hint">{t("signup.referralFound", { name: typedOwner.name })}</p> : null}
+          {typedOwner === null ? <p className="hint">{t("signup.referralUnknown")}</p> : null}
+        </>
+      )}
       {login.supported ? <RememberLogin checked={login.remember} onChange={login.setRemember} /> : null}
       {message ? <p className="auth-message" role="alert">{message}</p> : null}
       {created && message ? (
@@ -154,7 +258,8 @@ function FinishSignUp() {
     setBusy(true);
     for (let attempt = 0; ; attempt++) {
       try {
-        await register({ name: name.trim(), phone: phone.trim() });
+        await register({ name: name.trim(), phone: phone.trim(), ref: pendingReferral() });
+        forgetReferral();
         break;
       } catch (e) {
         const text = e instanceof ConvexError && typeof e.data === "string" ? e.data : "";
@@ -191,6 +296,11 @@ function SignUpScreen() {
   const router = useRouter();
   // Arriving from the sign-in form with a brand-new account (?complete=1).
   const [completing, setCompleting] = useState(false);
+  // A referral link (?ref=…): remembered for 60 days, even if they go on to sign in or shop first.
+  useEffect(() => {
+    const ref = new URLSearchParams(window.location.search).get("ref")?.trim();
+    if (ref) rememberReferral(ref);
+  }, []);
   useEffect(() => {
     try {
       setCompleting(new URLSearchParams(window.location.search).get("complete") === "1");

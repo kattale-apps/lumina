@@ -258,12 +258,21 @@ export default defineSchema({
     profileUpdatedAt: v.optional(v.number()),
     // Language chosen for the public pages and the Academy (a code from convex/lib/languages.ts).
     language: v.optional(v.string()),
+    // Set on a new account until the code sent to its email or phone is typed (convex/lib/accountSetup.ts).
+    pendingVerification: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number()
   })
     .index("by_auth_subject", ["authSubject"])
     .index("by_photo", ["photoStorageId"])
-    .index("by_email", ["email"]),
+    .index("by_email", ["email"])
+    .index("by_pending", ["pendingVerification"]),
+
+  // Sign-up and password reset codes sent, per email or number, for the send limit (convex/verification.ts).
+  codeSends: defineTable({
+    identifier: v.string(),
+    sentAt: v.number()
+  }).index("by_identifier", ["identifier", "sentAt"]),
 
   // Staff invited by email before they have an account. Signing up with that email gives the access.
   staffInvites: defineTable({
@@ -1242,9 +1251,76 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     // Commission as basis points of the pre-tax value of a won deal. 0 = none.
     commissionBps: v.number(),
+    // Referral commission as basis points of a referred customer's order total at shop prices.
+    // Set by the super admin; unset or 0 = none (convex/referrals.ts).
+    referralBps: v.optional(v.number()),
     updatedAt: v.number(),
     updatedBy: v.string()
   }).index("by_tenant", ["tenantId"]),
+
+  // Referral codes for sign-up links (solarswitchapp.com/sign-up?ref=GN482913): initials and six
+  // digits. A certified member of staff's is their certificate number; a customer who joined
+  // through one can pass on a copy, with their own initials, that still pays the same member of staff.
+  referralCodes: defineTable({
+    tenantId: v.id("tenants"),
+    code: v.string(),
+    // Whose link it is: who shares it.
+    ownerUserId: v.id("userProfiles"),
+    // Who earns from sign-ups through it: the owner for staff; for a customer's copy, the staff
+    // member the customer joined through.
+    creditUserId: v.id("userProfiles"),
+    kind: v.union(v.literal("staff"), v.literal("customer")),
+    status: v.union(v.literal("active"), v.literal("revoked")),
+    createdAt: v.number()
+  })
+    .index("by_code", ["code"])
+    .index("by_tenant_owner", ["tenantId", "ownerUserId"]),
+
+  // Who joined through whose link. One per person, for life; the first link used wins.
+  referrals: defineTable({
+    tenantId: v.id("tenants"),
+    referredUserId: v.id("userProfiles"),
+    // Earns the commission on the referred person's orders.
+    referrerUserId: v.id("userProfiles"),
+    // Who passed the link on, when it was a customer's copy of the referrer's link: the chain.
+    sharedByUserId: v.optional(v.id("userProfiles")),
+    codeId: v.id("referralCodes"),
+    createdAt: v.number()
+  })
+    .index("by_referred", ["referredUserId"])
+    .index("by_tenant_referrer", ["tenantId", "referrerUserId", "createdAt"])
+    .index("by_tenant_shared_by", ["tenantId", "sharedByUserId"])
+    .index("by_tenant_time", ["tenantId", "createdAt"]),
+
+  // Earned on each confirmed shop order of a referred customer (later: on payment at checkout).
+  referralCommissions: defineTable({
+    tenantId: v.id("tenants"),
+    orderId: v.id("shopOrders"),
+    referralId: v.id("referrals"),
+    referrerUserId: v.id("userProfiles"),
+    referredUserId: v.id("userProfiles"),
+    currency: v.string(),
+    // The order total at shop prices.
+    baseMinor: v.number(),
+    // Copied here so a later rate change never rewrites history.
+    rateBps: v.number(),
+    amountMinor: v.number(),
+    status: v.union(v.literal("accrued"), v.literal("approved"), v.literal("paid"), v.literal("cancelled")),
+    // Cancelled because the order stopped being confirmed (not by a person): confirming it again restores it.
+    cancelledByOrder: v.optional(v.boolean()),
+    // Already paid when the order was cancelled: the super admin should recover it.
+    paidOnCancelledOrder: v.optional(v.boolean()),
+    createdAt: v.number(),
+    approvedAt: v.optional(v.number()),
+    approvedBy: v.optional(v.string()),
+    paidAt: v.optional(v.number()),
+    paidBy: v.optional(v.string()),
+    paymentReference: v.optional(v.string()),
+    cancelReason: v.optional(v.string())
+  })
+    .index("by_order", ["orderId"])
+    .index("by_tenant_time", ["tenantId", "createdAt"])
+    .index("by_tenant_referrer", ["tenantId", "referrerUserId", "createdAt"]),
 
   commissions: defineTable({
     tenantId: v.id("tenants"),

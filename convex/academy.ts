@@ -3,7 +3,9 @@
  *
  * Four modules, each with lessons and a quiz. A member of staff who has passed
  * every module's quiz is issued a numbered certificate. The certificate is a
- * record of training only: it does not unlock or block anything else.
+ * record of training only. Its number (the holder's initials and six digits)
+ * is also the holder's referral code for sign-up links (convex/lib/referral.ts);
+ * it does not unlock or block anything else.
  *
  * Module text starts from lib/academyContent.ts; a super administrator can
  * rewrite any module for their company. Correct answers are never sent to a
@@ -16,7 +18,6 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
-  certificateNumber,
   isModuleKey,
   markQuiz,
   MODULE_KEYS,
@@ -26,6 +27,7 @@ import {
 } from "./lib/academy";
 import { ACADEMY_NAME, DEFAULT_MODULES } from "./lib/academyContent";
 import { recordAudit } from "./lib/audit";
+import { ensureStaffCode, freeCode } from "./lib/referral";
 import { requireTenantMembership } from "./lib/auth";
 import { academyLesson, academyQuestion } from "./schema";
 
@@ -245,14 +247,8 @@ export const submitQuiz = mutation({
         passedModules.push({ key: mod.key, title: mod.title, scorePercent: best.scorePercent, passedAt: first.createdAt });
       }
       if (passedModules.length === all.length) {
-        const seq = await ctx.db
-          .query("numberSequences")
-          .withIndex("by_tenant_key", (q) => q.eq("tenantId", args.tenantId).eq("key", "academy_certificate"))
-          .unique();
-        const n = seq?.next ?? 1;
-        if (seq) await ctx.db.patch(seq._id, { next: n + 1 });
-        else await ctx.db.insert("numberSequences", { tenantId: args.tenantId, key: "academy_certificate", next: 2 });
-        certificateNumberIssued = certificateNumber(new Date(now).getUTCFullYear(), n);
+        // The holder's initials and six digits, e.g. GN482913: also their referral code.
+        certificateNumberIssued = await freeCode(ctx, profile.displayName);
         const certificateId = await ctx.db.insert("academyCertificates", {
           tenantId: args.tenantId,
           userId: profile._id,
@@ -263,6 +259,7 @@ export const submitQuiz = mutation({
           issuedAt: now,
           verifyCode: newVerifyCode()
         });
+        await ensureStaffCode(ctx, (await ctx.db.get(certificateId))!);
         await recordAudit(ctx, profile, {
           tenantId: args.tenantId,
           action: "academy.certified",

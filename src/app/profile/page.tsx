@@ -9,6 +9,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { CustomerShell } from "@/components/CustomerShell";
 import { Avatar } from "@/components/Avatar";
+import { ShareInvite } from "@/components/ShareInvite";
 import { WorkspaceHeader } from "../dashboard/workspace";
 import { squarePhoto } from "@/lib/squarePhoto";
 import { useT } from "@/lib/i18n";
@@ -180,6 +181,7 @@ function Gate() {
     <Frame>
       <div className="profile-page">
         <ProfileForm />
+        <ShareInvite />
         <p className="hint"><Link href="/dashboard"><u>{t("common.back")}</u></Link></p>
       </div>
     </Frame>

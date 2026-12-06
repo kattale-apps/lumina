@@ -18,6 +18,7 @@ import { SearchSuggest } from "@/components/SearchSuggest";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
 import { countInto, matchesWords, searchWords, type Suggestion } from "@/lib/search";
 import { byPartOrder } from "../../../convex/lib/shopParts";
+import { forgetReferral, pendingReferral } from "@/lib/referral";
 
 const CARDS_PER_PAGE = 12;
 type Detail = { id: string; imageUrl: string | null; priceMinor: number | null; currency: string | null };
@@ -125,7 +126,8 @@ function CompleteAccount() {
     e.preventDefault();
     setError("");
     try {
-      await register({ name, phone });
+      await register({ name, phone, ref: pendingReferral() });
+      forgetReferral();
     } catch (err) {
       setError(msg(err, t("common.genericError")));
     }

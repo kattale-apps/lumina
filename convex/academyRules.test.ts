@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { initialsOf, newReferralCode, normaliseReferralCode } from "./lib/referral";
 import {
-  certificateNumber,
   isAcceptableVideoUrl,
   markQuiz,
   MODULE_KEYS,
@@ -91,8 +91,15 @@ describe("module rules", () => {
     expect(isAcceptableVideoUrl("not a link")).toBe(false);
   });
 
-  test("certificate numbers are padded and carry the year", () => {
-    expect(certificateNumber(2026, 7)).toBe("SSA-2026-00007");
+  test("certificate numbers are the holder's initials and six digits, and double as referral codes", () => {
+    expect(initialsOf("Grace Namuli")).toBe("GN");
+    expect(initialsOf("  Ötim  o'Kello ")).toBe("OO");
+    expect(initialsOf("Mary Grace Nakato Akello")).toBe("MGA");
+    expect(initialsOf("")).toBe("SS");
+    for (let i = 0; i < 50; i++) expect(newReferralCode("Grace Namuli")).toMatch(/^GN[1-9]\d{5}$/);
+    // Typed in lower case, with spaces or a dash, it is still the same code.
+    expect(normaliseReferralCode(" gn-482 913 ")).toBe("GN482913");
+    expect(normaliseReferralCode("SSA-2026-00001")).toBeNull();
   });
 });
 

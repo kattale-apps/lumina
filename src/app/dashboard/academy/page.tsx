@@ -2,18 +2,21 @@
 
 import { PUBLIC_SITE } from "@/lib/site";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { referralUrl } from "@/lib/referral";
+import { ShareLinkButtons } from "@/components/ShareLinkButtons";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { AppUpdateNeeded, savePdf } from "../../../lib/savePdf";
 import { CompanyPage, ConfiguredOnly, ROLE_LABELS } from "../workspace";
-import { DraftNotice, LanguagePicker, Rich, useLanguage } from "@/lib/i18n";
+import { DraftNotice, LanguagePicker, Rich, useLanguage, useT } from "@/lib/i18n";
 
 function Certificate({ tenantId }: { tenantId: Id<"tenants"> }) {
   const { t, lang } = useLanguage();
   const data = useQuery(api.academy.overview, { tenantId, lang });
   const link = useMutation(api.academy.certificateLink);
+  const referral = useMutation(api.referrals.staffLink);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (!data) return null;
@@ -46,6 +49,8 @@ function Certificate({ tenantId }: { tenantId: Id<"tenants"> }) {
       // The QR code opens this certificate on the website, so anyone can check it is genuine.
       const code = c.verifyCode ?? (await link({ tenantId })).code;
       const verifyUrl = `${PUBLIC_SITE}/verify/${code}`;
+      // The certificate number is the holder's referral code; an old-style number is replaced first.
+      const number = await referral({ tenantId }).then((r) => r.code).catch(() => c.number);
       // The Solar Switch logo, cut out, for the header, seal and tiled background.
       const asset = async (path: string) => {
         try {
@@ -56,8 +61,8 @@ function Certificate({ tenantId }: { tenantId: Id<"tenants"> }) {
         }
       };
       const [logo, tileLogo] = await Promise.all([asset("/certificate/logo-navy.png"), asset("/certificate/logo-ink.png")]);
-      const bytes = await buildCertificatePdf({ academyName: data.academyName, ...c, photo, verifyUrl, logo, tileLogo });
-      await savePdf(bytes, `sales-academy-certificate-${c.number}.pdf`, `${data.academyName} certificate`);
+      const bytes = await buildCertificatePdf({ academyName: data.academyName, ...c, number, photo, verifyUrl, logo, tileLogo });
+      await savePdf(bytes, `sales-academy-certificate-${number}.pdf`, `${data.academyName} certificate`);
     } catch (e) {
       setError(e instanceof AppUpdateNeeded ? e.message : t("academy.errPdf"));
     } finally {
@@ -86,7 +91,33 @@ function Certificate({ tenantId }: { tenantId: Id<"tenants"> }) {
       <button type="button" className="button" disabled={busy} onClick={download}>
         {busy ? t("academy.preparingPdf") : t("academy.downloadCertificate")}
       </button>
+      <ReferralLink tenantId={tenantId} />
     </section>
+  );
+}
+
+/** The certificate holder's sign-up link: everyone who joins through it is credited to them. */
+function ReferralLink({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const t = useT();
+  const make = useMutation(api.referrals.staffLink);
+  const [code, setCode] = useState<string | null>(null);
+  // Also renumbers a certificate issued before numbers became referral codes.
+  useEffect(() => {
+    make({ tenantId }).then((r) => setCode(r.code)).catch(() => setCode(null));
+  }, [make, tenantId]);
+  if (!code) return null;
+
+  return (
+    <div className="referral-link">
+      <h3>{t("academy.referralTitle")}</h3>
+      <p className="muted">{t("academy.referralIntro")}</p>
+      <p className="record-meta">{t("academy.referralCode", { code })}</p>
+      <p className="referral-url"><code>{referralUrl(code)}</code></p>
+      <ShareLinkButtons code={code} message={t("academy.referralMessage")} allowCopy />
+      <p className="hint">
+        <Rich text={t("academy.referralMore")} link={(label) => <Link href="/dashboard/referrals"><u>{label}</u></Link>} />
+      </p>
+    </div>
   );
 }
 

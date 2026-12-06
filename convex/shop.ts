@@ -9,9 +9,11 @@ import { validatePhone } from "./lib/crm";
 import { currencyExponent, formatMinorUnits } from "./lib/money";
 import { productPrice } from "./lib/pricing";
 import { partType } from "./lib/shopParts";
+import { normaliseLoginId } from "./lib/identifier";
 import { STILL_SIGNING_IN } from "./lib/signup";
 import { requireText } from "./lib/validation";
 import { requesterAccount } from "./lib/requester";
+import { orderStatusChanged, recordReferral } from "./lib/referral";
 import { activeSupportFor } from "./support";
 import { hiddenShopBrands, shownInShop } from "./shopBrands";
 import { offerBook } from "./suppliers";
@@ -65,12 +67,15 @@ export const myAccount = query({
 export const registerCustomer = mutation({
   // `email` is sent by the sign-up form so details are never attached to a previous account that
   // is still signed in on the same phone while the new one is being switched in.
-  args: { name: v.string(), phone: v.string(), email: v.optional(v.string()) },
+  // `ref` is the code of the sign-up link the person came through, if any (convex/lib/referral.ts).
+  args: { name: v.string(), phone: v.string(), email: v.optional(v.string()), ref: v.optional(v.string()) },
   handler: async (ctx: MutationCtx, args) => {
     const viewer = await findViewerProfile(ctx);
     if (!viewer?.profile || viewer.profile.status !== "active") throw new ConvexError("Please sign in first.");
-    if (args.email !== undefined && viewer.profile.email !== args.email.trim().toLowerCase()) {
-      throw new ConvexError(STILL_SIGNING_IN);
+    // `email` is the login the form signed up with: an email address or a +256 phone number.
+    if (args.email !== undefined) {
+      const login = normaliseLoginId(args.email)?.value ?? args.email.trim().toLowerCase();
+      if (login !== viewer.profile.email && login !== viewer.profile.phone) throw new ConvexError(STILL_SIGNING_IN);
     }
     const tenant = await openCompany(ctx);
     if (!tenant) throw new ConvexError("Customer accounts are not open right now.");
@@ -92,6 +97,8 @@ export const registerCustomer = mutation({
       phone,
       createdAt: Date.now()
     });
+    // Only a brand-new customer is credited to the link they came through.
+    await recordReferral(ctx, tenant._id, viewer.profile, args.ref);
     return { ok: true as const };
   }
 });
@@ -796,6 +803,8 @@ export const setOrderStatus = mutation({
     const order = await loadOrder(ctx, args.tenantId, args.orderId);
     if (order.status === args.status) return { ok: true };
     await ctx.db.patch(order._id, { status: args.status, updatedAt: Date.now() });
+    // A referred customer's confirmed order earns their referrer commission; undoing it reverses that.
+    await orderStatusChanged(ctx, order, args.status);
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId,
       action: "setOrderStatus",

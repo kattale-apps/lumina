@@ -11,6 +11,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
+import { smsReady } from "./lib/otp";
 
 export const SIGN_UP_CLOSED =
   "Creating an account is for staff only for now. If you work with us, ask your administrator to invite this email address. Customers can use everything without an account.";
@@ -71,7 +72,8 @@ export async function acceptInvites(ctx: MutationCtx, profile: Doc<"userProfiles
 /** For the sign-up page and the public pages: may the public create accounts? */
 export const signUpStatus = query({
   args: {},
-  handler: async (ctx) => ({ publicSignUpOpen: await publicSignUpOpen(ctx) })
+  // phoneSignUp: whether codes can be sent by SMS yet, so a phone number can be used to sign up.
+  handler: async (ctx) => ({ publicSignUpOpen: await publicSignUpOpen(ctx), phoneSignUp: smsReady() })
 });
 
 /**

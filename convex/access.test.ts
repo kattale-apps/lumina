@@ -33,7 +33,7 @@ async function signUp(t: ReturnType<typeof convexTest>, email: string) {
 describe("accounts are for invited staff only", () => {
   test("a stranger cannot create an account; an invited email can, and gets its access straight away", async () => {
     const { t, tenantId, asOwner } = await setup();
-    expect(await t.query(api.access.signUpStatus, {})).toEqual({ publicSignUpOpen: false });
+    expect(await t.query(api.access.signUpStatus, {})).toMatchObject({ publicSignUpOpen: false });
     await expect(signUp(t, "stranger@mail.com")).rejects.toThrow(/staff only/);
 
     await asOwner.mutation(api.staff.grantAccess, { tenantId, email: "new.tech@acme.ug", role: "technician" });
@@ -55,7 +55,7 @@ describe("accounts are for invited staff only", () => {
   test("switching public sign-up on lets anyone create an account again", async () => {
     const { t, tenantId, asOwner } = await setup();
     await asOwner.mutation(api.estimator.updateEstimatorSettings, { tenantId, enabled: true, tariffPerKwh: 800, publicSignUp: true });
-    expect(await t.query(api.access.signUpStatus, {})).toEqual({ publicSignUpOpen: true });
+    expect(await t.query(api.access.signUpStatus, {})).toMatchObject({ publicSignUpOpen: true });
     await expect(signUp(t, "customer@mail.com")).resolves.toBeTruthy();
   });
 

@@ -113,6 +113,7 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     { group: "Sales", href: "/dashboard/quotations", label: "Quotations", show: crm },
     { group: "Sales", href: "/dashboard/installations", label: "Installations", show: crm },
     { group: "Sales", href: "/dashboard/commissions", label: "Commissions", show: role === "super_admin" || role === "sales_manager" || role === "sales_agent" },
+    { group: "Sales", href: "/dashboard/referrals", label: "Referrals", show: role !== undefined },
     { group: "Sales", href: "/dashboard/overview", label: "Overview", show: role === "super_admin" || role === "sales_manager" },
     { group: "Stock & catalogue", href: "/dashboard/appliances", label: "Appliances", show: crm },
     { group: "Stock & catalogue", href: "/dashboard/warehouses", label: "Warehouses", show: true },

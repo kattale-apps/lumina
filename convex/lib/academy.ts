@@ -149,6 +149,3 @@ export function markQuiz(questions: Question[], answers: number[], passPercent: 
   };
 }
 
-export function certificateNumber(year: number, sequence: number) {
-  return `SSA-${year}-${String(sequence).padStart(5, "0")}`;
-}

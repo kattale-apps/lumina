@@ -313,6 +313,11 @@ a { color: inherit; text-decoration: none; }
 
 .auth-form button[type="submit"] { margin-top: 16px; }
 
+/* Sign-up code: big, spaced digits that are easy to check against the SMS or email */
+.auth-form .auth-code-sent { margin: 0; line-height: 1.5; }
+.auth-form .auth-subtitle { margin: 0; font-size: 20px; }
+.auth-form .auth-code-input { font-size: 28px; font-weight: 700; letter-spacing: 10px; text-align: center; font-variant-numeric: tabular-nums; }
+
 /* Password box with a show/hide eye inside its right edge */
 .password-box { position: relative; display: grid; }
 .password-box input { padding-right: 56px; }
@@ -2321,3 +2326,15 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
   .brand-editor { padding: 12px; }
   .spec-grid { grid-template-columns: 1fr; gap: 12px; }
 }
+
+/* Referral sign-up links (Academy certificate card, customer profile, Referrals page) */
+.referral-link { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.referral-link h3 { margin: 0; }
+.referral-link .button { justify-self: start; }
+.referral-url { margin: 0; overflow-wrap: anywhere; }
+.referral-url code { font-size: 14px; user-select: all; }
+.stat-row { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 14px 0; }
+.stat-row p { margin: 0; }
+.share-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.share-buttons .button { justify-self: auto; }
+.link-button { justify-self: start; padding: 4px 0; border: 0; background: none; color: var(--muted); font-size: 13px; text-decoration: underline; cursor: pointer; }
