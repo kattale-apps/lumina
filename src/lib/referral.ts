@@ -2,7 +2,7 @@ import { PUBLIC_SITE } from "./site";
 
 /**
  * Referral sign-up links (convex/lib/referral.ts). The link is the sign-up page with the code
- * (…/sign-up?ref=GN482913). The code is remembered on this phone or computer for 60 days, in case
+ * (…/sign-up?ref=GN482). The code is remembered on this phone or computer for 60 days, in case
  * the person looks round the shop before creating their account.
  */
 const KEY = "solarswitch.referral";
@@ -41,12 +41,38 @@ export function forgetReferral() {
   }
 }
 
-/** WhatsApp with the message and link ready to send to any chat. */
-export function whatsappShareUrl(code: string, message: string) {
-  return `https://wa.me/?text=${encodeURIComponent(`${message} ${referralUrl(code)}`)}`;
-}
+type CapacitorGlobal = { isNativePlatform?: () => boolean; isPluginAvailable?: (name: string) => boolean };
 
-/** A new email with the message and link, to whoever they choose. */
-export function emailShareUrl(code: string, subject: string, message: string) {
-  return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${message}\n\n${referralUrl(code)}`)}`;
+/**
+ * Opens the phone's share options (WhatsApp, SMS, email…) with the message and link: the Android
+ * share sheet in the app, the browser's share sheet on a phone. Where neither exists (most
+ * laptops) the link is copied instead.
+ */
+export async function shareReferral(code: string, message: string, title: string): Promise<"shared" | "copied" | "failed"> {
+  const url = referralUrl(code);
+  const cap = (globalThis as { Capacitor?: CapacitorGlobal }).Capacitor;
+  if (cap?.isNativePlatform?.() && cap.isPluginAvailable?.("Share")) {
+    try {
+      const { Share } = await import("@capacitor/share");
+      await Share.share({ title, text: message, url, dialogTitle: title });
+      return "shared";
+    } catch (e) {
+      // Closing the share options is not a failure.
+      if (/cancel/i.test(String((e as Error)?.message ?? e))) return "shared";
+    }
+  }
+  if (typeof navigator !== "undefined" && navigator.share) {
+    try {
+      await navigator.share({ title, text: message, url });
+      return "shared";
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return "shared";
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(`${message} ${url}`);
+    return "copied";
+  } catch {
+    return "failed";
+  }
 }

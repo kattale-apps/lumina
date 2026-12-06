@@ -101,9 +101,9 @@ describe("taking the course", () => {
       expect(r.certificateNumber).toBeNull();
     }
     const last = await take(c.agent, c, "m4");
-    // The holder's initials ("agent" → A) and six digits; the same text is their referral code.
+    // The holder's initials ("agent" → A) and three digits; the same text is their referral code.
     const number = last.certificateNumber!;
-    expect(number).toMatch(/^A\d{6}$/);
+    expect(number).toMatch(/^A\d{3}$/);
 
     const o = await c.agent.query(api.academy.overview, { tenantId: c.tenantId });
     expect(o.passedCount).toBe(4);
@@ -116,9 +116,9 @@ describe("taking the course", () => {
     expect((await take(c.agent, c, "m4")).certificateNumber).toBeNull();
     for (const key of ["m1", "m2", "m3"]) await take(c.mgr, c, key);
     const second = (await take(c.mgr, c, "m4")).certificateNumber;
-    expect(second).toMatch(/^[A-Z]{1,3}\d{6}$/);
+    expect(second).toMatch(/^[A-Z]{1,3}\d{3}$/);
     expect(second).not.toBe(number);
-    expect(await c.t.query(api.referrals.lookup, { code: number.toLowerCase() })).toMatchObject({ code: number, name: "agent" });
+    expect(await c.t.query(api.referrals.lookup, { code: number.toLowerCase() })).toEqual({ code: number });
   });
 
   test("a pass after earlier failures still counts", async () => {
@@ -145,7 +145,7 @@ describe("team progress", () => {
     expect(team.certified).toBe(1);
     const agent = team.people.find((p) => p.name === "agent")!;
     expect(agent.passed).toEqual([true, true, true, true]);
-    expect(agent.certificateNumber).toMatch(/^A\d{6}$/);
+    expect(agent.certificateNumber).toMatch(/^A\d{3}$/);
     expect(team.people.find((p) => p.name === "stock")!.passed).toEqual([true, false, false, false]);
     await expect(c.agent.query(api.academy.teamProgress, { tenantId: c.tenantId })).rejects.toThrow();
   });

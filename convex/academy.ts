@@ -3,7 +3,7 @@
  *
  * Four modules, each with lessons and a quiz. A member of staff who has passed
  * every module's quiz is issued a numbered certificate. The certificate is a
- * record of training only. Its number (the holder's initials and six digits)
+ * record of training only. Its number (the holder's initials and three digits)
  * is also the holder's referral code for sign-up links (convex/lib/referral.ts);
  * it does not unlock or block anything else.
  *
@@ -247,7 +247,7 @@ export const submitQuiz = mutation({
         passedModules.push({ key: mod.key, title: mod.title, scorePercent: best.scorePercent, passedAt: first.createdAt });
       }
       if (passedModules.length === all.length) {
-        // The holder's initials and six digits, e.g. GN482913: also their referral code.
+        // The holder's initials and three digits, e.g. GN482: also their referral code.
         certificateNumberIssued = await freeCode(ctx, profile.displayName);
         const certificateId = await ctx.db.insert("academyCertificates", {
           tenantId: args.tenantId,

@@ -8,7 +8,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
 import { money } from "../quotes";
 import { referralUrl } from "@/lib/referral";
-import { ShareLinkButtons } from "@/components/ShareLinkButtons";
+import { ShareLinkButton } from "@/components/ShareLinkButton";
 
 const LABELS: Record<string, string> = {
   accrued: "Earned — awaiting approval",
@@ -52,12 +52,13 @@ function MyReferrals({ tenantId }: { tenantId: Id<"tenants"> }) {
             Your certificate number is your referral code. Everyone who creates a customer account through your link, or types
             your code when signing up, is yours for life. You earn{" "}
             {data.rateBps > 0 ? <strong>{data.rateBps / 100}%</strong> : "the referral rate"} of each of their confirmed orders at shop prices.
-            Customers can send your link on by WhatsApp or email; people who join through it are still yours.
+            Customers who joined through your link can share the same link; everyone who joins through it is yours too.
           </p>
           {data.code ? (
             <>
-              <p className="referral-url">Code <strong>{data.code}</strong> · <code>{referralUrl(data.code)}</code></p>
-              <ShareLinkButtons code={data.code} message="Sign up to Solar Switch with my link for solar products and advice:" allowCopy />
+              <p className="referral-url">Referral code <strong>{data.code}</strong></p>
+              <p className="referral-url"><code>{referralUrl(data.code)}</code></p>
+              <ShareLinkButton code={data.code} message="Sign up to Solar Switch with my link for solar products and advice:" />
             </>
           ) : null}
         </>
@@ -78,8 +79,7 @@ function MyReferrals({ tenantId }: { tenantId: Id<"tenants"> }) {
                 <div>
                   <span className="record-title">{p.name}</span>
                   <span className="record-meta">
-                    Joined {date(p.joinedAt)}
-                    {p.sharedByName ? ` · link passed on by ${p.sharedByName}` : ""} · {p.orders} confirmed order{p.orders === 1 ? "" : "s"}
+                    Joined {date(p.joinedAt)} · {p.orders} confirmed order{p.orders === 1 ? "" : "s"}
                   </span>
                 </div>
               </li>
@@ -230,7 +230,7 @@ function AllReferrals({ tenantId }: { tenantId: Id<"tenants"> }) {
               <div>
                 <span className="record-title">{r.name}</span>
                 <span className="record-meta">
-                  Referred by {r.referrerName}{r.sharedByName ? `, through ${r.sharedByName}'s copy of the link` : ""} · {date(r.joinedAt)}
+                  Referred by {r.referrerName} · {date(r.joinedAt)}
                 </span>
               </div>
             </li>

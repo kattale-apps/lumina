@@ -70,13 +70,13 @@ describe("referral links", () => {
     await expect(asAgent.mutation(api.referrals.staffLink, { tenantId })).rejects.toThrow(/certificate/);
     const certificateId = await certify(t, tenantId, agent.profileId);
     const { code } = await asAgent.mutation(api.referrals.staffLink, { tenantId });
-    // "agent" → A, then six digits; the certificate now carries the same number.
-    expect(code).toMatch(/^A[1-9]\d{5}$/);
+    // "agent" → A, then three digits; the certificate now carries the same number.
+    expect(code).toMatch(/^A[1-9]\d{2}$/);
     expect((await t.run((ctx) => ctx.db.get(certificateId)))!.number).toBe(code);
     // Asking again gives the same code.
     expect((await asAgent.mutation(api.referrals.staffLink, { tenantId })).code).toBe(code);
-    expect(await t.query(api.referrals.lookup, { code: ` ${code.toLowerCase()} ` })).toEqual({ code, name: "agent" });
-    expect(await t.query(api.referrals.lookup, { code: "A000000" })).toBeNull();
+    expect(await t.query(api.referrals.lookup, { code: ` ${code.toLowerCase()} ` })).toEqual({ code });
+    expect(await t.query(api.referrals.lookup, { code: "A000" })).toBeNull();
   });
 
   test("the one-off renumbering gives every old certificate a code, once", async () => {
@@ -86,8 +86,8 @@ describe("referral links", () => {
     const first = await t.mutation(internal.referrals.renumberCertificates, {});
     expect(first.changed).toHaveLength(2);
     const number = (await t.run((ctx) => ctx.db.get(a)))!.number;
-    expect(number).toMatch(/^A\d{6}$/);
-    expect(await t.query(api.referrals.lookup, { code: number })).toEqual({ code: number, name: "agent" });
+    expect(number).toMatch(/^A\d{3}$/);
+    expect(await t.query(api.referrals.lookup, { code: number })).toEqual({ code: number });
     expect((await t.mutation(internal.referrals.renumberCertificates, {})).changed).toEqual([]);
   });
 
@@ -114,47 +114,78 @@ describe("referral links", () => {
     expect((await asOwner.query(api.referrals.adminOverview, { tenantId })).referrals).toHaveLength(1);
   });
 
-  test("a suspended member of staff's link stops taking sign-ups", async () => {
+  test("codes made before the change (six digits, older fields) keep working and crediting their staff member", async () => {
     const { t, tenantId, asAgent, agent, asOwner } = await setup();
-    await certify(t, tenantId, agent.profileId);
-    const { code } = await asAgent.mutation(api.referrals.staffLink, { tenantId });
+    const certificateId = await certify(t, tenantId, agent.profileId);
+    // As the first version stored them: the agent's code, and a customer's copy of it.
+    const other = await registerUser(t, "early@mail.com");
     await t.run(async (ctx) => {
-      const m = await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", agent.profileId)).unique();
-      await ctx.db.patch(m!._id, { status: "suspended" });
+      await ctx.db.patch(certificateId, { number: "A482913" });
+      await ctx.db.insert("referralCodes", {
+        tenantId, code: "A482913", ownerUserId: agent.profileId, creditUserId: agent.profileId, kind: "staff", status: "active", createdAt: Date.now()
+      });
+      await ctx.db.insert("referralCodes", {
+        tenantId, code: "E120456", ownerUserId: other.profileId, creditUserId: agent.profileId, kind: "customer", status: "active", createdAt: Date.now()
+      });
     });
-    expect(await t.query(api.referrals.lookup, { code })).toBeNull();
-    await customer(t, "late@mail.com", code);
-    expect((await asOwner.query(api.referrals.adminOverview, { tenantId })).referrals).toHaveLength(0);
+    // The agent keeps their six-digit code: their certificate is not renumbered.
+    expect(await asAgent.mutation(api.referrals.staffLink, { tenantId })).toEqual({ code: "A482913" });
+    expect((await t.run((ctx) => ctx.db.get(certificateId)))!.number).toBe("A482913");
+    expect(await t.query(api.referrals.lookup, { code: "a482913" })).toEqual({ code: "A482913" });
+    // Both links credit the agent.
+    await customer(t, "one@mail.com", "A482913");
+    const two = await customer(t, "two@mail.com", "E120456");
+    expect((await asOwner.query(api.referrals.adminOverview, { tenantId })).referrals.map((r) => [r.name, r.referrerName]))
+      .toEqual([["two", "agent"], ["one", "agent"]]);
+    // A customer shares the agent's own code, never the old copy.
+    expect(await two.as.query(api.referrals.customerShare, {})).toEqual({ code: "A482913" });
   });
 
-  test("a referred customer passes the link on: the agent earns, the chain is recorded", async () => {
+  test("a suspended member of staff's link keeps working, and they keep earning", async () => {
     const s = await setup();
     const { t, tenantId, asAgent, agent, asOwner } = s;
     await certify(t, tenantId, agent.profileId);
     const { code } = await asAgent.mutation(api.referrals.staffLink, { tenantId });
-    // Someone who was not referred has nothing to pass on.
+    await asOwner.mutation(api.referrals.setRate, { tenantId, referralBps: 500 });
+    await t.run(async (ctx) => {
+      const m = await ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", agent.profileId)).unique();
+      await ctx.db.patch(m!._id, { status: "suspended" });
+      await ctx.db.patch(agent.profileId, { status: "disabled" });
+    });
+    expect(await t.query(api.referrals.lookup, { code })).toEqual({ code });
+    const late = await customer(t, "late@mail.com", code);
+    expect(await late.as.query(api.referrals.customerShare, {})).toEqual({ code });
+    await orderAndConfirm(s, late.as, 1);
+    const overview = await asOwner.query(api.referrals.adminOverview, { tenantId });
+    expect(overview.referrals.map((r) => [r.name, r.referrerName])).toEqual([["late", "agent"]]);
+    // 5% of 125,000, owed to the suspended agent for the super admin to pay.
+    expect(overview.commissions.map((c) => [c.referrerName, c.amountMinor, c.status])).toEqual([["agent", 6_250, "accrued"]]);
+  });
+
+  test("a referred customer shares the same link: only staff have codes, and the agent earns", async () => {
+    const s = await setup();
+    const { t, tenantId, asAgent, agent, asOwner } = s;
+    await certify(t, tenantId, agent.profileId);
+    const { code } = await asAgent.mutation(api.referrals.staffLink, { tenantId });
+    // Someone who was not referred has nothing to share.
     const plain = await customer(t, "plain@mail.com");
     expect(await plain.as.query(api.referrals.customerShare, {})).toBeNull();
-    await expect(plain.as.mutation(api.referrals.customerShareLink, {})).rejects.toThrow(/joined through/);
 
+    // A referred customer gets their referrer's own link, nothing else: no code of their own,
+    // no name, no count.
     const buyer = await customer(t, "buyer@mail.com", code);
-    expect(await buyer.as.query(api.referrals.customerShare, {})).toMatchObject({ referrerName: "agent", code: null, canShare: true });
-    const copy = await buyer.as.mutation(api.referrals.customerShareLink, {});
-    // The customer's copy carries their own initials.
-    expect(copy.code).toMatch(/^B\d{6}$/);
-    expect(await t.query(api.referrals.lookup, { code: copy.code })).toEqual({ code: copy.code, name: "buyer" });
+    expect(await buyer.as.query(api.referrals.customerShare, {})).toEqual({ code });
+    const friend = await customer(t, "friend@mail.com", code);
+    expect((await asOwner.query(api.referrals.adminOverview, { tenantId })).referrals.map((r) => [r.name, r.referrerName]))
+      .toEqual([["friend", "agent"], ["buyer", "agent"]]);
+    expect(await t.run((ctx) => ctx.db.query("referralCodes").collect())).toHaveLength(1);
 
-    const friend = await customer(t, "friend@mail.com", copy.code);
-    const overview = await asOwner.query(api.referrals.adminOverview, { tenantId });
-    expect(overview.referrals.find((r) => r.name === "friend")).toMatchObject({ referrerName: "agent", sharedByName: "buyer" });
-    expect((await buyer.as.query(api.referrals.customerShare, {}))!.joinedThroughYou).toBe(1);
-
-    // Only the agent earns from the friend's order, not the customer who passed the link on.
+    // Only the agent earns from the friend's order, not the customer who shared the link.
     await asOwner.mutation(api.referrals.setRate, { tenantId, referralBps: 500 });
     await orderAndConfirm(s, friend.as, 2);
     const mine = await asAgent.query(api.referrals.staffOverview, { tenantId });
     expect(mine.commissions.map((c) => [c.customerName, c.amountMinor])).toEqual([["friend", 12_500]]);
-    expect(mine.people.find((p) => p.name === "friend")).toMatchObject({ sharedByName: "buyer", orders: 1 });
+    expect(mine.people.find((p) => p.name === "friend")).toMatchObject({ orders: 1 });
     // The referrer sees names, never contact details.
     expect(JSON.stringify(mine)).not.toMatch(/\+256|@mail/);
   });

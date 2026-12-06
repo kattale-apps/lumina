@@ -2,18 +2,18 @@
  * Referral links and referral commission: what each side sees and does. The rules are in
  * convex/lib/referral.ts.
  *
- * - Anyone: whose a typed referral code is (`lookup`).
+ * - Anyone: whether a typed referral code exists (`lookup`), never whose it is.
  * - A certified member of staff: their link, who joined through it and what they earned.
- * - A customer who joined through a link: a copy of it to pass on.
+ * - A customer who joined through a link: the same link, to share on (staff only have codes).
  * - The super admin: the rate, every referral and commission, approving and paying them.
  */
 import { ConvexError, v } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
 import { validateCommissionBps } from "./lib/finance";
-import { codeOwnedBy, ensureStaffCode, freeCode, insertCode, referralOf, referralRate, usableCode } from "./lib/referral";
+import { codeOf, ensureStaffCode, referralOf, referralRate, usableCode } from "./lib/referral";
 import { requireText } from "./lib/validation";
 import { orderNumber } from "./shop";
 
@@ -37,15 +37,13 @@ async function certificateOf(ctx: Ctx, tenantId: Id<"tenants">, userId: Id<"user
 
 // ------------------------------------------------------------------ public
 
-/** Whose a typed referral code is, so the person signing up sees they typed it right. Null when it cannot be used. */
+/** Whether a typed referral code exists, so the person signing up sees they typed it right. Null when it cannot be used. */
 export const lookup = query({
   args: { code: v.string() },
   handler: async (ctx, args) => {
     const code = await usableCode(ctx, args.code);
-    if (!code) return null;
-    const owner = await ctx.db.get(code.ownerUserId);
-    if (!owner || owner.status !== "active") return null;
-    return { code: code.code, name: owner.displayName };
+    // Only that the code is real: whose it is stays between the referrer and the super admin.
+    return code ? { code: code.code } : null;
   }
 });
 
@@ -57,7 +55,7 @@ export const staffOverview = query({
   handler: async (ctx, args) => {
     const { profile } = await requireTenantMembership(ctx, args.tenantId);
     const certified = Boolean(await certificateOf(ctx, args.tenantId, profile._id));
-    const code = await codeOwnedBy(ctx, args.tenantId, profile._id, "staff");
+    const code = await codeOf(ctx, args.tenantId, profile._id);
     const names = new Map<string, string>();
     const referrals = await ctx.db
       .query("referrals")
@@ -77,7 +75,6 @@ export const staffOverview = query({
         // Name only: the referrer never sees a customer's phone, email or what they bought.
         name: (await nameOf(ctx, names, r.referredUserId)) ?? "",
         joinedAt: r.createdAt,
-        sharedByName: await nameOf(ctx, names, r.sharedByUserId),
         orders: ordersBy.get(r.referredUserId) ?? 0
       });
     }
@@ -149,7 +146,12 @@ async function viewer(ctx: Ctx) {
   return v?.profile && v.profile.status === "active" ? v.profile : null;
 }
 
-/** For a customer who joined through a link: who invited them and their own copy to pass on. */
+/**
+ * For a customer who joined through a link: the same link (their referrer's code) to share on.
+ * Customers never have codes of their own. Null when they did not join through a link. The link
+ * works even if the referrer has since been suspended. Nothing else about the referrer or who
+ * joined is sent.
+ */
 export const customerShare = query({
   args: {},
   handler: async (ctx) => {
@@ -157,45 +159,9 @@ export const customerShare = query({
     if (!profile) return null;
     const referral = await referralOf(ctx, profile._id);
     if (!referral) return null;
-    const code = await codeOwnedBy(ctx, referral.tenantId, profile._id, "customer");
-    const names = new Map<string, string>();
-    const passedOn = await ctx.db
-      .query("referrals")
-      .withIndex("by_tenant_shared_by", (q) => q.eq("tenantId", referral.tenantId).eq("sharedByUserId", profile._id))
-      .take(LISTED);
-    return {
-      referrerName: (await nameOf(ctx, names, referral.referrerUserId)) ?? "",
-      code: code?.code ?? null,
-      // The link still works only while the person it pays is active staff.
-      canShare: Boolean(code ? await usableCode(ctx, code.code) : await stillShareable(ctx, referral)),
-      joinedThroughYou: passedOn.length
-    };
-  }
-});
-
-async function stillShareable(ctx: Ctx, referral: Doc<"referrals">) {
-  const original = await ctx.db.get(referral.codeId);
-  return Boolean(original && (await usableCode(ctx, original.code)));
-}
-
-/** Makes the customer's copy of the link they joined through, the first time they ask. */
-export const customerShareLink = mutation({
-  args: {},
-  handler: async (ctx) => {
-    const profile = await viewer(ctx);
-    if (!profile) throw new ConvexError("Please sign in first.");
-    const referral = await referralOf(ctx, profile._id);
-    if (!referral) throw new ConvexError("Only people who joined through a sign-up link can pass one on.");
-    const existing = await codeOwnedBy(ctx, referral.tenantId, profile._id, "customer");
-    if (existing) return { code: existing.code };
-    if (!(await stillShareable(ctx, referral))) throw new ConvexError("This sign-up link is no longer active.");
-    // The customer's own initials, so friends see whose link it is.
-    const row = await insertCode(
-      ctx,
-      { tenantId: referral.tenantId, ownerUserId: profile._id, creditUserId: referral.referrerUserId, kind: "customer" },
-      await freeCode(ctx, profile.displayName)
-    );
-    return { code: row.code };
+    // The referrer's current code (it changes if an old-style certificate is renumbered).
+    const current = await codeOf(ctx, referral.tenantId, referral.referrerUserId);
+    return current ? { code: current.code } : null;
   }
 });
 
@@ -223,7 +189,6 @@ export const adminOverview = query({
         id: r._id,
         name: (await nameOf(ctx, names, r.referredUserId)) ?? "",
         referrerName: (await nameOf(ctx, names, r.referrerUserId)) ?? "",
-        sharedByName: await nameOf(ctx, names, r.sharedByUserId),
         joinedAt: r.createdAt
       });
     }

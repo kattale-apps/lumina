@@ -91,14 +91,18 @@ describe("module rules", () => {
     expect(isAcceptableVideoUrl("not a link")).toBe(false);
   });
 
-  test("certificate numbers are the holder's initials and six digits, and double as referral codes", () => {
+  test("certificate numbers are the holder's initials and three digits, and double as referral codes", () => {
     expect(initialsOf("Grace Namuli")).toBe("GN");
     expect(initialsOf("  Ötim  o'Kello ")).toBe("OO");
     expect(initialsOf("Mary Grace Nakato Akello")).toBe("MGA");
     expect(initialsOf("")).toBe("SS");
-    for (let i = 0; i < 50; i++) expect(newReferralCode("Grace Namuli")).toMatch(/^GN[1-9]\d{5}$/);
+    for (let i = 0; i < 50; i++) expect(newReferralCode("Grace Namuli")).toMatch(/^GN[1-9]\d{2}$/);
     // Typed in lower case, with spaces or a dash, it is still the same code.
-    expect(normaliseReferralCode(" gn-482 913 ")).toBe("GN482913");
+    expect(normaliseReferralCode(" gn-48 2 ")).toBe("GN482");
+    // A fourth digit only when nearly all of one set of initials' 900 codes are taken.
+    for (let i = 0; i < 50; i++) expect(newReferralCode("Grace Namuli", 4)).toMatch(/^GN[1-9]\d{3}$/);
+    expect(normaliseReferralCode("GN4821")).toBe("GN4821");
+    expect(normaliseReferralCode("GN48")).toBeNull();
     expect(normaliseReferralCode("SSA-2026-00001")).toBeNull();
   });
 });

@@ -1260,22 +1260,25 @@ export default defineSchema({
     updatedBy: v.string()
   }).index("by_tenant", ["tenantId"]),
 
-  // Referral codes for sign-up links (solarswitchapp.com/sign-up?ref=GN482913): initials and six
-  // digits. A certified member of staff's is their certificate number; a customer who joined
-  // through one can pass on a copy, with their own initials, that still pays the same member of staff.
+  // Referral codes for sign-up links (solarswitchapp.com/sign-up?ref=GN482): initials and three
+  // digits. Only certified staff (accounts the super admin gave access) have one: it is their
+  // certificate number. Customers they referred share the same link; it still pays them.
   referralCodes: defineTable({
     tenantId: v.id("tenants"),
     code: v.string(),
-    // Whose link it is: who shares it.
-    ownerUserId: v.id("userProfiles"),
-    // Who earns from sign-ups through it: the owner for staff; for a customer's copy, the staff
-    // member the customer joined through.
-    creditUserId: v.id("userProfiles"),
-    kind: v.union(v.literal("staff"), v.literal("customer")),
+    // The member of staff it belongs to, who earns from sign-ups through it. Read it with codeUser()
+    // (convex/lib/referral.ts): codes made on 2026-12-06 before this field have the next three instead.
+    userId: v.optional(v.id("userProfiles")),
+    // Older codes: who shared it, who earns from it, and whether it was a customer's copy of a
+    // staff member's link (customers no longer get codes). The link still credits creditUserId.
+    ownerUserId: v.optional(v.id("userProfiles")),
+    creditUserId: v.optional(v.id("userProfiles")),
+    kind: v.optional(v.union(v.literal("staff"), v.literal("customer"))),
     status: v.union(v.literal("active"), v.literal("revoked")),
     createdAt: v.number()
   })
     .index("by_code", ["code"])
+    .index("by_tenant_user", ["tenantId", "userId"])
     .index("by_tenant_owner", ["tenantId", "ownerUserId"]),
 
   // Who joined through whose link. One per person, for life; the first link used wins.
@@ -1284,14 +1287,13 @@ export default defineSchema({
     referredUserId: v.id("userProfiles"),
     // Earns the commission on the referred person's orders.
     referrerUserId: v.id("userProfiles"),
-    // Who passed the link on, when it was a customer's copy of the referrer's link: the chain.
+    // Older referrals only: the customer whose copy of the link was used. No longer recorded.
     sharedByUserId: v.optional(v.id("userProfiles")),
     codeId: v.id("referralCodes"),
     createdAt: v.number()
   })
     .index("by_referred", ["referredUserId"])
     .index("by_tenant_referrer", ["tenantId", "referrerUserId", "createdAt"])
-    .index("by_tenant_shared_by", ["tenantId", "sharedByUserId"])
     .index("by_tenant_time", ["tenantId", "createdAt"]),
 
   // Earned on each confirmed shop order of a referred customer (later: on payment at checkout).

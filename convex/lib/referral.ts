@@ -7,9 +7,9 @@
  * life: every one of that customer's shop orders earns them the referral rate the super admin
  * sets, as a percentage of the order total at shop prices. Only the direct referrer earns.
  *
- * A customer who joined through a link can pass on their own copy of it (by WhatsApp or email),
- * with their own initials. People who join through the copy still belong to the same member of
- * staff; the copy only records who passed it on.
+ * Only staff have codes: their accounts are made by the super admin, never through a link, and a
+ * code comes with their certificate. A customer who joined through a link can share that same link
+ * (their referrer's); everyone who joins through it belongs to the same member of staff.
  *
  * When commission is earned: today, when the super admin confirms the order (`orderStatusChanged`).
  * Once payment at checkout is integrated, call `accrueReferralCommission` when the payment
@@ -22,10 +22,12 @@ import { applyBps } from "./finance";
 type Ctx = QueryCtx | MutationCtx;
 
 /**
- * Codes are the person's initials and six digits, e.g. GN482913 for Grace Namuli: easy to remember
- * and to read out. A staff member's code is also their certificate number.
+ * Codes are the person's initials and three digits, e.g. GN482 for Grace Namuli: easy to remember
+ * and to read out. A staff member's code is also their certificate number. Each set of initials
+ * has 900 three-digit codes; only once they are nearly all taken does a code get a fourth digit.
+ * Codes given out on 2026-12-06 before codes were shortened have six digits; they keep working.
  */
-const CODE_PATTERN = /^[A-Z]{1,3}\d{6}$/;
+const CODE_PATTERN = /^[A-Z]{1,3}\d{3,6}$/;
 
 /** Up to three initials from a name, ignoring accents and anything that is not a letter. */
 export function initialsOf(name: string) {
@@ -38,11 +40,12 @@ export function initialsOf(name: string) {
   return picked.join("") || "SS";
 }
 
-export function newReferralCode(name: string) {
+export function newReferralCode(name: string, digits: 3 | 4 = 3) {
   const bytes = new Uint32Array(1);
   crypto.getRandomValues(bytes);
-  // 100000–999999: always six digits, never a leading zero to drop.
-  return `${initialsOf(name)}${100_000 + (bytes[0] % 900_000)}`;
+  // 100–999 (or 1000–9999): never a leading zero to drop.
+  const low = digits === 3 ? 100 : 1000;
+  return `${initialsOf(name)}${low + (bytes[0] % (low * 9))}`;
 }
 
 /** Whether a certificate number is already in the referral code form. */
@@ -65,82 +68,96 @@ async function activeMembership(ctx: Ctx, tenantId: Id<"tenants">, userId: Id<"u
 }
 
 /**
- * The link a code belongs to, if new people can still join through it: the code is active and
- * the member of staff who would earn is still active staff.
+ * The code, if people can join through it. A link keeps working for good, even after the member
+ * of staff is suspended or leaves: what they earned through it is still theirs. Only a code
+ * replaced when an old-style certificate was renumbered stops working.
  */
 export async function usableCode(ctx: Ctx, raw: string | null | undefined) {
   const code = normaliseReferralCode(raw);
   if (!code) return null;
   const row = await ctx.db.query("referralCodes").withIndex("by_code", (q) => q.eq("code", code)).unique();
-  if (!row || row.status !== "active") return null;
-  const credit = await ctx.db.get(row.creditUserId);
-  if (!credit || credit.status !== "active") return null;
-  if (!(await activeMembership(ctx, row.tenantId, row.creditUserId))) return null;
-  return row;
+  return row && row.status === "active" ? row : null;
 }
 
 export async function referralOf(ctx: Ctx, userId: Id<"userProfiles">) {
   return await ctx.db.query("referrals").withIndex("by_referred", (q) => q.eq("referredUserId", userId)).unique();
 }
 
-export async function codeOwnedBy(ctx: Ctx, tenantId: Id<"tenants">, userId: Id<"userProfiles">, kind: "staff" | "customer") {
+/** The member of staff who earns from sign-ups through a code (older codes store them as creditUserId). */
+export function codeUser(row: Doc<"referralCodes">) {
+  return (row.userId ?? row.creditUserId)!;
+}
+
+/** A member of staff's current code. */
+export async function codeOf(ctx: Ctx, tenantId: Id<"tenants">, userId: Id<"userProfiles">) {
   const rows = await ctx.db
+    .query("referralCodes")
+    .withIndex("by_tenant_user", (q) => q.eq("tenantId", tenantId).eq("userId", userId))
+    .collect();
+  const current = rows.find((r) => r.status === "active");
+  if (current) return current;
+  // An older code, made before the userId field: the staff member's own, not a customer's copy.
+  const older = await ctx.db
     .query("referralCodes")
     .withIndex("by_tenant_owner", (q) => q.eq("tenantId", tenantId).eq("ownerUserId", userId))
     .collect();
-  return rows.find((r) => r.status === "active" && r.kind === kind) ?? null;
+  return older.find((r) => r.status === "active" && r.userId === undefined && r.kind !== "customer") ?? null;
 }
 
-/** A code for this name that no link uses yet. */
+/**
+ * A code for this name that no link uses yet: three digits, unless 50 random tries all find
+ * codes already taken (most of these initials' 900 are in use), then four.
+ */
 export async function freeCode(ctx: Ctx, name: string) {
-  for (;;) {
-    const code = newReferralCode(name);
+  for (let tries = 0; ; tries++) {
+    const code = newReferralCode(name, tries < 50 ? 3 : 4);
     const taken = await ctx.db.query("referralCodes").withIndex("by_code", (q) => q.eq("code", code)).unique();
     if (!taken) return code;
   }
 }
 
-export async function insertCode(
-  ctx: MutationCtx,
-  row: { tenantId: Id<"tenants">; ownerUserId: Id<"userProfiles">; creditUserId: Id<"userProfiles">; kind: "staff" | "customer" },
-  code: string
-) {
-  const id = await ctx.db.insert("referralCodes", { ...row, code, status: "active", createdAt: Date.now() });
-  return (await ctx.db.get(id))!;
-}
-
 /**
- * A certificate holder's link. The code is the certificate number; a certificate numbered before
+ * A certificate holder's code. It is the certificate number; a certificate numbered before
  * numbers became codes (test certificates, SSA-2026-00001) is given a new number here.
  */
 export async function ensureStaffCode(ctx: MutationCtx, certificate: Doc<"academyCertificates">) {
-  const existing = await codeOwnedBy(ctx, certificate.tenantId, certificate.userId, "staff");
-  if (existing && existing.code === certificate.number) return existing;
+  const existing = await codeOf(ctx, certificate.tenantId, certificate.userId);
+  if (existing && existing.code === certificate.number) {
+    if (existing.userId === undefined) await ctx.db.patch(existing._id, { userId: certificate.userId });
+    return existing;
+  }
   let code = certificate.number;
   if (!isReferralCode(code) || (await ctx.db.query("referralCodes").withIndex("by_code", (q) => q.eq("code", code)).unique())) {
     code = await freeCode(ctx, certificate.holderName);
     await ctx.db.patch(certificate._id, { number: code });
   }
   if (existing) await ctx.db.patch(existing._id, { status: "revoked" });
-  return await insertCode(ctx, { tenantId: certificate.tenantId, ownerUserId: certificate.userId, creditUserId: certificate.userId, kind: "staff" }, code);
+  const id = await ctx.db.insert("referralCodes", {
+    tenantId: certificate.tenantId,
+    code,
+    userId: certificate.userId,
+    status: "active",
+    createdAt: Date.now()
+  });
+  return (await ctx.db.get(id))!;
 }
 
 /**
  * Records that a new customer joined through a link. Quietly does nothing when the code is
  * unusable, the person was already referred (the first link wins, for life), is staff of the
- * company, or would be referring themselves.
+ * company (staff never join through a link), or would be referring themselves.
  */
 export async function recordReferral(ctx: MutationCtx, tenantId: Id<"tenants">, profile: Doc<"userProfiles">, raw: string | null | undefined) {
   const code = await usableCode(ctx, raw);
   if (!code || code.tenantId !== tenantId) return null;
-  if (code.creditUserId === profile._id || code.ownerUserId === profile._id) return null;
+  const referrer = codeUser(code);
+  if (referrer === profile._id) return null;
   if (await referralOf(ctx, profile._id)) return null;
   if (await activeMembership(ctx, tenantId, profile._id)) return null;
   return await ctx.db.insert("referrals", {
     tenantId,
     referredUserId: profile._id,
-    referrerUserId: code.creditUserId,
-    sharedByUserId: code.ownerUserId !== code.creditUserId ? code.ownerUserId : undefined,
+    referrerUserId: referrer,
     codeId: code._id,
     createdAt: Date.now()
   });

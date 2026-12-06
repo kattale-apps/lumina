@@ -41,7 +41,7 @@ function SignUpForm() {
   const [typedRef, setTypedRef] = useState<string | null>(null);
   useEffect(() => setLinkRef(pendingReferral()), []);
   const typedCode = typedRef?.trim() ?? "";
-  const typedOwner = useQuery(api.referrals.lookup, typedCode.length >= 7 ? { code: typedCode } : "skip");
+  const typedValid = useQuery(api.referrals.lookup, /^[A-Z]{1,3}\d{3,6}$/.test(typedCode.toUpperCase().replace(/[\s-]/g, "")) ? { code: typedCode } : "skip");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState(false);
@@ -214,13 +214,13 @@ function SignUpForm() {
             autoCapitalize="characters"
             autoCorrect="off"
             autoComplete="off"
-            maxLength={12}
-            placeholder="GN482913"
+            maxLength={10}
+            placeholder="GN482"
             value={typedRef}
             onChange={(e) => setTypedRef(e.target.value)}
           />
-          {typedOwner ? <p className="hint">{t("signup.referralFound", { name: typedOwner.name })}</p> : null}
-          {typedOwner === null ? <p className="hint">{t("signup.referralUnknown")}</p> : null}
+          {typedValid ? <p className="hint">{t("signup.referralFound")}</p> : null}
+          {typedValid === null ? <p className="hint">{t("signup.referralUnknown")}</p> : null}
         </>
       )}
       {login.supported ? <RememberLogin checked={login.remember} onChange={login.setRemember} /> : null}

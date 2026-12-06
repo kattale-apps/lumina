@@ -4,7 +4,7 @@ import { PUBLIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { referralUrl } from "@/lib/referral";
-import { ShareLinkButtons } from "@/components/ShareLinkButtons";
+import { ShareLinkButton } from "@/components/ShareLinkButton";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -113,7 +113,7 @@ function ReferralLink({ tenantId }: { tenantId: Id<"tenants"> }) {
       <p className="muted">{t("academy.referralIntro")}</p>
       <p className="record-meta">{t("academy.referralCode", { code })}</p>
       <p className="referral-url"><code>{referralUrl(code)}</code></p>
-      <ShareLinkButtons code={code} message={t("academy.referralMessage")} allowCopy />
+      <ShareLinkButton code={code} message={t("academy.referralMessage")} />
       <p className="hint">
         <Rich text={t("academy.referralMore")} link={(label) => <Link href="/dashboard/referrals"><u>{label}</u></Link>} />
       </p>
