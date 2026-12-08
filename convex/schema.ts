@@ -344,6 +344,8 @@ export default defineSchema({
     // Version of the category specification these values were entered against.
     specSchemaVersion: v.number(),
     status: v.union(v.literal("active"), v.literal("archived")),
+    // Deleted by a brand manager: off sale and gone from every brand view; only admins still see it.
+    discontinued: v.optional(v.object({ at: v.number(), byUserId: v.id("userProfiles"), byName: v.string() })),
     // A selling price set by an administrator; when present it replaces cost plus margin.
     fixedPrice: v.optional(v.object({ amountMinor: v.number(), currency: v.string(), setAt: v.number(), setBy: v.string() })),
     createdAt: v.number(),

@@ -450,6 +450,10 @@ function ProductEditor({ tenantId, product, category, data, brands }: {
   const update = useMutation(api.products.updateProduct);
   const setPrice = useMutation(api.stock.setSellingPrice);
   const setAvailability = useMutation(api.stock.setProductAvailability);
+  const discontinue = useMutation(api.products.discontinueProduct);
+  const restore = useMutation(api.products.restoreDiscontinued);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteNotice, setDeleteNotice] = useState<Notice>(null);
   const fields = category?.specFields ?? [];
   const [form, setForm] = useState({
     name: product.name, brand: product.brand, model: product.model, sku: product.sku,
@@ -575,6 +579,64 @@ function ProductEditor({ tenantId, product, category, data, brands }: {
 
       <h4>Photos and spec sheets</h4>
       <ProductFiles product={{ id: product.id, name: product.name }} tenantId={tenantId} canManage />
+
+      {product.discontinued && data.admin ? (
+        <>
+          <h4>Deleted by the brand manager</h4>
+          <p className="hint">
+            {product.discontinued.byName} deleted this product on {new Date(product.discontinued.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.
+            It is off sale and hidden from the brand&apos;s team and distributors. Restoring it brings it back to their catalogue, still off sale.
+          </p>
+          <div className="record-actions">
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={async () => {
+                try {
+                  await restore({ productId: product.id });
+                  setDeleteNotice({ ok: true, text: "Restored to the brand catalogue. Tick On sale to sell it again." });
+                } catch (err) {
+                  setDeleteNotice({ ok: false, text: errorMessage(err) });
+                }
+              }}
+            >
+              Restore to brand catalogue
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {data.role === "brand_manager" ? (
+        <>
+          <h4>Delete product</h4>
+          {confirmDelete ? (
+            <div className="delete-confirm">
+              <p>
+                Delete <strong>{product.name}</strong>? It goes off sale and leaves your catalogue. The super admin keeps it on record as discontinued.
+              </p>
+              <div className="record-actions">
+                <button
+                  type="button"
+                  className="button button-danger"
+                  onClick={async () => {
+                    try {
+                      await discontinue({ productId: product.id });
+                    } catch (err) {
+                      setDeleteNotice({ ok: false, text: errorMessage(err) });
+                    }
+                  }}
+                >
+                  Yes, delete it
+                </button>
+                <button type="button" className="button button-secondary" onClick={() => setConfirmDelete(false)}>Cancel</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="button button-danger-outline" onClick={() => setConfirmDelete(true)}>Delete product</button>
+          )}
+        </>
+      ) : null}
+      <NoticeText notice={deleteNotice} />
     </div>
   );
 }
@@ -821,7 +883,10 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {p.imageUrl ? <img className="brand-thumb" src={p.imageUrl} alt="" loading="lazy" /> : <span className="brand-thumb brand-thumb-empty" aria-hidden="true">📦</span>}
               <div className="brand-product-text">
-                <span className="record-title">{p.name} {p.status !== "active" ? <span className="pill pill-warn">Off sale</span> : null}</span>
+                <span className="record-title">
+                  {p.name}{" "}
+                  {p.discontinued ? <span className="pill pill-warn">Discontinued by brand manager</span> : p.status !== "active" ? <span className="pill pill-warn">Off sale</span> : null}
+                </span>
                 <span className="record-meta">{p.brand} · {p.model} · {p.sku} · {p.categoryName}</span>
                 <span className="record-meta">
                   {data.setsShopPrice ? `Shop ${money(p.listPriceMinor, data.currency, data.exponent)} · ` : ""}

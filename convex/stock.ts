@@ -501,7 +501,8 @@ export const setProductAvailability = mutation({
     const { profile } = await requireProductEditor(ctx, product);
     const status = args.forSale ? "active" : "archived";
     if (product.status === status) return { changed: false };
-    await ctx.db.patch(product._id, { status, updatedAt: Date.now() });
+    // Only an admin can reach a deleted product here; putting it on sale restores it.
+    await ctx.db.patch(product._id, { status, ...(args.forSale && product.discontinued ? { discontinued: undefined } : {}), updatedAt: Date.now() });
     await recordAudit(ctx, profile, {
       tenantId: product.tenantId,
       action: args.forSale ? "product.available" : "product.unavailable",

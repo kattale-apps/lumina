@@ -627,7 +627,11 @@ function ProductCard({
               : ""}
           </span>
           <span className="pill-row">
-            {product.status === "archived" ? <span className="pill pill-warn">Archived</span> : null}
+            {product.discontinued ? (
+              <span className="pill pill-warn">
+                Discontinued by brand manager ({product.discontinued.byName}, {shortDate(product.discontinued.at)})
+              </span>
+            ) : product.status === "archived" ? <span className="pill pill-warn">Archived</span> : null}
             {product.missingCritical.length > 0 ? (
               <span className="pill pill-warn">Cannot validate: missing specs</span>
             ) : null}

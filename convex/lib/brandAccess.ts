@@ -120,5 +120,7 @@ export async function requireCatalogueEditor(ctx: Ctx, tenantId: Id<"tenants">) 
 export async function requireProductEditor(ctx: Ctx, product: Doc<"products">) {
   const access = await requireCatalogueEditor(ctx, product.tenantId);
   if (!inScope(access.scope, product)) throw new ConvexError("This product is not one of your brands.");
+  // A product a brand manager deleted is the admins' alone until one restores it.
+  if (product.discontinued && !access.admin) throw new ConvexError("This product was deleted from the brand catalogue.");
   return access;
 }

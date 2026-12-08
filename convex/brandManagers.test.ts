@@ -158,6 +158,32 @@ describe("brand managers", () => {
     await expect(c.bm.mutation(api.products.setCost, { productId: c.products["DEYE-1"], currency: "UGX", amount: 100 })).rejects.toThrow(/role/);
   });
 
+  test("delete a product: gone from their catalogue, kept for the super admin as discontinued", async () => {
+    const c = await setup();
+    await buildTeam(c);
+    const mine = async () => (await c.bm.query(api.brandCatalogue.myProducts, { tenantId: c.tenantId })).products.map((p) => p.sku).sort();
+    expect(await mine()).toEqual(["DEYE-1", "DEYE-2"]);
+
+    // Not their brand, or not a brand manager: refused.
+    await expect(c.bm.mutation(api.products.discontinueProduct, { productId: c.products["LUM-1"] })).rejects.toThrow(/not one of your brands/);
+    await expect(c.asOwner.mutation(api.products.discontinueProduct, { productId: c.products["DEYE-1"] })).rejects.toThrow(/Only a brand manager/);
+
+    await c.bm.mutation(api.products.discontinueProduct, { productId: c.products["DEYE-1"] });
+    expect(await mine()).toEqual(["DEYE-2"]);
+    // Off sale, and no longer theirs to edit.
+    await expect(c.bm.mutation(api.stock.setProductAvailability, { productId: c.products["DEYE-1"], forSale: true })).rejects.toThrow(/deleted/);
+    // The super admin still sees it, marked.
+    const owners = (await c.asOwner.query(api.brandCatalogue.myProducts, { tenantId: c.tenantId })).products.find((p) => p.sku === "DEYE-1")!;
+    expect(owners).toMatchObject({ status: "archived", discontinued: { byName: "deye" } });
+    const card = (await c.asOwner.query(api.products.productDetails, { tenantId: c.tenantId, ids: [c.products["DEYE-1"]] })).products[0];
+    expect(card.discontinued?.byName).toBe("deye");
+
+    // Restored by the super admin: back in the brand catalogue, still off sale.
+    await c.asOwner.mutation(api.products.restoreDiscontinued, { productId: c.products["DEYE-1"] });
+    expect(await mine()).toEqual(["DEYE-1", "DEYE-2"]);
+    expect((await c.bm.query(api.brandCatalogue.myProducts, { tenantId: c.tenantId })).products.find((p) => p.sku === "DEYE-1")).toMatchObject({ status: "archived", discontinued: null });
+  });
+
   test("the super admin can let chosen sales staff in the team edit products too", async () => {
     const c = await setup();
     await buildTeam(c);

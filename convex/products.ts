@@ -100,6 +100,8 @@ async function productView(
     warrantyMonths: product.warrantyMonths ?? null,
     description: product.description ?? "",
     status: product.status,
+    // Deleted by a brand manager (admins only see these).
+    discontinued: product.discontinued ? { at: product.discontinued.at, byName: product.discontinued.byName } : null,
     specValues: product.specValues as SpecValues,
     specSchemaVersion: product.specSchemaVersion,
     addedAt: product.createdAt,
@@ -208,6 +210,7 @@ export const productIndex = query({
         model: product.model,
         sku: product.sku,
         status: product.status,
+        discontinued: Boolean(product.discontinued),
         addedAt: product.createdAt,
         pricing: admin
           ? {
@@ -351,6 +354,8 @@ export const updateProduct = mutation({
 
     await ctx.db.patch(product._id, {
       ...after,
+      // An admin putting a deleted product back on sale restores it to the brand catalogue too.
+      ...(args.status === "active" && product.discontinued ? { discontinued: undefined } : {}),
       specSchemaVersion: category.schemaVersion,
       updatedAt: Date.now()
     });
@@ -361,6 +366,57 @@ export const updateProduct = mutation({
       entityId: product._id,
       summary: `Product ${fields.sku} updated.`,
       metadata: { before, after }
+    });
+    return { changed: true };
+  }
+});
+
+/**
+ * A brand manager deletes one of their brand's products. It is not removed: it goes off sale, is
+ * marked "Discontinued by brand manager" and disappears from every brand view (theirs, their team's
+ * and distributors'). Admins still see it with the mark, and can restore it.
+ */
+export const discontinueProduct = mutation({
+  args: { productId: v.id("products") },
+  handler: async (ctx, args) => {
+    const product = await ctx.db.get(args.productId);
+    if (!product) throw new ConvexError("Product not found.");
+    const { profile, membership } = await requireProductEditor(ctx, product);
+    if (membership.role !== "brand_manager") throw new ConvexError("Only a brand manager can delete a product here.");
+    const at = Date.now();
+    await ctx.db.patch(product._id, {
+      status: "archived",
+      discontinued: { at, byUserId: profile._id, byName: profile.displayName || profile.email || "Brand manager" },
+      updatedAt: at
+    });
+    await recordAudit(ctx, profile, {
+      tenantId: product.tenantId,
+      action: "product.discontinued",
+      entityType: "products",
+      entityId: product._id,
+      summary: `${product.sku} deleted by the brand manager (kept for admins as discontinued).`,
+      metadata: { before: product.status, after: "archived" }
+    });
+    return { discontinued: true };
+  }
+});
+
+/** An admin brings a deleted product back to the brand catalogue. It stays off sale until put on sale. */
+export const restoreDiscontinued = mutation({
+  args: { productId: v.id("products") },
+  handler: async (ctx, args) => {
+    const product = await ctx.db.get(args.productId);
+    if (!product) throw new ConvexError("Product not found.");
+    const { profile, admin } = await requireProductEditor(ctx, product);
+    if (!admin) throw new ConvexError("Only an administrator can restore a deleted product.");
+    if (!product.discontinued) return { changed: false };
+    await ctx.db.patch(product._id, { discontinued: undefined, updatedAt: Date.now() });
+    await recordAudit(ctx, profile, {
+      tenantId: product.tenantId,
+      action: "product.restored",
+      entityType: "products",
+      entityId: product._id,
+      summary: `${product.sku} restored to the brand catalogue (still off sale).`
     });
     return { changed: true };
   }

@@ -23,7 +23,8 @@ export const myProducts = query({
       .query("products")
       .withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId))
       .take(MAX_PRODUCTS);
-    const mine = all.filter((p) => inScope(scope, p));
+    // A product a brand manager deleted is gone from every brand view; admins still see it.
+    const mine = all.filter((p) => inScope(scope, p) && (admin || !p.discontinued));
 
     const categories = await ctx.db
       .query("productCategories")
@@ -61,6 +62,7 @@ export const myProducts = query({
         model: p.model,
         sku: p.sku,
         status: p.status,
+        discontinued: p.discontinued ? { at: p.discontinued.at, byName: p.discontinued.byName } : null,
         warrantyMonths: p.warrantyMonths ?? null,
         description: p.description ?? "",
         specValues: p.specValues,

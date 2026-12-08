@@ -265,6 +265,11 @@ a { color: inherit; text-decoration: none; }
   background: var(--surface);
   color: var(--ink);
 }
+/* Deleting: a red outline until confirmed, then a solid red button. */
+.button-danger { border-color: #b42318; background: #b42318; color: white; }
+.button-danger-outline { border-color: #f1b4ae; background: var(--surface); color: #b42318; }
+.delete-confirm { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid #f1b4ae; border-radius: 12px; background: #fdecea; color: #8a1c13; }
+.delete-confirm p { margin: 0; }
 
 .button:disabled, .auth-form button:disabled { opacity: .6; cursor: wait; }
 
