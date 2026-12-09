@@ -63,6 +63,8 @@ import type * as lib_otp from "../lib/otp.js";
 import type * as lib_imageSize from "../lib/imageSize.js";
 import type * as lib_photoOrder from "../lib/photoOrder.js";
 import type * as lib_priceHistory from "../lib/priceHistory.js";
+import type * as lib_priceLists_genixgreen from "../lib/priceLists/genixgreen.js";
+import type * as lib_priceLists_luxwatt from "../lib/priceLists/luxwatt.js";
 import type * as lib_priceLists_sako from "../lib/priceLists/sako.js";
 import type * as lib_pricing from "../lib/pricing.js";
 import type * as lib_priority from "../lib/priority.js";
@@ -174,6 +176,8 @@ declare const fullApi: ApiFromModules<{
   "lib/imageSize": typeof lib_imageSize;
   "lib/photoOrder": typeof lib_photoOrder;
   "lib/priceHistory": typeof lib_priceHistory;
+  "lib/priceLists/genixgreen": typeof lib_priceLists_genixgreen;
+  "lib/priceLists/luxwatt": typeof lib_priceLists_luxwatt;
   "lib/priceLists/sako": typeof lib_priceLists_sako;
   "lib/pricing": typeof lib_pricing;
   "lib/priority": typeof lib_priority;

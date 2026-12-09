@@ -8,9 +8,11 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action, internalQuery, query } from "./_generated/server";
 import { requireTenantMembership } from "./lib/auth";
+import { GENIXGREEN } from "./lib/priceLists/genixgreen";
+import { LUXWATT } from "./lib/priceLists/luxwatt";
 import { SAKO, type PriceList } from "./lib/priceLists/sako";
 
-const LISTS: Record<string, PriceList> = { sako: SAKO };
+const LISTS: Record<string, PriceList> = { sako: SAKO, genixgreen: GENIXGREEN, luxwatt: LUXWATT };
 
 // The app's own sites, where the bundled photos are served from.
 const SITE = /^https:\/\/([a-z0-9-]+\.)*(solarswitchapp\.com|vercel\.app)$|^http:\/\/localhost(:\d+)?$/;
