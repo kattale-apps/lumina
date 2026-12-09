@@ -1,7 +1,8 @@
 /**
- * The Brand catalogue page: everything a brand team or distributor edits about its own brands'
- * products (details, specs, warranty, photos, spec sheets, on sale or not), and, for a supplier,
- * their own cost price and stock at each of their warehouses and shops. Admins see every brand and
+ * The Brand catalogue page. A brand manager (and their allowed staff) owns their brands' products:
+ * details, specs, warranty, photos, spec sheets, on sale or not. A distributor picks from the same
+ * products and gives only their own cost price, stock and warehouses or shops. Every supplier sees
+ * their own cost and stock. Admins see every brand and
  * set the shop price. Other suppliers' costs and the company's cost are never returned here.
  */
 import { v } from "convex/values";
@@ -18,7 +19,7 @@ const MAX_PRODUCTS = 1500;
 export const myProducts = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    const { scope, admin, membership, tenant } = await requireCatalogueEditor(ctx, args.tenantId);
+    const { scope, admin, membership, tenant, editsDetails } = await requireCatalogueEditor(ctx, args.tenantId);
     const all = await ctx.db
       .query("products")
       .withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId))
@@ -83,6 +84,8 @@ export const myProducts = query({
     return {
       admin,
       role: membership.role,
+      // False for distributors: they only give their own cost, stock and locations.
+      editsDetails,
       // Only the super admin (and pricing administrator) sets the shop price.
       setsShopPrice: isPricingAdmin(membership.role),
       // name: who a team member enters costs and stock for (null when it is the viewer's own).

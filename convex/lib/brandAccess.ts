@@ -93,10 +93,13 @@ export async function filterForViewer<T extends { brand: string }>(ctx: Ctx, ten
   return scope === null ? products : products.filter((p) => inScope(scope, p));
 }
 
-/** Whether a membership may edit catalogue entries (details, specs, files, selling price) at all. */
+/**
+ * The brands a membership may open in the brand catalogue (null: all), or false. Changing a product
+ * itself also needs editsProductDetails: distributors see their brands here but only give cost and stock.
+ */
 export async function catalogueEditScope(ctx: Ctx, membership: Doc<"memberships">): Promise<BrandScope | false> {
   if ((CATALOGUE_ADMINS as readonly string[]).includes(membership.role)) return null;
-  // Brand managers and distributors edit every product of their brands.
+  // Brand managers and distributors work on every product of their brands.
   if (isSupplierRole(membership.role)) return await scopeForMembership(ctx, membership);
   // A brand manager or distributor's sales staff can be allowed to edit their brands' products.
   if (membership.canEditCatalogue && (await brandManagerAbove(ctx, membership))) {
@@ -106,19 +109,43 @@ export async function catalogueEditScope(ctx: Ctx, membership: Doc<"memberships"
 }
 
 /**
- * The signed-in member, if they may edit the catalogue, with the brands they may edit (null: all).
- * Throws otherwise.
+ * Whether a membership may change a product itself (add products; name, specs, warranty, photos,
+ * spec sheets, on sale). The brand manager owns their brand's products: admins, brand managers and
+ * a brand manager's staff the super admin allowed. Distributors (and their staff) only give their
+ * own cost price, stock and locations for the items they carry.
+ */
+export async function editsProductDetails(ctx: Ctx, membership: Doc<"memberships">) {
+  if ((CATALOGUE_ADMINS as readonly string[]).includes(membership.role)) return true;
+  if (membership.role === "brand_manager") return true;
+  if (membership.role === "distributor") return false;
+  if (!membership.canEditCatalogue) return false;
+  return (await brandManagerAbove(ctx, membership))?.role === "brand_manager";
+}
+
+export const DISTRIBUTOR_LIMIT =
+  "Distributors set only their own cost price, stock and locations. The brand manager keeps the product details, specs and warranty.";
+
+/**
+ * The signed-in member, if they may open the brand catalogue, with the brands they may see there
+ * (null: all) and whether they may change product details. Throws otherwise.
  */
 export async function requireCatalogueEditor(ctx: Ctx, tenantId: Id<"tenants">) {
   const access = await requireTenantMembership(ctx, tenantId);
   const scope = await catalogueEditScope(ctx, access.membership);
   if (scope === false) throw new ConvexError("Your role does not permit editing products.");
-  return { ...access, scope, admin: scope === null };
+  return { ...access, scope, admin: scope === null, editsDetails: await editsProductDetails(ctx, access.membership) };
 }
 
-/** The signed-in member may edit this product (their brand, or every brand for admins). */
+/** As requireCatalogueEditor, for changing products themselves: never a distributor. */
+export async function requireDetailEditor(ctx: Ctx, tenantId: Id<"tenants">) {
+  const access = await requireCatalogueEditor(ctx, tenantId);
+  if (!access.editsDetails) throw new ConvexError(DISTRIBUTOR_LIMIT);
+  return access;
+}
+
+/** The signed-in member may change this product (their brand, or every brand for admins). */
 export async function requireProductEditor(ctx: Ctx, product: Doc<"products">) {
-  const access = await requireCatalogueEditor(ctx, product.tenantId);
+  const access = await requireDetailEditor(ctx, product.tenantId);
   if (!inScope(access.scope, product)) throw new ConvexError("This product is not one of your brands.");
   // A product a brand manager deleted is the admins' alone until one restores it.
   if (product.discontinued && !access.admin) throw new ConvexError("This product was deleted from the brand catalogue.");

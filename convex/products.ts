@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
-import { filterForViewer, inScope, requireCatalogueEditor, requireProductEditor } from "./lib/brandAccess";
+import { filterForViewer, inScope, requireDetailEditor, requireProductEditor } from "./lib/brandAccess";
 import { currencyExponent, formatMinorUnits, toMinorUnits } from "./lib/money";
 import {
   PRICING_ADMINS,
@@ -284,7 +284,7 @@ export const createProduct = mutation({
   },
   handler: async (ctx, args) => {
     // Admins add any product; a brand team adds products of its own brands.
-    const { profile, scope, admin } = await requireCatalogueEditor(ctx, args.tenantId);
+    const { profile, scope, admin } = await requireDetailEditor(ctx, args.tenantId);
     if (!inScope(scope, { brand: args.brand })) throw new ConvexError("You can only add products of your own brands.");
     if (!admin) args = { ...args, supplier: undefined };
 

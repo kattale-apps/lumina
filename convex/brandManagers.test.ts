@@ -265,4 +265,38 @@ describe("distributors", () => {
     expect(await c.as("sm@acme.ug").mutation(api.suppliers.setMyCost, { productId: c.products["FEL-1"], cost: 300000 })).toEqual({ changed: true });
     expect(await asDist.mutation(api.suppliers.setMyCost, { productId: c.products["FEL-1"], cost: 300000 })).toEqual({ changed: false });
   });
+
+  test("distributors give only their own cost, stock and locations; the product stays the brand manager's", async () => {
+    const c = await setup();
+    const dist = await registerUser(c.t, "dist@acme.ug");
+    await c.asOwner.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "dist@acme.ug", role: "distributor" });
+    await c.asOwner.mutation(api.staff.setBrands, { membershipId: (await row(c, "dist@acme.ug")).membershipId, brands: ["deye"] });
+    const asDist = c.t.withIdentity({ subject: dist.subject });
+    const id = c.products["DEYE-1"];
+
+    const view = await asDist.query(api.brandCatalogue.myProducts, { tenantId: c.tenantId });
+    expect(view.editsDetails).toBe(false);
+    expect(view.products.map((p) => p.sku).sort()).toEqual(["DEYE-1", "DEYE-2"]);
+
+    const product = (await c.t.run((ctx) => ctx.db.get(id)))!;
+    await expect(asDist.mutation(api.products.updateProduct, {
+      productId: id, name: "Renamed", brand: product.brand, model: product.model, sku: product.sku, warrantyMonths: 60,
+      specValues: product.specValues as Record<string, number>, status: "active"
+    })).rejects.toThrow(/Distributors set only/);
+    await expect(asDist.mutation(api.products.createProduct, {
+      tenantId: c.tenantId, categoryId: c.panel, name: "New", brand: "Deye", model: "X", sku: "X-1",
+      specValues: { rated_power: 550, voc: 49.9, vmp: 41.8, isc: 14, imp: 13.2 }
+    })).rejects.toThrow(/Distributors set only/);
+    await expect(asDist.mutation(api.stock.setProductAvailability, { productId: id, forSale: false })).rejects.toThrow(/Distributors set only/);
+
+    // Their own price, places and stock are theirs to give.
+    const { locationId } = await asDist.mutation(api.suppliers.saveLocation, { tenantId: c.tenantId, name: "Dist shop", kind: "shop", location: "Jinja", active: true });
+    expect(await asDist.mutation(api.suppliers.setMyCost, { productId: id, cost: 950_000 })).toEqual({ changed: true });
+    await asDist.mutation(api.suppliers.setMyItemStock, { productId: id, inStock: true, places: [{ locationId, onHand: 4 }] });
+    expect((await c.t.run((ctx) => ctx.db.get(id)))!.name).toBe(product.name);
+
+    // The brand manager still edits the product.
+    await c.asOwner.mutation(api.staff.setBrands, { membershipId: c.bmMembership, brands: ["deye"] });
+    expect((await c.bm.query(api.brandCatalogue.myProducts, { tenantId: c.tenantId })).editsDetails).toBe(true);
+  });
 });

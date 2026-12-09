@@ -641,6 +641,50 @@ function ProductEditor({ tenantId, product, category, data, brands }: {
   );
 }
 
+/** A spec value as people read it: "48 V", "Yes". */
+function specText(f: Field, value: SpecValue | undefined) {
+  if (value === undefined || value === "") return null;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return `${value}${f.unit ? ` ${f.unit}` : ""}`;
+}
+
+/**
+ * A distributor's view of an item: the brand manager's details to read, and their own cost price,
+ * stock and locations to give. Nothing about the product itself can be changed here.
+ */
+function CarryItem({ tenantId, product, category, data }: { tenantId: Id<"tenants">; product: Product; category: Category | undefined; data: Data }) {
+  const specs = (category?.specFields ?? [])
+    .map((f) => ({ f, text: specText(f, (product.specValues as Record<string, SpecValue>)[f.key]) }))
+    .filter((r) => r.text !== null);
+  return (
+    <div className="brand-editor">
+      <p className="hint">
+        Details, specs and warranty are set by the brand manager. Give your own distribution price and where you have this item.
+      </p>
+      <dl className="spec-list carry-details">
+        <div><dt>Brand</dt><dd>{product.brand}</dd></div>
+        <div><dt>Model</dt><dd>{product.model}</dd></div>
+        <div><dt>SKU</dt><dd>{product.sku}</dd></div>
+        <div><dt>Warranty</dt><dd>{product.warrantyMonths ? `${product.warrantyMonths} months` : "Not set"}</dd></div>
+      </dl>
+      {product.description ? <p>{product.description}</p> : null}
+      {specs.length ? (
+        <details>
+          <summary className="link-summary">Specifications ({specs.length})</summary>
+          <dl className="spec-list">
+            {specs.map(({ f, text }) => <div key={f.key}><dt>{f.label}</dt><dd>{text}</dd></div>)}
+          </dl>
+        </details>
+      ) : null}
+      <details>
+        <summary className="link-summary">Photos and spec sheets</summary>
+        <ProductFiles product={{ id: product.id, name: product.name }} tenantId={tenantId} canManage={false} />
+      </details>
+      {data.supplier ? <SupplyEditor tenantId={tenantId} product={product} data={data} /> : null}
+    </div>
+  );
+}
+
 function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; data: Data; onCreated: (id: string) => void }) {
   const create = useMutation(api.products.createProduct);
   const saveLocation = useMutation(api.suppliers.saveLocation);
@@ -857,16 +901,18 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
         {data.brands
           ? <>Your brands: <strong>{data.brands.length ? data.brands.join(", ") : "none yet: ask the super admin to give you your brands"}</strong>. </>
           : "Every brand. "}
-        {data.supplier
-          ? "Add your warehouses and shops, then for each item your distribution price, how many pieces you have where, photos and specs."
-          : "What you change here is what customers see in the shop: photos, price, specifications, warranty and spec sheets."}
+        {!data.editsDetails
+          ? "Your brands' items, as their brand managers set them up. Tick Only items I supply to see what you carry; for each item you have, give your distribution price, how many pieces and where."
+          : data.supplier
+            ? "Add your warehouses and shops, then for each item your distribution price, how many pieces you have where, photos and specs."
+            : "What you change here is what customers see in the shop: photos, price, specifications, warranty and spec sheets."}
       </p>
       {data.supplier && data.supplier.name === null ? <SupplierLocations tenantId={tenantId} locations={data.supplier.locations} /> : null}
       {data.supplier && data.supplier.name !== null ? (
         <p className="hint">You enter cost prices and stock for {data.supplier.name}, at their warehouses and shops.</p>
       ) : null}
       {data.role === "super_admin" || data.role === "brand_manager" ? <BrandLogos tenantId={tenantId} admin={data.role === "super_admin"} /> : null}
-      <NewProduct tenantId={tenantId} data={data} onCreated={(id) => setOpenId(id)} />
+      {data.editsDetails ? <NewProduct tenantId={tenantId} data={data} onCreated={(id) => setOpenId(id)} /> : null}
       <div className="upload-row">
         <label className="visually-hidden" htmlFor="bc-search">Search</label>
         <input id="bc-search" className="catalogue-search" type="search" placeholder="Search name, model or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -906,12 +952,16 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
               </div>
               <div className="record-actions">
                 <button type="button" className="button button-small button-secondary" aria-expanded={openId === p.id} onClick={() => setOpenId(openId === p.id ? null : p.id)}>
-                  {openId === p.id ? "Close" : "Edit"}
+                  {openId === p.id ? "Close" : data.editsDetails ? "Edit" : "My price & stock"}
                 </button>
               </div>
             </div>
             {openId === p.id ? (
-              <ProductEditor tenantId={tenantId} product={p} category={categoryById.get(p.categoryId)} data={data} brands={data.brands} />
+              data.editsDetails ? (
+                <ProductEditor tenantId={tenantId} product={p} category={categoryById.get(p.categoryId)} data={data} brands={data.brands} />
+              ) : (
+                <CarryItem tenantId={tenantId} product={p} category={categoryById.get(p.categoryId)} data={data} />
+              )
             ) : null}
           </li>
         ))}
