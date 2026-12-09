@@ -279,6 +279,10 @@ export type Offer = {
   role: string | null;
   costMinor: number | null;
   currency: string | null;
+  /** When this cost was entered or last changed. */
+  costSetAt: number | null;
+  /** The company's own cost only: where it came from (a price list, an import, a bulk update). */
+  costSource: string | null;
   onHand: number;
   /** In stock at one or more places without a count (onHand counts only the counted pieces). */
   uncounted: boolean;
@@ -310,6 +314,8 @@ export async function offerBook(ctx: Ctx, tenant: Doc<"tenants">) {
           role: m?.role ?? null,
           costMinor: null,
           currency: null,
+          costSetAt: null,
+          costSource: null,
           onHand: 0,
           uncounted: false,
           locations: []
@@ -318,10 +324,12 @@ export async function offerBook(ctx: Ctx, tenant: Doc<"tenants">) {
       return offers.get(key)!;
     };
     const company = await currentCost(ctx, product._id);
-    if (company) Object.assign(offerOf(null), { costMinor: company.amountMinor, currency: company.currency });
+    if (company) {
+      Object.assign(offerOf(null), { costMinor: company.amountMinor, currency: company.currency, costSetAt: company.createdAt, costSource: company.source ?? null });
+    }
     for (const c of await ctx.db.query("supplierCosts").withIndex("by_product", (q) => q.eq("productId", product._id)).collect()) {
       if (!activeSupplier.has(c.supplierUserId)) continue;
-      Object.assign(offerOf(c.supplierUserId), { costMinor: c.amountMinor, currency: c.currency });
+      Object.assign(offerOf(c.supplierUserId), { costMinor: c.amountMinor, currency: c.currency, costSetAt: c.updatedAt });
     }
     for (const b of await ctx.db.query("stockBalances").withIndex("by_product_warehouse", (q) => q.eq("productId", product._id)).collect()) {
       const w = byId.get(b.warehouseId);
@@ -368,6 +376,8 @@ export const supplyOverview = query({
         shopPriceMinor: price?.listMinor ?? null,
         fixedPrice: Boolean(price?.fixed),
         lowestCostMinor: cheapest?.costMinor ?? null,
+        // Whose cost that is, and when it was entered.
+        lowestFrom: cheapest ? { name: cheapest.name, role: cheapest.role, setAt: cheapest.costSetAt } : null,
         suppliers: offers.filter((o) => o.supplierUserId !== null).length,
         onHand: offers.reduce((s, o) => s + o.onHand, 0),
         uncounted: offers.some((o) => o.uncounted),

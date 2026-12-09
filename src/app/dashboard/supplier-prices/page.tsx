@@ -18,6 +18,11 @@ const percent = (price: number | null, cost: number | null) =>
   price === null || cost === null || price <= 0 ? null : Math.round(((price - cost) / price) * 1000) / 10;
 
 /** One product: every supplier's offer, and the shop price the super admin sets. */
+/** "7 Dec 2026, 14:32" in the viewer's time. */
+function whenText(at: number) {
+  return new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
 function ProductOffers({ row, data }: { row: Row; data: Overview }) {
   const setPrice = useMutation(api.stock.setSellingPrice);
   const [price, setPriceText] = useState(row.shopPriceMinor !== null ? String(row.shopPriceMinor / 10 ** data.exponent) : "");
@@ -55,7 +60,10 @@ function ProductOffers({ row, data }: { row: Row; data: Overview }) {
                       {o.role ? <span className="muted"> · {ROLE_LABELS[o.role] ?? o.role}</span> : null}
                       {index === 0 && o.costMinor !== null ? <span className="pill pill-ok"> cheapest</span> : null}
                     </td>
-                    <td>{o.costMinor !== null && o.currency ? money(o.costMinor, o.currency, data.exponent) : "not given"}</td>
+                    <td>
+                      {o.costMinor !== null && o.currency ? money(o.costMinor, o.currency, data.exponent) : "not given"}
+                      {o.costSetAt ? <span className="muted cost-when">Entered {whenText(o.costSetAt)}{o.costSource ? ` · ${o.costSource}` : ""}</span> : null}
+                    </td>
                     <td>
                       {pct !== null && row.shopPriceMinor !== null && o.costMinor !== null
                         ? <>{money(row.shopPriceMinor - o.costMinor, data.currency, data.exponent)} <span className={pct < 0 ? "pill pill-warn" : "muted"}>({pct}%)</span></>
@@ -127,6 +135,7 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
                   <span className="record-meta">
                     Shop price <strong>{money(r.shopPriceMinor, data.currency, data.exponent)}</strong>
                     {" · "}cheapest distribution price {money(r.lowestCostMinor, data.currency, data.exponent)}
+                    {r.lowestFrom ? ` from ${r.lowestFrom.name}${r.lowestFrom.setAt ? `, entered ${whenText(r.lowestFrom.setAt)}` : ""}` : ""}
                     {pct !== null ? <> · margin <span className={pct < 0 ? "pill pill-warn" : ""}>{pct}%</span></> : null}
                   </span>
                   <span className="record-meta">
