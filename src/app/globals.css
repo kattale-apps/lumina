@@ -2414,3 +2414,9 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .spec-text-more { margin-top: 6px; font-weight: 700; color: var(--green-dark); }
 .bulk-photos { display: grid; gap: 6px; padding-top: 10px; border-top: 1px dashed #c9d6cf; }
 .bulk-photos h4 { margin: 0; }
+
+/* Shop basket: change a quantity, remove a line, or empty it. */
+.cart-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; }
+.cart-line-edit { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cart-qty { width: 64px; min-height: 40px; text-align: center; border: 1px solid #c9d6cf; border-radius: 8px; font: inherit; }
+.cart-remove { margin-left: auto; color: #b42318; }

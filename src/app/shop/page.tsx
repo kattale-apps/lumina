@@ -11,7 +11,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { hasPendingRequests } from "@/lib/pendingRequests";
 import { readPendingEstimate } from "@/lib/pendingEstimate";
-import { clearPendingCart, readPendingCart, savePendingCart } from "@/lib/pendingCart";
+import { clearPendingCart, readPendingCart } from "@/lib/pendingCart";
 import { rememberContinue, signUpHref, takeContinue } from "@/lib/continueAfterSignIn";
 import { useRouter } from "next/navigation";
 import { useT } from "@/lib/i18n";
@@ -150,6 +150,8 @@ function CompleteAccount() {
   );
 }
 
+const CART_KEY = "solar-switch-cart";
+
 function Shop() {
   const t = useT();
   const data = useQuery(api.shop.catalogue, {});
@@ -172,16 +174,34 @@ function Shop() {
   const [known, setKnown] = useState<Record<string, Detail>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [offerAccount, setOfferAccount] = useState(false);
   const track = useTrack();
   useEffect(() => {
     if (detailId) track("product", { productId: detailId });
   }, [detailId, track]);
-  // Decided 2026-12-06: anyone may browse, but adding to the basket needs an account. The basket
-  // and the view are kept while they sign up, and restored when they come back.
+  // A basket saved before signing up (older versions of the shop) is restored after sign-in.
   const { isAuthenticated } = useConvexAuth();
   const signUpState = useQuery(api.access.signUpStatus, {});
   const router = useRouter();
-  const mustSignUp = !isAuthenticated && signUpState?.publicSignUpOpen === true;
+  // The basket is kept in this browser, so a reload or a visit later finds it as it was.
+  const [cartLoaded, setCartLoaded] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CART_KEY) ?? "{}") as Record<string, number>;
+      setCart((c) => (Object.keys(c).length ? c : saved));
+    } catch {
+      // A damaged saved basket is simply ignored.
+    }
+    setCartLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (!cartLoaded) return;
+    try {
+      localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    } catch {
+      // Private browsing: the basket lasts only this visit.
+    }
+  }, [cart, cartLoaded]);
   useEffect(() => {
     if (!isAuthenticated) return;
     const saved = readPendingCart();
@@ -272,14 +292,20 @@ function Shop() {
   const currency = lines[0]?.d.currency ?? "";
 
   /** Adds an item, or (signed out) keeps the basket and view and goes to create an account first. */
+  // Decided 2026-12-09: anyone may fill the basket and place the order (name and phone) without an
+  // account; a free account is offered afterwards to follow the order.
+  /** Sets a line's quantity; 0 removes it. */
+  function setQty(id: string, qty: number) {
+    setCart((c) => {
+      const next = { ...c };
+      if (qty < 1) delete next[id];
+      else next[id] = Math.min(1000, qty);
+      return next;
+    });
+  }
+
   function addItem(id: string) {
     track("add_to_order", { productId: id });
-    if (mustSignUp) {
-      savePendingCart({ cart: { ...cart, [id]: cart[id] ?? 1 }, part, brand, search, page });
-      rememberContinue("/shop");
-      router.push(signUpHref("/shop"));
-      return;
-    }
     setPlaced(null);
     setCart((c) => ({ ...c, [id]: c[id] ?? 1 }));
   }
@@ -336,6 +362,7 @@ function Shop() {
           ].filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n")
         : null;
       setCart({});
+      setOfferAccount(!account && signUpState?.publicSignUpOpen === true);
       setPlaced({ whatsappText: text });
       track("order", { label: `${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(total, data!.exponent, currency)}` });
       setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
@@ -358,12 +385,19 @@ function Shop() {
         {brand ? t("shop.brandStore", { brand }) : t("shop.title")}
       </h1>
       <p className="muted">{brand ? t("shop.brandStoreIntro", { brand }) : t("shop.intro")}</p>
-      {mustSignUp ? <p className="hint shop-sign-up-note">{t("shop.signUpToOrder")}</p> : null}
 
       {placed ? (
         <>
           <p className="form-success" role="status">{t("shop.thanks")}</p>
           {data.whatsappNumber && placed.whatsappText ? <WhatsAppSend number={data.whatsappNumber} text={placed.whatsappText} /> : null}
+          {offerAccount ? (
+            <p className="hint">
+              {t("shop.followOrder")}{" "}
+              <button type="button" className="link-button" onClick={() => { rememberContinue("/shop"); router.push(signUpHref("/shop")); }}>
+                {t("shop.createAccount")}
+              </button>
+            </p>
+          ) : null}
         </>
       ) : null}
 
@@ -500,14 +534,42 @@ function Shop() {
                 <h2>{t("shop.yourOrder")}</h2>
                 <button type="button" className="shop-cart-close" aria-label="Close cart" onClick={() => setCartOpen(false)}>×</button>
               </div>
-              <ul className="component-list">
+              <ul className="component-list cart-lines">
                 {lines.map((l) => (
                   <li key={l.id}>
-                    <strong>{l.qty} × {l.p.brand} {l.p.name}</strong>
+                    <strong>{l.p.brand} {l.p.name}</strong>
                     <span>{money((l.d.priceMinor ?? 0) * l.qty, data.exponent, l.d.currency ?? currency)}</span>
+                    <div className="cart-line-edit">
+                      <button type="button" className="chip" aria-label={t("shop.fewer", { name: `${l.p.brand} ${l.p.name}` })} onClick={() => setQty(l.id, l.qty - 1)}>−</button>
+                      <label className="visually-hidden" htmlFor={`qty-${l.id}`}>{`${l.p.brand} ${l.p.name}`}</label>
+                      <input
+                        id={`qty-${l.id}`}
+                        className="cart-qty"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={1000}
+                        value={l.qty}
+                        onChange={(e) => { const n = Math.floor(Number(e.target.value)); if (Number.isFinite(n) && n >= 1) setQty(l.id, n); }}
+                      />
+                      <button type="button" className="chip" aria-label={t("shop.more", { name: `${l.p.brand} ${l.p.name}` })} onClick={() => setQty(l.id, l.qty + 1)}>+</button>
+                      <button type="button" className="link-button cart-remove" aria-label={t("shop.removeItem", { name: `${l.p.brand} ${l.p.name}` })} onClick={() => setQty(l.id, 0)}>
+                        {t("shop.remove")}
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
+              <div className="record-actions">
+                <button type="button" className="button button-small button-secondary" onClick={() => setCartOpen(false)}>{t("shop.keepShopping")}</button>
+                <button
+                  type="button"
+                  className="button button-small button-danger-outline"
+                  onClick={() => { if (window.confirm(t("shop.emptyCartConfirm"))) { setCart({}); setCartOpen(false); } }}
+                >
+                  {t("shop.emptyCart")}
+                </button>
+              </div>
               <p className="stat-value">{t("shop.total", { amount: money(total, data.exponent, currency) })}</p>
               {account && !account.phone ? (
                 <>
