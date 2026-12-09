@@ -8,10 +8,9 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action, internalQuery, query } from "./_generated/server";
 import { requireTenantMembership } from "./lib/auth";
-import { SAKO } from "./lib/priceLists/sako";
+import { SAKO, type PriceList } from "./lib/priceLists/sako";
 
-const LISTS = { sako: SAKO } as const;
-type ListKey = keyof typeof LISTS;
+const LISTS: Record<string, PriceList> = { sako: SAKO };
 
 // The app's own sites, where the bundled photos are served from.
 const SITE = /^https:\/\/([a-z0-9-]+\.)*(solarswitchapp\.com|vercel\.app)$|^http:\/\/localhost(:\d+)?$/;
@@ -49,14 +48,14 @@ export const loadBundled = action({
   handler: async (ctx, args): Promise<{ created: number; updated: number; costsSet: number; photos: number; logo: boolean }> => {
     const slug: string = await ctx.runQuery(internal.priceLists.companySlug, { tenantId: args.tenantId });
     if (!(args.key in LISTS)) throw new ConvexError("Unknown price list.");
-    const list = LISTS[args.key as ListKey];
+    const list = LISTS[args.key];
     const origin = args.origin.replace(/\/+$/, "");
     if (!SITE.test(origin)) throw new ConvexError("Open the app from its own address to load a price list.");
 
     const counts = await ctx.runMutation(internal.catalogueImport.importProducts, {
       tenantSlug: slug,
       source: list.source,
-      items: list.items.map((i) => ({ ...i, specValues: { ...i.specValues } }))
+      items: list.items
     });
 
     // Photos: fetched from the app's own site, stored, then attached (skipped when already there).

@@ -3,7 +3,29 @@
  * Prices are SAKO's unit prices (1 pc) in UGX: they go in as the earlier price-list cost until a SAKO
  * brand manager gives their own. Photos live in public/price-lists/sako/.
  */
-export const SAKO = {
+export type PriceListItem = {
+  categoryKey: string;
+  sku: string;
+  name: string;
+  brand: string;
+  supplier?: string;
+  model: string;
+  description?: string;
+  warrantyMonths?: number;
+  specValues: Record<string, number | string | boolean>;
+  cost?: number;
+};
+export type PriceList = {
+  key: string;
+  brand: string;
+  title: string;
+  source: string;
+  logo: string;
+  items: PriceListItem[];
+  images: { sku: string; file: string }[];
+};
+
+export const SAKO: PriceList = {
   "key": "sako",
   "brand": "SAKO",
   "title": "SAKO Uganda price list (Solaraire Ventures)",
