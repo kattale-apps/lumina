@@ -960,6 +960,8 @@ export const en = {
   "shop.note": "Note (optional)",
   "shop.place": "Place order",
   "shop.remove": "Remove",
+  "shop.zoomPhoto": "Open the photo to zoom in",
+  "shop.zoomHint": "Tap to zoom",
   "shop.removeItem": "Remove {name}",
   "shop.emptyCart": "Empty the basket",
   "shop.emptyCartConfirm": "Remove everything from your basket?",

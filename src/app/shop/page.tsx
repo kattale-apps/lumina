@@ -16,6 +16,7 @@ import { rememberContinue, signUpHref, takeContinue } from "@/lib/continueAfterS
 import { useRouter } from "next/navigation";
 import { useT } from "@/lib/i18n";
 import { SpecText } from "@/components/SpecText";
+import { PhotoZoom } from "@/components/PhotoZoom";
 import { useTrack } from "@/components/VisitorTracker";
 import { Pager, pageFor } from "@/components/Pager";
 import { SearchSuggest } from "@/components/SearchSuggest";
@@ -47,11 +48,13 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf
   const t = useT();
   const page = useQuery(api.shop.productPage, { productId: productId as Id<"products"> });
   const [photo, setPhoto] = useState(0);
+  const [zoom, setZoom] = useState(false);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // Escape closes the zoomed photo first, then the sheet.
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !zoom && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, zoom]);
   return (
     <div className="product-sheet-backdrop" onClick={onClose}>
       <section className="product-sheet" role="dialog" aria-modal="true" aria-label={page?.name ?? t("shop.details")} onClick={(e) => e.stopPropagation()}>
@@ -62,8 +65,12 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf
           <>
             {page.images.length ? (
               <div className="product-sheet-photos">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img className="product-sheet-photo" src={page.images[Math.min(photo, page.images.length - 1)]} alt={page.name} />
+                <button type="button" className="product-sheet-zoom" aria-label={t("shop.zoomPhoto")} onClick={() => setZoom(true)}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img className="product-sheet-photo" src={page.images[Math.min(photo, page.images.length - 1)]} alt={page.name} />
+                  <span className="product-sheet-zoom-hint" aria-hidden="true">🔍 {t("shop.zoomHint")}</span>
+                </button>
+                {zoom ? <PhotoZoom src={page.images[Math.min(photo, page.images.length - 1)]} alt={page.name} onClose={() => setZoom(false)} /> : null}
                 {page.images.length > 1 ? (
                   <div className="quick-row">
                     {page.images.map((url, i) => (
@@ -76,7 +83,7 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf
                 ) : null}
               </div>
             ) : null}
-            <p className="eyebrow">{logoOf(page.brand) ? <img className="brand-logo-inline" src={logoOf(page.brand)} alt="" /> : null}<span className="brand-name" style={{ "--brand": brandColour(page.brand) } as CSSProperties}>{page.brand}</span> · <PartIcon part={page.category} /> {page.category}</p>
+            <p className="eyebrow">{logoOf(page.brand) ? <img className="brand-logo-inline" src={logoOf(page.brand)} alt="" /> : null}<span className="brand-name" style={{ "--brand": brandColour(page.brand) } as CSSProperties}>{page.brand}</span> · <PartIcon part={page.type} /> {page.type}</p>
             <h2>{page.name}</h2>
             <p className="muted">{page.model} · {page.sku}</p>
             <p className="stat-value">{page.priceMinor !== null && page.currency ? money(page.priceMinor, page.exponent, page.currency) : t("shop.priceOnRequest")}</p>

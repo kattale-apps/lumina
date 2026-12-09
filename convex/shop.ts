@@ -265,6 +265,8 @@ export const productPage = query({
       model: product.model,
       sku: product.sku,
       category: category.name,
+      // The kind of part, e.g. "Lithium batteries": it picks the icon (blue for lithium).
+      type: partType(category, product),
       description: product.description ?? "",
       warrantyMonths: product.warrantyMonths ?? null,
       priceMinor: price?.listMinor ?? null,

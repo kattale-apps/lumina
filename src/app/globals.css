@@ -2420,3 +2420,14 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .cart-line-edit { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cart-qty { width: 64px; min-height: 40px; text-align: center; border: 1px solid #c9d6cf; border-radius: 8px; font: inherit; }
 .cart-remove { margin-left: auto; color: #b42318; }
+
+/* Product photo: tap to open it full screen and zoom in. */
+.product-sheet-zoom { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.product-sheet-zoom-hint { position: absolute; right: 10px; bottom: 10px; padding: 4px 10px; border-radius: 999px; background: rgba(16, 37, 31, 0.75); color: #fff; font-size: 13px; font-weight: 700; }
+.photo-zoom { position: fixed; inset: 0; z-index: 1000; background: #0b1512; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.photo-zoom-box { overflow: auto; display: flex; overscroll-behavior: contain; }
+/* Auto margins centre the photo while it fits, and let every edge be reached once it is bigger. */
+.photo-zoom-box img { display: block; margin: auto; flex: none; user-select: none; -webkit-user-drag: none; }
+.photo-zoom-controls { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 12px; color: #fff; font-weight: 700; }
+.photo-zoom-controls button { min-width: 48px; min-height: 48px; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 24px; cursor: pointer; }
+.photo-zoom-controls button:disabled { opacity: 0.35; }
