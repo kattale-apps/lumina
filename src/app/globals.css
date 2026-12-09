@@ -2358,3 +2358,14 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .stat-row { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 14px 0; }
 .stat-row p { margin: 0; }
 .link-button { justify-self: start; padding: 4px 0; border: 0; background: none; color: var(--muted); font-size: 13px; text-decoration: underline; cursor: pointer; }
+
+/* Activity log */
+.activity-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 12px 0 20px; }
+.activity-filters label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; min-width: 150px; flex: 1 1 150px; }
+.activity-filters .activity-search { flex: 2 1 260px; }
+.activity-filters select, .activity-filters input { min-height: 44px; padding: 0 12px; border: 1px solid #c9d6cf; border-radius: 10px; background: #fff; font: inherit; font-weight: 400; }
+.activity-day h3 { margin: 20px 0 8px; font-size: 16px; }
+.activity-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: start; }
+.activity-time { font-weight: 700; font-variant-numeric: tabular-nums; padding-top: 2px; }
+.activity-details summary { cursor: pointer; font-size: 14px; color: var(--green-dark); margin-top: 6px; }
+.activity-details pre { overflow-x: auto; max-height: 260px; margin: 6px 0 0; padding: 10px; border-radius: 8px; background: #f3f6f4; font-size: 12px; white-space: pre-wrap; word-break: break-word; }

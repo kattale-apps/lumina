@@ -7,7 +7,7 @@ import { Avatar } from "@/components/Avatar";
 import { BackButton } from "@/components/BackButton";
 import { useT } from "@/lib/i18n";
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { idbAvailable, idbBackend } from "../../lib/offline/idb";
 import { OfflineStore, pendingCount } from "../../lib/offline/store";
@@ -75,10 +75,24 @@ export function SignOutButton({ className = "button button-secondary" }: { class
   );
 }
 
+/** "Chrome on Android", "Android app": shown with a sign-in in the activity log. */
+function deviceLabel() {
+  if ((window as { Capacitor?: unknown }).Capacitor) return "Android app";
+  const ua = navigator.userAgent;
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iPhone" : /Windows/.test(ua) ? "Windows" : /Mac OS/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "an unknown device";
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "a browser";
+  return `${browser} on ${os}`;
+}
+
 export function WorkspaceHeader({ role }: { role?: string }) {
   const inbox = useQuery(api.inbox.myInbox, role ? {} : "skip");
   const unread: Record<string, number> = { "/dashboard/leads": inbox?.staff ?? 0, "/dashboard/item-requests": inbox?.items ?? 0 };
   const me = useQuery(api.profile.myProfile, {});
+  const noteSignIn = useMutation(api.activityLog.noteSignIn);
+  // Records the sign-in once per sign-in session (the server ignores repeats).
+  useEffect(() => {
+    if (role) void noteSignIn({ device: deviceLabel() }).catch(() => undefined);
+  }, [role, noteSignIn]);
   const path = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   // Opening a page from the menu closes it.
@@ -125,6 +139,7 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     { group: "Stock & catalogue", href: "/dashboard/pricing", label: "Pricing", show: role === "super_admin" || role === "inventory_admin" },
     { group: "Team", href: "/dashboard/academy", label: "Academy", show: true },
     { group: "Team", href: "/dashboard/users", label: "Users", show: role === "super_admin" },
+    { group: "Team", href: "/dashboard/activity", label: "Activity log", show: role === "super_admin" },
     { group: "Team", href: "/dashboard/staff", label: supplier ? "My team" : "Staff", show: role === "super_admin" || supplier },
     { group: "Team", href: "/dashboard/support", label: "Support numbers", show: role === "super_admin" || role === "brand_manager" },
     { group: "Team", href: "/dashboard/translations", label: "Translations", show: role === "super_admin" },
