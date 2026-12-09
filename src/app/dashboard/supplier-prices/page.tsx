@@ -9,22 +9,20 @@ import { CompanyPage, ConfiguredOnly, ROLE_LABELS, errorMessage } from "../works
 
 type Overview = FunctionReturnType<typeof api.suppliers.supplyOverview>;
 type Row = Overview["products"][number];
-type Filter = "all" | "supplier" | "company" | "none";
+type Filter = "all" | "priced" | "none";
 
 /**
  * Where a product's shop price comes from. Every product is in exactly one of these, so the three
  * counts add up to the total.
  */
 function priceState(r: Row): Exclude<Filter, "all"> {
-  if (r.offers.some((o) => o.supplierUserId !== null && o.costMinor !== null)) return "supplier";
-  return r.shopPriceMinor !== null ? "company" : "none";
+  return r.shopPriceMinor !== null ? "priced" : "none";
 }
 
 const STATES: { key: Filter; label: string; why: string }[] = [
   { key: "all", label: "All products", why: "Every product that matches the brand, supplier and search above." },
-  { key: "supplier", label: "Supplier price", why: "A brand manager or distributor has given their cost. The shop price is the cheapest supplier cost plus margin, unless you fixed one." },
-  { key: "company", label: "Company price only", why: "No supplier has given a cost yet. The shop price comes from the company's own cost (imports, Products page) or a price you fixed." },
-  { key: "none", label: "No price yet", why: "Nobody has priced these, so the shop can't sell them. A supplier's cost, a company cost or a fixed price will price them." }
+  { key: "priced", label: "Priced", why: "The shop sells these: the cheapest cost price from a brand manager or distributor plus margin, unless you fixed a shop price." },
+  { key: "none", label: "No price yet", why: "No brand manager or distributor has given a cost price yet, so the shop can't sell these." }
 ];
 
 const money = (minor: number | null, currency: string, exponent: number) =>
@@ -50,7 +48,7 @@ function ProductOffers({ row, data }: { row: Row; data: Overview }) {
       const value = clear ? null : Number(price.replace(/,/g, ""));
       if (value !== null && (!Number.isFinite(value) || value <= 0)) throw new Error("Enter a price above 0.");
       const result = await setPrice({ productId: row.id as Id<"products">, price: value });
-      setNotice({ ok: true, text: !result.changed ? "Nothing changed." : clear ? "The price now comes from the company cost and margin." : "Shop price saved. The shop shows it now." });
+      setNotice({ ok: true, text: !result.changed ? "Nothing changed." : clear ? "The price now comes from the cost price and margin." : "Shop price saved. The shop shows it now." });
     } catch (e) {
       setNotice({ ok: false, text: e instanceof Error && !("data" in e) ? e.message : errorMessage(e) });
     }
@@ -59,7 +57,7 @@ function ProductOffers({ row, data }: { row: Row; data: Overview }) {
   return (
     <div className="brand-editor">
       {row.offers.length === 0 ? (
-        <p className="muted">No supplier has given a cost or stock for this item, and the company has no cost or stock for it.</p>
+        <p className="muted">No brand manager or distributor has given a cost price or stock for this item yet.</p>
       ) : (
         <div className="table-scroll">
           <table className="estimate-table">
@@ -99,7 +97,7 @@ function ProductOffers({ row, data }: { row: Row; data: Overview }) {
         <label className="visually-hidden" htmlFor={`sp-${row.id}`}>Shop price ({data.currency})</label>
         <input id={`sp-${row.id}`} inputMode="decimal" placeholder={`Price in ${data.currency}`} value={price} onChange={(e) => setPriceText(e.target.value)} />
         <button type="button" className="button button-small" onClick={() => void save(false)}>Save shop price</button>
-        {row.fixedPrice ? <button type="button" className="button button-small button-secondary" onClick={() => void save(true)}>Use company cost and margin</button> : null}
+        {row.fixedPrice ? <button type="button" className="button button-small button-secondary" onClick={() => void save(true)}>Use cost price and margin</button> : null}
       </div>
       {notice ? <p className={notice.ok ? "form-success" : "auth-message"} role="status">{notice.text}</p> : null}
     </div>
@@ -135,8 +133,7 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
     <section className="workspace-section">
       <h2>Supplier prices</h2>
       <p className="hint">
-        What each brand manager and distributor charges the app, how many pieces they have and where, next to the company&apos;s own stock and
-        cost. Set the shop price here. Suppliers see only their own cost; customers see only the shop price.
+        What each brand manager and distributor charges the app (their cost price), and how many pieces they have and where. Set the shop price here. Suppliers see only their own cost; customers see only the shop price.
       </p>
       <div className="activity-filters">
         <label>
@@ -160,7 +157,7 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
       </div>
 
       <p className="price-sum">
-        <strong>{scope}:</strong> {count("all")} product{count("all") === 1 ? "" : "s"} = {count("supplier")} with a supplier price + {count("company")} with a company price only + {count("none")} with no price yet
+        <strong>{scope}:</strong> {count("all")} product{count("all") === 1 ? "" : "s"} = {count("priced")} priced + {count("none")} with no price yet
       </p>
       <p className="segment-label">Show</p>
       <div className="segmented" role="radiogroup" aria-label="Show">
@@ -181,9 +178,7 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
                 <div>
                   <span className="record-title">
                     {r.name}{" "}
-                    {priceState(r) === "supplier" ? <span className="pill pill-ok">Supplier price</span>
-                      : priceState(r) === "company" ? <span className="pill">Company price only</span>
-                      : <span className="pill pill-warn">No price yet</span>}
+                    {priceState(r) === "priced" ? <span className="pill pill-ok">Priced</span> : <span className="pill pill-warn">No price yet</span>}
                   </span>
                   <span className="record-meta">{r.brand} · {r.model} · {r.sku} · {r.category}</span>
                   <span className="record-meta">

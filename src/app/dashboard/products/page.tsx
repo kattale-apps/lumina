@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
@@ -13,10 +13,8 @@ import { ProductFiles } from "./ProductFiles";
 type Categories = NonNullable<ReturnType<typeof useQuery<typeof api.catalogue.listCategories>>>;
 type Category = Categories["categories"][number];
 type Product = NonNullable<ReturnType<typeof useQuery<typeof api.products.productDetails>>>["products"][number];
-type IndexRow = NonNullable<ReturnType<typeof useQuery<typeof api.products.productIndex>>>["products"][number];
 
 const PAGE_SIZE = 20;
-const BULK_PAGE_SIZE = 50;
 type SpecValue = number | string | boolean;
 type Notice = { ok: boolean; text: string } | null;
 
@@ -41,193 +39,6 @@ function dayBound(value: string, end = false) {
   const [y, m, d] = value.split("-").map(Number);
   return new Date(y, m - 1, d + (end ? 1 : 0)).getTime() - (end ? 1 : 0);
 }
-
-/**
- * Changes the cost of every ticked product in one go: by a percentage (rounded to a sensible
- * step) or by typing new figures. Works on whatever the filters above are showing, so a whole
- * category, one brand or supplier, or items added on a given date can be repriced together.
- */
-function BulkPrices({
-  products,
-  tenantId,
-  currency,
-  onClose
-}: {
-  products: IndexRow[];
-  tenantId: Id<"tenants">;
-  currency: string;
-  onClose: () => void;
-}) {
-  const save = useMutation(api.products.setCosts);
-  const [excluded, setExcluded] = useState<Set<string>>(new Set());
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [percent, setPercent] = useState("");
-  const [step, setStep] = useState("100");
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<Notice>(null);
-
-  const [tablePage, setTablePage] = useState(1);
-  const pageCount = Math.ceil(products.length / BULK_PAGE_SIZE);
-  const onPage = products.slice((tablePage - 1) * BULK_PAGE_SIZE, tablePage * BULK_PAGE_SIZE);
-  const costOf = (p: IndexRow) => (p.pricing?.cost ? Number(p.pricing.cost.amount) : null);
-  const ticked = products.filter((p) => !excluded.has(p.id));
-  const changes = ticked
-    .map((p) => ({ p, amount: Number((drafts[p.id] ?? "").replace(/,/g, "")) }))
-    .filter(({ p, amount }) => drafts[p.id]?.trim() && Number.isFinite(amount) && amount > 0 && amount !== costOf(p));
-
-  function applyPercent() {
-    const pct = Number(percent);
-    if (!Number.isFinite(pct) || pct === 0) {
-      setNotice({ ok: false, text: "Enter a percentage such as 5 or -3." });
-      return;
-    }
-    const r = Number(step) || 1;
-    const next = { ...drafts };
-    let skipped = 0;
-    for (const p of ticked) {
-      const cost = costOf(p);
-      if (cost === null) {
-        skipped++;
-        continue;
-      }
-      next[p.id] = String(Math.max(r, Math.round((cost * (1 + pct / 100)) / r) * r));
-    }
-    setDrafts(next);
-    if (!note.trim()) setNote(`Bulk ${pct > 0 ? "+" : ""}${pct}%`);
-    setNotice(skipped ? { ok: true, text: `${skipped} ticked product(s) have no cost yet, so type theirs in.` } : null);
-  }
-
-  async function submit() {
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await save({
-        tenantId,
-        currency,
-        note: note || undefined,
-        changes: changes.map(({ p, amount }) => ({ productId: p.id as Id<"products">, amount }))
-      });
-      setDrafts({});
-      setNotice({ ok: true, text: `${res.changed} price${res.changed === 1 ? "" : "s"} updated.` });
-    } catch (e) {
-      setNotice({ ok: false, text: errorMessage(e) });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const allTicked = ticked.length === products.length;
-  return (
-    <section className="bulk-prices" aria-labelledby="bulk-heading">
-      <div className="field-head">
-        <h3 id="bulk-heading">Update prices ({ticked.length} of {products.length} ticked)</h3>
-        <button type="button" className="button button-secondary button-small" onClick={onClose}>
-          Close
-        </button>
-      </div>
-      <p className="hint">
-        Use the filters above to narrow to a category, brand, supplier or date, untick anything to leave alone, then either change
-        everything by a percentage or type new costs. Customer prices follow from cost plus margin.
-      </p>
-      <div className="filter-row">
-        <label htmlFor="bulk-percent">Change cost by %</label>
-        <input id="bulk-percent" inputMode="decimal" placeholder="e.g. 5 or -3" value={percent} onChange={(e) => setPercent(e.target.value)} />
-        <label htmlFor="bulk-step">Round to</label>
-        <select id="bulk-step" value={step} onChange={(e) => setStep(e.target.value)}>
-          <option value="1">1</option>
-          <option value="50">50</option>
-          <option value="100">100</option>
-          <option value="500">500</option>
-          <option value="1000">1,000</option>
-        </select>
-        <button type="button" className="button button-secondary button-small" onClick={applyPercent}>
-          Apply to ticked
-        </button>
-      </div>
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>
-                <input
-                  type="checkbox"
-                  aria-label={`Tick all ${products.length}`}
-                  checked={allTicked}
-                  onChange={() => setExcluded(allTicked ? new Set(products.map((p) => p.id)) : new Set())}
-                />{" "}
-                Product
-              </th>
-              <th>Added</th>
-              <th>Current cost</th>
-              <th>Price updated</th>
-              <th>New cost ({currency})</th>
-              <th>Change</th>
-            </tr>
-          </thead>
-          <tbody>
-            {onPage.map((p) => {
-              const cost = costOf(p);
-              const draft = drafts[p.id] ?? "";
-              const next = Number(draft.replace(/,/g, ""));
-              const diff = cost && draft && Number.isFinite(next) ? ((next - cost) / cost) * 100 : null;
-              return (
-                <tr key={p.id} className={excluded.has(p.id) ? "row-off" : undefined}>
-                  <td className="bulk-name">
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={!excluded.has(p.id)}
-                        onChange={() =>
-                          setExcluded((s) => {
-                            const n = new Set(s);
-                            if (n.has(p.id)) n.delete(p.id);
-                            else n.add(p.id);
-                            return n;
-                          })
-                        }
-                      />{" "}
-                      {p.name}
-                    </label>
-                    <span className="record-meta">
-                      {p.brand} · {p.sku}
-                    </span>
-                  </td>
-                  <td>{shortDate(p.addedAt)}</td>
-                  <td>{cost !== null ? `${p.pricing?.cost?.currency} ${cost.toLocaleString()}` : "Not set"}</td>
-                  <td>{p.pricing?.cost ? shortDate(p.pricing.cost.since) : "—"}</td>
-                  <td>
-                    <input
-                      className="bulk-input"
-                      inputMode="decimal"
-                      aria-label={`New cost for ${p.name} (${p.brand})`}
-                      value={draft}
-                      placeholder={cost !== null ? cost.toLocaleString() : ""}
-                      onChange={(e) => setDrafts((d) => ({ ...d, [p.id]: e.target.value }))}
-                    />
-                  </td>
-                  <td>{diff !== null ? `${diff > 0 ? "+" : ""}${diff.toFixed(1)}%` : ""}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <Pager page={tablePage} pageCount={pageCount} onPage={setTablePage} />
-      <div className="filter-row">
-        <label htmlFor="bulk-note">Note</label>
-        <input id="bulk-note" maxLength={80} placeholder="e.g. LUMINA price list 1 Dec 2026" value={note} onChange={(e) => setNote(e.target.value)} />
-        <button type="button" className="button button-small" disabled={busy || changes.length === 0} onClick={submit}>
-          {busy ? "Saving…" : `Save ${changes.length} price change${changes.length === 1 ? "" : "s"}`}
-        </button>
-      </div>
-      <NoticeText notice={notice} />
-    </section>
-  );
-}
-
-/** Text-box state for every spec; converted to typed values on submit. */
-type SpecDraft = Record<string, string>;
 
 function draftFromValues(category: Category, values: Record<string, SpecValue>): SpecDraft {
   const draft: SpecDraft = {};
@@ -471,56 +282,6 @@ function ProductForm({
   );
 }
 
-function CostForm({ product, currencies }: { product: Product; currencies: string[] }) {
-  const setCost = useMutation(api.products.setCost);
-  const [currency, setCurrency] = useState(product.pricing?.cost?.currency ?? currencies[0] ?? "");
-  const [amount, setAmount] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<Notice>(null);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setNotice(null);
-    try {
-      await setCost({ productId: product.id as Id<"products">, currency, amount: Number(amount) });
-      setNotice({ ok: true, text: "Cost recorded." });
-      setAmount("");
-    } catch (error) {
-      setNotice({ ok: false, text: errorMessage(error) });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form className="inline-form" onSubmit={submit}>
-      <label className="visually-hidden" htmlFor={`cost-cur-${product.id}`}>Currency</label>
-      <select id={`cost-cur-${product.id}`} value={currency} onChange={(e) => setCurrency(e.target.value)}>
-        {currencies.map((c) => (
-          <option key={c} value={c}>{c}</option>
-        ))}
-      </select>
-      <label className="visually-hidden" htmlFor={`cost-amt-${product.id}`}>Company cost</label>
-      <input
-        id={`cost-amt-${product.id}`}
-        type="number"
-        min={0}
-        step="any"
-        inputMode="decimal"
-        required
-        placeholder="Company cost"
-        value={amount}
-        onChange={(e) => setAmount(e.target.value)}
-      />
-      <button className="button button-small" type="submit" disabled={busy}>
-        {busy ? "Saving…" : "Set company cost"}
-      </button>
-      <NoticeText notice={notice} />
-    </form>
-  );
-}
-
 function ProductMarginForm({ product, tenantId }: { product: Product; tenantId: Id<"tenants"> }) {
   const setRule = useMutation(api.margins.setMarginRule);
   const [margin, setMargin] = useState("");
@@ -593,7 +354,7 @@ function PriceHistoryRows({ productId }: { productId: Id<"products"> }) {
     <div className="table-scroll">
       <table className="estimate-table">
         <thead>
-          <tr><th>When</th><th>Shop price</th><th>Unit cost</th><th>Margin</th><th>What changed</th></tr>
+          <tr><th>When</th><th>Shop price</th><th>Cost price</th><th>Margin</th><th>What changed</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
@@ -602,7 +363,7 @@ function PriceHistoryRows({ productId }: { productId: Id<"products"> }) {
               <td>{r.shopPrice ? `${r.currency} ${Number(r.shopPrice).toLocaleString()}${r.fixed ? " (fixed)" : ""}` : "Not set"}</td>
               <td>
                 {r.cost ? `${r.currency ?? ""} ${Number(r.cost).toLocaleString()}` : "—"}
-                {r.costFrom ? <span className="cost-when">{r.costFrom === "supplier" ? r.supplier ?? "Supplier" : "Company cost"}</span> : null}
+                {r.costFrom ? <span className="cost-when">{r.costFrom === "supplier" ? r.supplier ?? "Supplier" : "Earlier price list"}</span> : null}
               </td>
               <td>{r.marginPercent !== null ? `${r.marginPercent}%` : "—"}</td>
               <td>{r.cause}{r.by ? <span className="cost-when">by {r.by}</span> : null}</td>
@@ -618,13 +379,11 @@ function ProductCard({
   product,
   tenantId,
   categories,
-  currencies,
   canManage
 }: {
   product: Product;
   tenantId: Id<"tenants">;
   categories: Category[];
-  currencies: string[];
   canManage: boolean;
 }) {
   const update = useMutation(api.products.updateProduct);
@@ -742,7 +501,7 @@ function ProductCard({
           <p className="hint">Restricted to pricing administrators.</p>
           <dl className="spec-list">
             <div>
-              <dt>Unit cost</dt>
+              <dt>Cost price</dt>
               <dd>
                 {product.pricing.cost
                   ? `${product.pricing.cost.currency} ${Number(product.pricing.cost.amount).toLocaleString()}`
@@ -751,7 +510,7 @@ function ProductCard({
                   <span className="cost-when">
                     {product.pricing.cost.from === "supplier"
                       ? `Cheapest supplier cost · ${product.pricing.cost.supplierName ?? "supplier"}, entered ${shortDate(product.pricing.cost.since)}`
-                      : `Company cost${product.pricing.cost.source ? ` (${product.pricing.cost.source})` : ""}, since ${shortDate(product.pricing.cost.since)} · no supplier cost yet`}
+                      : `From the earlier price list, until a brand manager or distributor gives a cost`}
                   </span>
                 ) : null}
               </dd>
@@ -772,8 +531,8 @@ function ProductCard({
                   {product.pricing.fixedPrice
                     ? "Fixed shop price (set on Supplier prices)"
                     : product.pricing.cost && product.pricing.marginPercent !== null
-                      ? `Unit cost + ${product.pricing.marginPercent}% margin`
-                      : "Needs a unit cost and a margin"}
+                      ? `Cost price + ${product.pricing.marginPercent}% margin`
+                      : "Needs a cost price from a brand manager or distributor"}
                 </span>
               </dd>
             </div>
@@ -787,8 +546,6 @@ function ProductCard({
             </div>
           </dl>
           <ProductMarginForm product={product} tenantId={tenantId} />
-          <p className="hint">Company cost: used only while no supplier has given a cost for this product.</p>
-          <CostForm product={product} currencies={currencies} />
           <PriceHistory productId={product.id as Id<"products">} />
         </div>
       ) : null}
@@ -832,7 +589,6 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
   const [sort, setSort] = useState("name");
   // Products a brand manager deleted stay out of the list unless asked for.
   const [show, setShow] = useState<"current" | "discontinued">("current");
-  const [bulk, setBulk] = useState(false);
   const [paging, setPaging] = useState({ key: "", page: 1 });
   const catalogue = useQuery(api.catalogue.listCategories, { tenantId });
   const company = useQuery(api.settings.getCompany, { tenantId });
@@ -999,23 +755,6 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
             </button>
           ) : null}
         </div>
-        {data.canManage && shown.length > 0 ? (
-          bulk ? (
-            <BulkPrices
-              key={shown.map((p) => p.id).join()}
-              products={shown}
-              tenantId={tenantId}
-              currency={company.defaultCurrency}
-              onClose={() => setBulk(false)}
-            />
-          ) : (
-            <p>
-              <button type="button" className="button button-small" onClick={() => setBulk(true)}>
-                Update prices for these {shown.length} product{shown.length === 1 ? "" : "s"}
-              </button>
-            </p>
-          )
-        ) : null}
         {shown.length === 0 ? (
           <p className="muted">
             {all.length === 0 ? `No products yet.${data.canManage ? " Add your first one above." : ""}` : "No products match these filters."}
@@ -1030,7 +769,6 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
                 product={product}
                 tenantId={tenantId}
                 categories={catalogue.categories}
-                currencies={company.supportedCurrencies}
                 canManage={data.canManage}
               />
             ))}

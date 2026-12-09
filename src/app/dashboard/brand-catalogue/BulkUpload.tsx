@@ -59,7 +59,8 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const category = data.categories.find((c) => c.id === categoryId);
-  const costLabel = data.supplier ? `Your cost price (${data.currency})` : `Company cost price (${data.currency})`;
+  // Only brand managers (and their teams) give cost prices; the super admin's sheets carry none.
+  const costLabel = data.supplier ? `Your cost price (${data.currency})` : null;
   // A brand manager with one brand may leave Brand empty.
   const ownBrands = [...new Set(data.products.map((p) => p.brand))];
   const onlyBrand = data.brands && data.brands.length === 1 ? ownBrands.find((b) => b.toLowerCase().includes(data.brands![0])) ?? data.brands[0].toUpperCase() : null;
@@ -72,7 +73,7 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
     );
   }
 
-  const basics = ["Name*", "Brand*", "Model*", "SKU*", "Warranty (months)", "Description", costLabel];
+  const basics = ["Name*", "Brand*", "Model*", "SKU*", "Warranty (months)", "Description", ...(costLabel ? [costLabel] : [])];
 
   function downloadTemplate() {
     if (!category) return;
@@ -96,7 +97,7 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
       const col = (...names: string[]) => header.findIndex((h) => names.some((n) => h === n || h.startsWith(n)));
       const at = {
         name: col("name"), brand: col("brand"), model: col("model"), sku: col("sku"),
-        warranty: col("warranty"), description: col("description"), cost: header.findIndex((h) => h.includes("cost"))
+        warranty: col("warranty"), description: col("description"), cost: costLabel ? header.findIndex((h) => h.includes("cost")) : -1
       };
       const missing = (["name", "model", "sku"] as const).filter((k) => at[k] < 0);
       if (missing.length) throw new Error(`The header row has no ${missing.join(", ")} column. Use the template's first row.`);
@@ -200,7 +201,8 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
         </li>
       </ol>
       <p className="hint">
-        A SKU already in the catalogue is updated; a new SKU is added. The cost column is {data.supplier ? "your own cost price: it prices the product in the shop" : "the company cost, used only when no supplier has given a cost"}.
+        A SKU already in the catalogue is updated; a new SKU is added.{" "}
+        {data.supplier ? "The cost column is your own cost price: it prices the product in the shop." : "Cost prices come from the brand managers and distributors, so this sheet has none."}
         Photos and spec sheets are added on each product afterwards.
       </p>
 

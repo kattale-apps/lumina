@@ -342,13 +342,16 @@ export async function offerBook(ctx: Ctx, tenant: Doc<"tenants">) {
       }
       return offers.get(key)!;
     };
-    const company = await currentCost(ctx, product._id);
-    if (company) {
-      Object.assign(offerOf(null), { costMinor: company.amountMinor, currency: company.currency, costSetAt: company.createdAt, costSource: company.source ?? null });
-    }
+    let supplierCost = false;
     for (const c of await ctx.db.query("supplierCosts").withIndex("by_product", (q) => q.eq("productId", product._id)).collect()) {
       if (!activeSupplier.has(c.supplierUserId)) continue;
       Object.assign(offerOf(c.supplierUserId), { costMinor: c.amountMinor, currency: c.currency, costSetAt: c.updatedAt });
+      supplierCost = true;
+    }
+    // A cost from the earlier price list prices the item only until a supplier gives one.
+    const earlier = supplierCost ? null : await currentCost(ctx, product._id);
+    if (earlier) {
+      Object.assign(offerOf(null), { costMinor: earlier.amountMinor, currency: earlier.currency, costSetAt: earlier.createdAt, costSource: earlier.source ?? null });
     }
     for (const b of await ctx.db.query("stockBalances").withIndex("by_product_warehouse", (q) => q.eq("productId", product._id)).collect()) {
       const w = byId.get(b.warehouseId);
@@ -361,6 +364,8 @@ export async function offerBook(ctx: Ctx, tenant: Doc<"tenants">) {
       offer.uncounted = offer.uncounted || uncounted;
       offer.locations.push({ warehouseId: w._id, name: w.name, kind: w.kind ?? "warehouse", location: w.location ?? "", onHand: Math.max(b.onHand, 0), uncounted });
     }
+    const own = offers.get("company");
+    if (own && own.onHand === 0 && !own.uncounted) own.name = "Earlier price list";
     return [...offers.values()].sort(
       (a, b) => (a.costMinor ?? Infinity) - (b.costMinor ?? Infinity) || b.onHand - a.onHand || a.name.localeCompare(b.name)
     );

@@ -1,16 +1,14 @@
 /**
  * Bulk upload from a spreadsheet (Excel or CSV), one category at a time: brand managers add or
  * update their brands' products with specs, warranty and their own cost price in one go; the super
- * admin can too (their costs go in as the company's fallback cost). Rows are matched by SKU: a new
+ * admin can too, without cost prices (those come only from brand managers and distributors). Rows are matched by SKU: a new
  * SKU is a new product, a known one is updated. All or nothing: one bad row stops the upload, with
  * its row number.
  */
 import { ConvexError, v } from "convex/values";
 import { recordAudit } from "./lib/audit";
 import { inScope, requireDetailEditor } from "./lib/brandAccess";
-import { formatMinorUnits, toMinorUnits } from "./lib/money";
-import { watchPrices } from "./lib/priceHistory";
-import { currentCost } from "./lib/pricing";
+import { toMinorUnits } from "./lib/money";
 import { validateSpecValues } from "./lib/specValues";
 import { mutation } from "./_generated/server";
 import { productFields } from "./products";
@@ -102,17 +100,7 @@ export const uploadProducts = mutation({
             // A brand manager's (or their team's) own cost: it prices the product.
             if (await writeSupplierCost(ctx, profile, supplier.userId, product, amountMinor, currency)) counts.costs++;
           } else {
-            // The super admin's cost: the company's fallback cost.
-            const previous = await currentCost(ctx, product._id, now);
-            if (!previous || previous.amountMinor !== amountMinor || previous.currency !== currency) {
-              const prices = await watchPrices(ctx, [product._id]);
-              await ctx.db.insert("costRecords", {
-                tenantId: args.tenantId, productId: product._id, currency, amountMinor, effectiveFrom: now,
-                source: "Spreadsheet upload", createdAt: now, createdBy: profile.authSubject
-              });
-              await prices.record(`Company cost from a spreadsheet upload: ${formatMinorUnits(amountMinor, currency)}`, profile._id);
-              counts.costs++;
-            }
+            throw new ConvexError("Cost prices come from brand managers and distributors; leave the cost column out.");
           }
         }
         done.push(fields.sku);
