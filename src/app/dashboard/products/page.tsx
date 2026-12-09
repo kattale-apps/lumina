@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
@@ -784,10 +784,69 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
   );
 }
 
+/**
+ * Price lists that come with the app, for brands without a brand manager yet: one tap loads the
+ * products, specs, photos, logo and prices (as the earlier price-list cost). Loading again is safe.
+ */
+function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const lists = useQuery(api.priceLists.bundled, { tenantId });
+  const load = useAction(api.priceLists.loadBundled);
+  const [busy, setBusy] = useState("");
+  const [notice, setNotice] = useState<Notice>(null);
+  if (!lists || lists.length === 0) return null;
+  const waiting = lists.filter((l) => l.present < l.products);
+  if (waiting.length === 0 && !notice) return null;
+  return (
+    <section className="workspace-section pricing-box">
+      <h2>Price lists ready to load</h2>
+      {waiting.map((l) => (
+        <div key={l.key} className="record-card">
+          <div>
+            <span className="record-title">{l.title}</span>
+            <span className="record-meta">
+              {l.products} {l.brand} products with specs, {l.photos} photos and the {l.brand} logo
+              {l.present ? ` · ${l.present} already in the catalogue` : ""}. Prices go in as the cost price until a {l.brand} brand manager gives their own.
+            </span>
+          </div>
+          <div className="record-actions">
+            <button
+              type="button"
+              className="button"
+              disabled={busy !== ""}
+              onClick={async () => {
+                setBusy(l.key);
+                setNotice(null);
+                try {
+                  const r = await load({ tenantId, key: l.key, origin: window.location.origin });
+                  setNotice({ ok: true, text: `${l.brand}: ${r.created} products added, ${r.updated} updated, ${r.costsSet} prices set, ${r.photos} photos${r.logo ? " and the logo" : ""} added.` });
+                } catch (e) {
+                  setNotice({ ok: false, text: errorMessage(e) });
+                } finally {
+                  setBusy("");
+                }
+              }}
+            >
+              {busy === l.key ? "Loading…" : `Load ${l.brand}`}
+            </button>
+          </div>
+        </div>
+      ))}
+      <NoticeText notice={notice} />
+    </section>
+  );
+}
+
 export default function ProductsPage() {
   return (
     <ConfiguredOnly>
-      <CompanyPage title="Products">{(company) => <Products tenantId={company.tenantId} />}</CompanyPage>
+      <CompanyPage title="Products">
+        {(company) => (
+          <>
+            {company.role === "super_admin" ? <PriceLists tenantId={company.tenantId} /> : null}
+            <Products tenantId={company.tenantId} />
+          </>
+        )}
+      </CompanyPage>
     </ConfiguredOnly>
   );
 }
