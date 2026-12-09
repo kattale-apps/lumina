@@ -60,6 +60,8 @@ import type * as lib_languages from "../lib/languages.js";
 import type * as lib_load from "../lib/load.js";
 import type * as lib_money from "../lib/money.js";
 import type * as lib_otp from "../lib/otp.js";
+import type * as lib_imageSize from "../lib/imageSize.js";
+import type * as lib_photoOrder from "../lib/photoOrder.js";
 import type * as lib_priceHistory from "../lib/priceHistory.js";
 import type * as lib_priceLists_sako from "../lib/priceLists/sako.js";
 import type * as lib_pricing from "../lib/pricing.js";
@@ -169,6 +171,8 @@ declare const fullApi: ApiFromModules<{
   "lib/load": typeof lib_load;
   "lib/money": typeof lib_money;
   "lib/otp": typeof lib_otp;
+  "lib/imageSize": typeof lib_imageSize;
+  "lib/photoOrder": typeof lib_photoOrder;
   "lib/priceHistory": typeof lib_priceHistory;
   "lib/priceLists/sako": typeof lib_priceLists_sako;
   "lib/pricing": typeof lib_pricing;

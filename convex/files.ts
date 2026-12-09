@@ -11,6 +11,7 @@ import {
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
 import { catalogueEditScope, inScope, requireProductEditor } from "./lib/brandAccess";
+import { imageSize } from "./lib/imageSize";
 import {
   MAX_DATASHEETS_PER_PRODUCT,
   MAX_IMAGES_PER_PRODUCT,
@@ -67,7 +68,9 @@ export const recordFile = internalMutation({
     kind: v.union(v.literal("image"), v.literal("datasheet")),
     fileName: v.string(),
     contentType: v.string(),
-    size: v.number()
+    size: v.number(),
+    width: v.optional(v.number()),
+    height: v.optional(v.number())
   },
   handler: async (ctx, args) => {
     const product = await loadProduct(ctx, args.tenantId, args.productId);
@@ -96,6 +99,8 @@ export const recordFile = internalMutation({
       fileName: args.fileName,
       contentType: args.contentType,
       size: args.size,
+      width: args.width,
+      height: args.height,
       createdAt: Date.now(),
       createdBy: profile.authSubject
     });
@@ -157,7 +162,9 @@ export const attachFile = action({
         kind: sniffed.kind,
         fileName,
         contentType: sniffed.contentType,
-        size: blob.size
+        size: blob.size,
+        // A photo's pixels, so the sharpest is shown first.
+        ...(sniffed.kind === "image" ? (imageSize(new Uint8Array(await blob.slice(0, 512 * 1024).arrayBuffer())) ?? {}) : {})
       });
       return { fileId, kind: sniffed.kind };
     } catch (error) {

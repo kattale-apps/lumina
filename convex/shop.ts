@@ -9,6 +9,7 @@ import { validatePhone } from "./lib/crm";
 import { currencyExponent, formatMinorUnits } from "./lib/money";
 import { productPrice } from "./lib/pricing";
 import { partType } from "./lib/shopParts";
+import { orderedImages } from "./lib/photoOrder";
 import { normaliseLoginId } from "./lib/identifier";
 import { STILL_SIGNING_IN } from "./lib/signup";
 import { requireText } from "./lib/validation";
@@ -204,11 +205,11 @@ export const catalogueDetails = query({
       const category = await ctx.db.get(product.categoryId);
       if (!category || category.status !== "active") continue;
       const price = await productPrice(ctx, product);
-      const photo = await ctx.db
-        .query("productFiles")
-        .withIndex("by_product", (q) => q.eq("productId", product._id))
-        .filter((q) => q.eq(q.field("kind"), "image"))
-        .first();
+      const [photo] = await orderedImages(
+        ctx,
+        tenant._id,
+        await ctx.db.query("productFiles").withIndex("by_product", (q) => q.eq("productId", product._id)).collect()
+      );
       out.push({
         id: product._id,
         imageUrl: photo ? await ctx.storage.getUrl(photo.storageId) : null,
@@ -241,11 +242,14 @@ export const productPage = query({
       .collect();
     const images: string[] = [];
     const datasheets: { name: string; url: string }[] = [];
-    for (const file of files.sort((a, b) => a.createdAt - b.createdAt)) {
+    // Photos best first (the brand manager's, sharpest, newest); spec sheets oldest first.
+    for (const file of await orderedImages(ctx, tenant._id, files)) {
       const url = await ctx.storage.getUrl(file.storageId);
-      if (!url) continue;
-      if (file.kind === "image") images.push(url);
-      else datasheets.push({ name: file.fileName, url });
+      if (url) images.push(url);
+    }
+    for (const file of files.filter((f) => f.kind !== "image").sort((a, b) => a.createdAt - b.createdAt)) {
+      const url = await ctx.storage.getUrl(file.storageId);
+      if (url) datasheets.push({ name: file.fileName, url });
     }
     const specs = [];
     for (const field of category.specFields) {

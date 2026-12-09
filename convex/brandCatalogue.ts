@@ -13,6 +13,7 @@ import { currencyExponent } from "./lib/money";
 import { isPricingAdmin, productPrice } from "./lib/pricing";
 import { getBalance } from "./lib/stock";
 import { locationView, locationsOf, supplierFor } from "./suppliers";
+import { orderedImages } from "./lib/photoOrder";
 
 const MAX_PRODUCTS = 1500;
 
@@ -52,7 +53,7 @@ export const myProducts = query({
         .query("productFiles")
         .withIndex("by_product", (q) => q.eq("productId", p._id))
         .collect();
-      const image = files.find((f) => f.kind === "image");
+      const [image] = await orderedImages(ctx, args.tenantId, files);
       const balances = await Promise.all(locations.map(async (l) => [l._id as string, await getBalance(ctx, p._id, l._id)] as const));
       products.push({
         id: p._id,

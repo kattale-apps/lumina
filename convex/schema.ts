@@ -453,6 +453,9 @@ export default defineSchema({
     fileName: v.string(),
     contentType: v.string(),
     size: v.number(),
+    // Photos: their size in pixels, read at upload (older photos have none).
+    width: v.optional(v.number()),
+    height: v.optional(v.number()),
     createdAt: v.number(),
     createdBy: v.string()
   })
