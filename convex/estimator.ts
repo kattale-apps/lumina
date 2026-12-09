@@ -5,6 +5,7 @@ import { mutation, query, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
 import { filterForViewer } from "./lib/brandAccess";
+import { hiddenShopBrands, shownInShop } from "./shopBrands";
 import { DEFAULT_APPLIANCES } from "./lib/applianceDefaults";
 import { guideByKey } from "./lib/applianceGuide";
 import {
@@ -318,7 +319,9 @@ export async function sizingCatalogue(ctx: QueryCtx, tenantId: Id<"tenants">) {
     .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
     .collect();
   // Sales managers and agents see only the brands chosen for them; the public sees every brand.
-  const active = await filterForViewer(ctx, tenantId, products.filter((p) => p.status === "active"));
+  // Inactive brands (taken out of the shop by the super admin) are never recommended.
+  const inactive = await hiddenShopBrands(ctx, tenantId);
+  const active = await filterForViewer(ctx, tenantId, products.filter((p) => p.status === "active" && shownInShop(inactive, p)));
   const catalogue: CatalogueItem[] = withSafeEstimates(active
     .map((p) => ({
       id: p._id as string,

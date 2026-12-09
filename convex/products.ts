@@ -17,6 +17,7 @@ import {
 } from "./lib/pricing";
 import { missingCritical, validateSpecValues, type SpecValues } from "./lib/specValues";
 import { requireText, validateCurrency } from "./lib/validation";
+import { hiddenShopBrands, shownInShop } from "./shopBrands";
 
 const specValuesArg = v.record(v.string(), v.union(v.number(), v.string(), v.boolean()));
 // Full records per page, and light index rows in one go (one cost lookup each for admins).
@@ -312,13 +313,15 @@ export const productDetails = query({
     const { membership } = await requireTenantMembership(ctx, args.tenantId);
     const admin = isPricingAdmin(membership.role);
     const categoryOf = categoryCache(ctx);
+    const inactive = await hiddenShopBrands(ctx, args.tenantId);
     const items = [];
     for (const id of args.ids) {
       const product = await ctx.db.get(id);
       if (!product) continue;
       const category = await categoryOf(product.categoryId);
       if (!visible(product, category, args.tenantId, admin)) continue;
-      items.push(await productView(ctx, product, category!, admin));
+      // An inactive brand: out of the shop and recommendations, kept here for staff.
+      items.push({ ...(await productView(ctx, product, category!, admin)), brandInactive: !shownInShop(inactive, product) });
     }
     return { canManage: admin, products: items };
   }

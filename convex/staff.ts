@@ -18,6 +18,7 @@ import {
 } from "./lib/brandAccess";
 import { normaliseEmail } from "./lib/validation";
 import { appRole } from "./schema";
+import { hiddenShopBrands } from "./shopBrands";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -376,7 +377,9 @@ export const myBrandChoices = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
     const { membership } = await requireTenantMembership(ctx, args.tenantId, ["distributor"]);
-    return { chosen: membership.allowedBrands ?? [], brands: await catalogueBrands(ctx, args.tenantId) };
+    // Inactive brands (out of the shop) are not offered to distributors.
+    const inactive = await hiddenShopBrands(ctx, args.tenantId);
+    return { chosen: membership.allowedBrands ?? [], brands: (await catalogueBrands(ctx, args.tenantId)).filter((b) => !inactive.has(b.key)) };
   }
 });
 

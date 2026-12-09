@@ -5,6 +5,7 @@ import { loadAssessment } from "./assessments";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
 import { filterForViewer } from "./lib/brandAccess";
+import { hiddenShopBrands, shownInShop } from "./shopBrands";
 import { CRM_WRITERS } from "./lib/crm";
 import {
   buildCandidates,
@@ -65,8 +66,9 @@ export const runSizing = mutation({
       .query("products")
       .withIndex("by_tenant", (q) => q.eq("tenantId", assessment.tenantId))
       .collect());
+    const inactive = await hiddenShopBrands(ctx, assessment.tenantId);
     const catalogue: CatalogueItem[] = withSafeEstimates(products
-      .filter((p) => p.status === "active")
+      .filter((p) => p.status === "active" && shownInShop(inactive, p))
       .map((p) => ({
         id: p._id,
         sku: p.sku,

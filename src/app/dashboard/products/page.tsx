@@ -442,6 +442,7 @@ function ProductCard({
               : ""}
           </span>
           <span className="pill-row">
+            {product.brandInactive ? <span className="pill pill-warn">Inactive brand</span> : null}
             {product.discontinued ? (
               <span className="pill pill-warn">
                 Discontinued by brand manager ({product.discontinued.byName}, {shortDate(product.discontinued.at)})

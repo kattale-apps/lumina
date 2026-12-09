@@ -893,7 +893,7 @@ function BrandLogos({ tenantId, admin }: { tenantId: Id<"tenants">; admin: boole
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {b.logoUrl ? <img className="brand-logo-preview" src={b.logoUrl} alt={`${b.name} logo`} /> : <span className="brand-logo-preview brand-thumb-empty" aria-hidden="true">🏷️</span>}
             <div>
-              <span className="record-title">{b.name} {b.inShop ? null : <span className="pill pill-warn">Not in the shop</span>}</span>
+              <span className="record-title">{b.name} {b.inShop ? null : <span className="pill pill-warn">Inactive</span>}</span>
               <span className="record-meta">{b.products} product{b.products === 1 ? "" : "s"}{b.logoUrl ? "" : " · no logo yet"}</span>
             </div>
             <div className="record-actions">
@@ -909,14 +909,14 @@ function BrandLogos({ tenantId, admin }: { tenantId: Id<"tenants">; admin: boole
                       setBusy(`shop:${b.name}`);
                       try {
                         await setBrandInShop({ tenantId, brand: b.name, shown });
-                        setNotice({ ok: true, text: shown ? `${b.name} is shown in the shop again.` : `${b.name} is no longer shown in the shop.` });
+                        setNotice({ ok: true, text: shown ? `${b.name} is active again: back in the shop and recommendations.` : `${b.name} is inactive: out of the shop and recommendations. Its products stay here for you.` });
                       } catch (err) {
                         setNotice({ ok: false, text: errorMessage(err) });
                       } finally {
                         setBusy(null);
                       }
                     }}
-                  /> Shown in the shop
+                  /> Active (in the shop and recommendations)
                 </label>
               ) : null}
               <label className="button button-small" aria-disabled={busy === b.name}>
