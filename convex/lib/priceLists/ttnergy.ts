@@ -640,6 +640,10 @@ export const TTNERGY: PriceList = {
     },
     {
       "sku": "TT-PV9000-48",
+      "file": "tt-pv9000-48-6kva.jpg"
+    },
+    {
+      "sku": "TT-PV9000-48",
       "file": "tt-pv-wide.jpg"
     },
     {
