@@ -2404,3 +2404,11 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .segment-none { background: #fff1d6; color: #7a4a00; }
 .segment-priced.segment-on { background: #0f5a3a; color: #fff; }
 .segment-none.segment-on { background: #7a4a00; color: #fff; }
+
+/* A product description written as specs: two columns, names bold, values on the right. */
+.spec-text { margin: 4px 0 8px; }
+.spec-text-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.spec-text-table th, .spec-text-table td { padding: 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.spec-text-table th { text-align: left; font-weight: 700; color: var(--ink); padding-right: 12px; }
+.spec-text-table td { text-align: right; color: var(--muted); overflow-wrap: anywhere; }
+.spec-text-more { margin-top: 6px; font-weight: 700; color: var(--green-dark); }

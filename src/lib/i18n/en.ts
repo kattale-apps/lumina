@@ -921,6 +921,8 @@ export const en = {
   "shop.loading": "Loading the catalogue…",
   "shop.title": "Product catalogue",
   "shop.details": "Details, specs and warranty",
+  "shop.specsAll": "Show all {count} specs",
+  "shop.specsFewer": "Show fewer specs",
   "shop.detailsOf": "Details of {name}",
   "shop.notAvailable": "This product is no longer available.",
   "shop.photo": "Photo {n}",

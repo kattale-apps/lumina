@@ -29,7 +29,8 @@ const money = (minor: number | null, currency: string, exponent: number) =>
   minor === null ? "—" : `${currency} ${(minor / 10 ** exponent).toLocaleString("en-US", { maximumFractionDigits: exponent })}`;
 
 const percent = (price: number | null, cost: number | null) =>
-  price === null || cost === null || price <= 0 ? null : Math.round(((price - cost) / price) * 1000) / 10;
+  // Margin as added on top of the cost, like the margin rules: cost 3,300,000 at 20% → 3,960,000.
+  price === null || cost === null || cost <= 0 ? null : Math.round(((price - cost) / cost) * 1000) / 10;
 
 /** One product: every supplier's offer, and the shop price the super admin sets. */
 /** "7 Dec 2026, 14:32" in the viewer's time. */
@@ -62,7 +63,7 @@ function ProductOffers({ row, data }: { row: Row; data: Overview }) {
         <div className="table-scroll">
           <table className="estimate-table">
             <thead>
-              <tr><th>Supplier</th><th>Distribution price each</th><th>Margin at shop price</th><th>Pieces</th><th>Where</th></tr>
+              <tr><th>Supplier</th><th>Distribution price each</th><th>Margin on cost</th><th>Pieces</th><th>Where</th></tr>
             </thead>
             <tbody>
               {row.offers.map((o, index) => {
@@ -193,7 +194,7 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
                     <dt>Margin</dt>
                     <dd>
                       {pct !== null && r.shopPriceMinor !== null && r.lowestCostMinor !== null
-                        ? <span className={pct < 0 ? "pill pill-warn" : ""}>{money(r.shopPriceMinor - r.lowestCostMinor, data.currency, data.exponent)} ({pct}% of the shop price)</span>
+                        ? <span className={pct < 0 ? "pill pill-warn" : ""}>{money(r.shopPriceMinor - r.lowestCostMinor, data.currency, data.exponent)} ({pct}% on the cost)</span>
                         : "—"}
                     </dd>
                     <dt>Units</dt>

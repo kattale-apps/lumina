@@ -15,6 +15,7 @@ import { clearPendingCart, readPendingCart, savePendingCart } from "@/lib/pendin
 import { rememberContinue, signUpHref, takeContinue } from "@/lib/continueAfterSignIn";
 import { useRouter } from "next/navigation";
 import { useT } from "@/lib/i18n";
+import { SpecText } from "@/components/SpecText";
 import { Pager, pageFor } from "@/components/Pager";
 import { SearchSuggest } from "@/components/SearchSuggest";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
@@ -79,7 +80,7 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf
             <p className="muted">{page.model} · {page.sku}</p>
             <p className="stat-value">{page.priceMinor !== null && page.currency ? money(page.priceMinor, page.exponent, page.currency) : t("shop.priceOnRequest")}</p>
             <p><strong>{page.warrantyMonths ? t("shop.warrantyFull", { months: page.warrantyMonths }) : t("shop.warrantyAsk")}</strong></p>
-            {page.description ? <p>{page.description}</p> : null}
+            {page.description ? <SpecText text={page.description} first={8} className="" /> : null}
             {page.specs.length ? (
               <>
                 <h3>{t("shop.specs")}</h3>
@@ -411,7 +412,7 @@ function Shop() {
                     </button>
                   ) : null}
                   <h3>{first.name}</h3>
-                  {variants.length === 1 && first.description ? <p className="hint">{first.description}</p> : null}
+                  {variants.length === 1 && first.description ? <SpecText text={first.description} /> : null}
                   {variants.length > 1 ? <p className="muted">{t("shop.brandOptions", { count: variants.length })}</p> : null}
                   <ul className="shop-variants">
                     {variants.map((p) => {
@@ -424,7 +425,7 @@ function Shop() {
                             {" "}{p.model}
                             {p.warrantyMonths ? t("shop.warranty", { months: p.warrantyMonths }) : ""}
                           </span>
-                          {variants.length > 1 && p.description ? <span className="hint shop-variant-note">{p.description}</span> : null}
+                          {variants.length > 1 && p.description ? <div className="shop-variant-note"><SpecText text={p.description} first={3} /></div> : null}
                           <button type="button" className="link-button" onClick={() => setDetailId(p.id)}>{t("shop.details")}</button>
                           <p className="stat-value">
                             {!d ? "…" : d.priceMinor !== null && d.currency ? money(d.priceMinor, data.exponent, d.currency) : t("shop.priceOnRequest")}
