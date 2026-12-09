@@ -199,6 +199,19 @@ describe("Lumina products first, and the opening stock", () => {
     expect(plain.candidates[0].inverterId).toBe("Z-LUMINA");
   });
 
+  test("battery backup only: a hybrid inverter and lithium batteries, never panels", () => {
+    const inverter = (id: string, topology: string): CatalogueItem => ({
+      id, sku: id, name: id, categoryKey: "inverter", specSchemaVersion: 1,
+      specValues: { topology, rated_output_power: 3000, rated_output_apparent: 3000, surge_power: 6000, surge_duration: 5, phase: "Single-phase", output_voltage: 230, battery_voltage: 48, max_pv_input_power: 4000, max_pv_voltage: 450, mppt_min_voltage: 60, mppt_max_voltage: 400, max_pv_current: 18, mppt_count: 1, max_charge_current: 60 }
+    });
+    const battery = (id: string, chemistry: string): CatalogueItem => ({ id, sku: id, name: id, categoryKey: "battery", specSchemaVersion: 1, specValues: { chemistry, nominal_voltage: 48, capacity_ah: 100, max_discharge_current: 100, max_charge_current: 60, recommended_dod: 80, has_bms: true } });
+    const panel: CatalogueItem = { id: "PV", sku: "PV", name: "PV", categoryKey: "pv_panel", specSchemaVersion: 1, specValues: { rated_power: 550, voc: 49.9, vmp: 41.8, isc: 14, imp: 13.2 } };
+    const inputs = { systemType: "backup_only" as const, backupHours: 4, lines: [{ name: "TV", quantity: 1, powerW: 300, powerSource: "estimate" as const, powerFactor: 0.9, currentType: "ac" as const, critical: false, windows: [{ start: 18, end: 22 }] }] };
+    const a = { ...DEFAULT_ASSUMPTIONS, solarResourceSource: "test" };
+    const result = buildCandidates(inputs as never, computeRequirements(inputs as never, a), a, [inverter("HYB", "Hybrid"), inverter("OFF", "Off-grid"), battery("LI", "LiFePO4"), battery("AGM", "AGM lead-acid"), panel]);
+    expect(new Set(result.candidates.map((c) => `${c.inverterId}+${c.batteryId}+${c.panelId}+${c.counts.panels}`))).toEqual(new Set(["HYB+LI+null+0"]));
+  });
+
   test("tops every Lumina product up to the minimum once; running again changes nothing", async () => {
     const c = await setup();
     await c.asOwner.mutation(api.catalogue.loadStandardCategories, { tenantId: c.tenantId });

@@ -516,7 +516,7 @@ export const en = {
   "option.independent.title": "Full solar, no grid needed",
   "option.independent.blurb": "Solar panels and a battery sized to carry your whole day. For homes with no grid, or that do not want to rely on it.",
   "option.backup_power.title": "Battery backup only (no panels)",
-  "option.backup_power.blurb": "An inverter and battery that charge from the grid and keep your home running for about four hours during power cuts. It does not lower your bill. Panels can be added later.",
+  "option.backup_power.blurb": "A hybrid inverter and lithium batteries that charge from the grid and keep your home running for about four hours during power cuts. It does not lower your bill. Panels can be added later.",
   "option.bill_saver.outage": "Switches off",
   "option.bill_saver_backup.outage": "Keeps running for about 4 hours",
   "option.backup_power.outage": "Keeps running for about 4 hours",

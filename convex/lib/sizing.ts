@@ -277,7 +277,8 @@ function statusOf(checks: Check[]): CompatibilityStatus {
 export const TOPOLOGY_OK: Record<SystemType, string[]> = {
   off_grid: ["Off-grid", "Hybrid"],
   hybrid: ["Hybrid"],
-  backup_only: ["Hybrid", "Off-grid"],
+  // Decided 2026-12-09: battery backup is a hybrid inverter and lithium batteries, no panels.
+  backup_only: ["Hybrid"],
   grid_tied: ["Grid-connected", "Hybrid"]
 };
 
@@ -556,14 +557,16 @@ export function buildCandidates(
   const by = (key: string) => catalogue.filter((c) => c.categoryKey === key);
   if (inputs.chargeController) return controllerCandidates(req, a, catalogue, by, prices, stock, inputs.maxChargeHours);
   const inverters = by("inverter");
-  const batteries = by("battery");
-  const panels = by("pv_panel");
+  const backupOnly = inputs.systemType === "backup_only";
+  // Battery backup only: lithium batteries, and never panels (decided 2026-12-09).
+  const batteries = by("battery").filter((b) => !backupOnly || isLithium(b));
+  const panels = backupOnly ? [] : by("pv_panel");
 
   const needsBattery = req.batteryDeliveredWh !== null;
-  const needsPv = req.pvWp !== null;
+  const needsPv = req.pvWp !== null && !backupOnly;
   const messages: string[] = [];
   if (inverters.length === 0) messages.push("No active inverters in the catalogue.");
-  if (needsBattery && batteries.length === 0) messages.push("No active batteries in the catalogue.");
+  if (needsBattery && batteries.length === 0) messages.push(backupOnly ? "No active lithium batteries in the catalogue." : "No active batteries in the catalogue.");
   if (needsPv && panels.length === 0) messages.push("No active solar panels in the catalogue.");
   if (messages.length > 0) return { status: "no_candidates", messages, candidates: [], rejected: [] };
 

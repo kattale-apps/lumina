@@ -231,7 +231,7 @@ const TEMPLATES: Record<OptionKey, OptionTemplate> = {
   backup_power: {
     key: "backup_power",
     title: "Battery backup only (no panels)",
-    blurb: "An inverter and battery that charge from the grid and keep your home running for about four hours during power cuts. It does not lower your bill. Panels can be added later.",
+    blurb: "A hybrid inverter and lithium batteries that charge from the grid and keep your home running for about four hours during power cuts. It does not lower your bill. Panels can be added later.",
     systemType: "backup_only",
     backupHours: 4,
     cutsBill: false,
