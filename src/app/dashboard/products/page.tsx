@@ -40,6 +40,9 @@ function dayBound(value: string, end = false) {
   return new Date(y, m - 1, d + (end ? 1 : 0)).getTime() - (end ? 1 : 0);
 }
 
+/** Text-box state for every spec; converted to typed values on submit. */
+type SpecDraft = Record<string, string>;
+
 function draftFromValues(category: Category, values: Record<string, SpecValue>): SpecDraft {
   const draft: SpecDraft = {};
   for (const field of category.specFields) {
