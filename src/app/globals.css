@@ -2412,3 +2412,5 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .spec-text-table th { text-align: left; font-weight: 700; color: var(--ink); padding-right: 12px; }
 .spec-text-table td { text-align: right; color: var(--muted); overflow-wrap: anywhere; }
 .spec-text-more { margin-top: 6px; font-weight: 700; color: var(--green-dark); }
+.bulk-photos { display: grid; gap: 6px; padding-top: 10px; border-top: 1px dashed #c9d6cf; }
+.bulk-photos h4 { margin: 0; }

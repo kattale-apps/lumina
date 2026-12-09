@@ -7,19 +7,39 @@
  */
 import { ConvexError, v } from "convex/values";
 import { recordAudit } from "./lib/audit";
-import { inScope, requireDetailEditor } from "./lib/brandAccess";
+import { inScope, requireDetailEditor, scopeForMembership } from "./lib/brandAccess";
+import { isSupplierRole } from "./lib/brands";
 import { toMinorUnits } from "./lib/money";
 import { validateSpecValues } from "./lib/specValues";
-import { mutation } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import { productFields } from "./products";
 import { supplierFor, writeSupplierCost } from "./suppliers";
 
 const MAX_ROWS = 200;
 
+/** The super admin's choice of whose cost prices a sheet carries: active brand managers and distributors. */
+export const costSuppliers = query({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    const { admin } = await requireDetailEditor(ctx, args.tenantId);
+    if (!admin) return [];
+    const out = [];
+    for (const m of await ctx.db.query("memberships").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).collect()) {
+      if (m.status !== "active" || !isSupplierRole(m.role)) continue;
+      const p = await ctx.db.get(m.userId);
+      const scope = await scopeForMembership(ctx, m);
+      out.push({ userId: m.userId, name: p?.displayName || p?.email || "Supplier", role: m.role, brands: scope ? [...scope] : [] });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+});
+
 export const uploadProducts = mutation({
   args: {
     tenantId: v.id("tenants"),
     categoryId: v.id("productCategories"),
+    // Super admin only: the brand manager or distributor whose cost prices the sheet carries.
+    costsFor: v.optional(v.id("userProfiles")),
     rows: v.array(
       v.object({
         // The row number in the sheet, for messages.
@@ -41,7 +61,20 @@ export const uploadProducts = mutation({
     if (args.rows.length > MAX_ROWS) throw new ConvexError(`Upload at most ${MAX_ROWS} products at a time; split the sheet.`);
     const category = await ctx.db.get(args.categoryId);
     if (!category || category.tenantId !== args.tenantId || category.status !== "active") throw new ConvexError("Choose an active category.");
-    const supplier = await supplierFor(ctx, membership);
+    let supplier = await supplierFor(ctx, membership);
+    let supplierScope: Awaited<ReturnType<typeof scopeForMembership>> = null;
+    if (args.costsFor) {
+      if (!admin) throw new ConvexError("Only the super admin can upload cost prices for someone else.");
+      const theirs = await ctx.db
+        .query("memberships")
+        .withIndex("by_user_tenant", (q) => q.eq("userId", args.costsFor!).eq("tenantId", args.tenantId))
+        .unique();
+      if (!theirs || theirs.status !== "active" || !isSupplierRole(theirs.role)) {
+        throw new ConvexError("Choose an active brand manager or distributor for the cost prices.");
+      }
+      supplier = theirs;
+      supplierScope = await scopeForMembership(ctx, theirs);
+    }
     const currency = tenant.defaultCurrency;
     const skus = new Set<string>();
     const counts = { created: 0, updated: 0, unchanged: 0, costs: 0 };
@@ -96,6 +129,9 @@ export const uploadProducts = mutation({
         }
 
         if (amountMinor !== null) {
+          if (supplier && args.costsFor && !inScope(supplierScope, product)) {
+            throw new ConvexError(`${product.brand} is not one of that supplier's brands. Give them the brand on Staff first.`);
+          }
           if (supplier) {
             // A brand manager's (or their team's) own cost: it prices the product.
             if (await writeSupplierCost(ctx, profile, supplier.userId, product, amountMinor, currency)) counts.costs++;

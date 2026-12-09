@@ -189,7 +189,9 @@ export async function writeSupplierCost(
     metadata: { supplierUserId, before, after: amountMinor === null ? null : { amountMinor, currency } }
   });
   const who = profile.displayName || profile.email || "Supplier";
-  await prices.record(amountMinor === null ? `${who} removed their cost` : `${who} set their cost to ${formatMinorUnits(amountMinor, currency)}`, profile._id);
+  const owner = supplierUserId === profile._id ? null : await ctx.db.get(supplierUserId);
+  const whose = owner ? `${owner.displayName || owner.email || "the supplier"}'s cost` : "their cost";
+  await prices.record(amountMinor === null ? `${who} removed ${whose}` : `${who} set ${whose} to ${formatMinorUnits(amountMinor, currency)}`, profile._id);
   return true;
 }
 

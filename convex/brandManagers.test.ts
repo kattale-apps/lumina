@@ -294,6 +294,25 @@ describe("distributors", () => {
     await expect(asDist.mutation(api.brandUpload.uploadProducts, { tenantId: c.tenantId, categoryId: c.panel, rows: [row(2, "DEYE-8", "Deye")] })).rejects.toThrow(/Distributors set only/);
   });
 
+  test("the super admin uploads a sheet with a brand manager's cost prices", async () => {
+    const c = await setup();
+    await c.asOwner.mutation(api.margins.setMarginRule, { tenantId: c.tenantId, scope: "default", marginPercent: 20, floorMarginPercent: 10 });
+    const bmUser = (await c.t.run((ctx) => ctx.db.get(c.bmMembership)))!.userId;
+    const specs = { rated_power: 585, voc: 52, vmp: 43, isc: 14, imp: 13.5 };
+    const row = { line: 2, name: "Panel 585W", brand: "Deye", model: "D-585", sku: "DEYE-585", cost: 360_000, specValues: specs };
+    // Not their brand yet: refused, nothing saved.
+    await c.asOwner.mutation(api.staff.setBrands, { membershipId: c.bmMembership, brands: ["felicity"] });
+    await expect(c.asOwner.mutation(api.brandUpload.uploadProducts, { tenantId: c.tenantId, categoryId: c.panel, costsFor: bmUser, rows: [row] })).rejects.toThrow(/Give them the brand on Staff first/);
+    await c.asOwner.mutation(api.staff.setBrands, { membershipId: c.bmMembership, brands: ["deye"] });
+    expect(await c.asOwner.mutation(api.brandUpload.uploadProducts, { tenantId: c.tenantId, categoryId: c.panel, costsFor: bmUser, rows: [row] })).toMatchObject({ created: 1, costs: 1 });
+    const id = (await c.t.run((ctx) => ctx.db.query("products").withIndex("by_tenant_sku", (q) => q.eq("tenantId", c.tenantId).eq("sku", "DEYE-585")).unique()))!._id;
+    const card = (await c.asOwner.query(api.products.productDetails, { tenantId: c.tenantId, ids: [id] })).products[0];
+    expect(card.pricing?.cost).toMatchObject({ from: "supplier", amountMinor: 360_000, supplierName: "deye" });
+    expect(Number(card.listPrice?.amount)).toBe(432_000);
+    // Only the super admin may name someone else.
+    await expect(c.bm.mutation(api.brandUpload.uploadProducts, { tenantId: c.tenantId, categoryId: c.panel, costsFor: bmUser, rows: [{ ...row, sku: "DEYE-586" }] })).rejects.toThrow(/Only the super admin/);
+  });
+
   test("a distributor picks the brands they distribute from the catalogue", async () => {
     const c = await setup();
     const dist = await registerUser(c.t, "dist@acme.ug");

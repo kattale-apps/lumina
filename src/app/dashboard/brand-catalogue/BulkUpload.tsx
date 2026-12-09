@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -52,6 +52,8 @@ function specValue(f: Field, text: string): SpecValue | null {
  */
 export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: Data }) {
   const upload = useMutation(api.brandUpload.uploadProducts);
+  const costSuppliers = useQuery(api.brandUpload.costSuppliers, data.admin ? { tenantId } : "skip");
+  const [costsFor, setCostsFor] = useState("");
   const [open, setOpen] = useState(false);
   const [categoryId, setCategoryId] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -59,8 +61,10 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const category = data.categories.find((c) => c.id === categoryId);
-  // Only brand managers (and their teams) give cost prices; the super admin's sheets carry none.
-  const costLabel = data.supplier ? `Your cost price (${data.currency})` : null;
+  // Cost prices come from brand managers and distributors: their own, or, for the super admin,
+  // those of the supplier chosen below.
+  const costLabel = data.supplier ? `Your cost price (${data.currency})` : costsFor ? `Cost price (${data.currency})` : null;
+  const costOwner = costSuppliers?.find((c) => c.userId === costsFor);
   // A brand manager with one brand may leave Brand empty.
   const ownBrands = [...new Set(data.products.map((p) => p.brand))];
   const onlyBrand = data.brands && data.brands.length === 1 ? ownBrands.find((b) => b.toLowerCase().includes(data.brands![0])) ?? data.brands[0].toUpperCase() : null;
@@ -161,6 +165,7 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
       const result = await upload({
         tenantId,
         categoryId: category.id as Id<"productCategories">,
+        ...(costsFor ? { costsFor: costsFor as Id<"userProfiles"> } : {}),
         rows: rows.map((r) => ({
           line: r.line, name: r.name, brand: r.brand, model: r.model, sku: r.sku, warrantyMonths: r.warrantyMonths,
           description: r.description, cost: r.cost, specValues: r.specValues
@@ -182,6 +187,19 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
     <div className="pricing-box bulk-upload">
       <h3>Upload products from a spreadsheet</h3>
       <ol className="bulk-steps">
+        {data.admin && !data.supplier ? (
+          <li>
+            <label htmlFor="bulk-costs-for">Cost prices from</label>
+            <select id="bulk-costs-for" value={costsFor} onChange={(e) => { setCostsFor(e.target.value); setRows(null); }}>
+              <option value="">No cost prices in this sheet</option>
+              {costSuppliers?.map((c) => (
+                <option key={c.userId} value={c.userId}>
+                  {c.name} · {c.role === "brand_manager" ? "Brand manager" : "Distributor"}{c.brands.length ? ` (${c.brands.join(", ")})` : ""}
+                </option>
+              ))}
+            </select>
+          </li>
+        ) : null}
         <li>
           <label htmlFor="bulk-category">Choose the category</label>
           <select id="bulk-category" value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setRows(null); }}>
@@ -202,7 +220,11 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
       </ol>
       <p className="hint">
         A SKU already in the catalogue is updated; a new SKU is added.{" "}
-        {data.supplier ? "The cost column is your own cost price: it prices the product in the shop." : "Cost prices come from the brand managers and distributors, so this sheet has none."}
+        {data.supplier
+          ? "The cost column is your own cost price: it prices the product in the shop."
+          : costOwner
+            ? `The cost column goes in as ${costOwner.name}'s own cost price, as if they had entered it.`
+            : "Choose whose cost prices the sheet carries, or upload products without costs."}
         Photos and spec sheets are added on each product afterwards.
       </p>
 
@@ -240,7 +262,64 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
         </>
       ) : null}
       {notice ? <p className={notice.ok ? "form-success" : "auth-message"} role="status">{notice.text}</p> : null}
+      <BulkPhotos tenantId={tenantId} data={data} />
       <button type="button" className="button button-small button-secondary" onClick={() => { setOpen(false); setRows(null); setNotice(null); }}>Close</button>
+    </div>
+  );
+}
+
+/**
+ * Photos for many products at once: each file is named by its product's SKU (SAKO-ESUN-1KVA.jpg;
+ * a second photo SAKO-ESUN-1KVA-2.jpg) and goes to that product.
+ */
+function BulkPhotos({ tenantId, data }: { tenantId: Id<"tenants">; data: Data }) {
+  const generateUploadUrl = useMutation(api.files.generateUploadUrl);
+  const attachFile = useAction(api.files.attachFile);
+  const [log, setLog] = useState<{ name: string; ok: boolean; text: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const bySku = new Map(data.products.map((p) => [p.sku.toLowerCase(), p]));
+
+  const productFor = (fileName: string) => {
+    const stem = fileName.replace(/\.[^.]+$/, "").trim().toLowerCase();
+    return bySku.get(stem) ?? bySku.get(stem.replace(/[-_ ]\(?\d{1,2}\)?$/, "")) ?? null;
+  };
+
+  async function send(files: File[]) {
+    setBusy(true);
+    const out: typeof log = [];
+    for (const file of files) {
+      const product = productFor(file.name);
+      if (!product) {
+        out.push({ name: file.name, ok: false, text: "no product has this SKU" });
+        setLog([...out]);
+        continue;
+      }
+      try {
+        const url = await generateUploadUrl({ tenantId, productId: product.id });
+        const res = await fetch(url, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+        if (!res.ok) throw new Error("the upload failed");
+        const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
+        await attachFile({ tenantId, productId: product.id, storageId, fileName: file.name });
+        out.push({ name: file.name, ok: true, text: `added to ${product.name}` });
+      } catch (e) {
+        out.push({ name: file.name, ok: false, text: errorMessage(e) });
+      }
+      setLog([...out]);
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="bulk-photos">
+      <h4>Add photos to many products</h4>
+      <p className="hint">Name each photo by its product&apos;s SKU, like SAKO-ESUN-1KVA.jpg (a second one SAKO-ESUN-1KVA-2.jpg), then choose them all at once.</p>
+      <input type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={busy} onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; if (f.length) void send(f); }} />
+      {busy ? <p className="muted">Uploading {log.length + 1} of the photos…</p> : null}
+      {log.length ? (
+        <ul className="record-list">
+          {log.map((l, i) => <li key={`${l.name}-${i}`} className={l.ok ? "" : "auth-message"}>{l.ok ? "✓" : "✗"} {l.name}: {l.text}</li>)}
+        </ul>
+      ) : null}
     </div>
   );
 }
