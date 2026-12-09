@@ -120,7 +120,7 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
       </div>
       <div className="upload-row">
         <label className="visually-hidden" htmlFor="sp-search">Search</label>
-        <input id="sp-search" type="search" placeholder="Search name, brand, model or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input id="sp-search" className="catalogue-search" type="search" placeholder="Search name, brand, model or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
       <p className="muted">{shown.length} product{shown.length === 1 ? "" : "s"}</p>
       <ul className="record-list">

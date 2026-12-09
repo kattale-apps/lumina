@@ -9,6 +9,7 @@
  */
 
 import type * as academy from "../academy.js";
+import type * as activityLog from "../activityLog.js";
 import type * as access from "../access.js";
 import type * as admin from "../admin.js";
 import type * as appliances from "../appliances.js";
@@ -30,6 +31,7 @@ import type * as inbox from "../inbox.js";
 import type * as itemRequests from "../itemRequests.js";
 import type * as leads from "../leads.js";
 import type * as lib_academy from "../lib/academy.js";
+import type * as lib_activityCategories from "../lib/activityCategories.js";
 import type * as lib_academyContent from "../lib/academyContent.js";
 import type * as lib_academyI18n_ach from "../lib/academyI18n/ach.js";
 import type * as lib_academyI18n_index from "../lib/academyI18n/index.js";
@@ -111,6 +113,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   academy: typeof academy;
+  activityLog: typeof activityLog;
   access: typeof access;
   admin: typeof admin;
   appliances: typeof appliances;
@@ -132,6 +135,7 @@ declare const fullApi: ApiFromModules<{
   itemRequests: typeof itemRequests;
   leads: typeof leads;
   "lib/academy": typeof lib_academy;
+  "lib/activityCategories": typeof lib_activityCategories;
   "lib/academyContent": typeof lib_academyContent;
   "lib/academyI18n/ach": typeof lib_academyI18n_ach;
   "lib/academyI18n/index": typeof lib_academyI18n_index;

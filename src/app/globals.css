@@ -2115,7 +2115,7 @@ body:has(.care-float) { padding-bottom: 76px; }
 /* The thumbnail comes first, so the details need their own column: one line each. */
 .brand-product-text { display: grid; gap: 3px; flex: 1 1 200px; min-width: 0; }
 /* Brand catalogue search: a full-width row of its own, big enough to tap and read. */
-.upload-row .catalogue-search {
+.upload-row .catalogue-search, .catalogue-search {
   flex: 1 1 100%; width: 100%; min-height: 52px; padding: 0 16px;
   border: 1px solid #c9d6cf; border-radius: 12px; background: #fff; font: inherit; font-size: 17px;
 }
