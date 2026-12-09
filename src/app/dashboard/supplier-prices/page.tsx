@@ -9,7 +9,23 @@ import { CompanyPage, ConfiguredOnly, ROLE_LABELS, errorMessage } from "../works
 
 type Overview = FunctionReturnType<typeof api.suppliers.supplyOverview>;
 type Row = Overview["products"][number];
-type Filter = "offered" | "noPrice" | "all";
+type Filter = "all" | "supplier" | "company" | "none";
+
+/**
+ * Where a product's shop price comes from. Every product is in exactly one of these, so the three
+ * counts add up to the total.
+ */
+function priceState(r: Row): Exclude<Filter, "all"> {
+  if (r.offers.some((o) => o.supplierUserId !== null && o.costMinor !== null)) return "supplier";
+  return r.shopPriceMinor !== null ? "company" : "none";
+}
+
+const STATES: { key: Filter; label: string; why: string }[] = [
+  { key: "all", label: "All products", why: "Every product that matches the brand, supplier and search above." },
+  { key: "supplier", label: "Supplier price", why: "A brand manager or distributor has given their cost. The shop price is the cheapest supplier cost plus margin, unless you fixed one." },
+  { key: "company", label: "Company price only", why: "No supplier has given a cost yet. The shop price comes from the company's own cost (imports, Products page) or a price you fixed." },
+  { key: "none", label: "No price yet", why: "Nobody has priced these, so the shop can't sell them. A supplier's cost, a company cost or a fixed price will price them." }
+];
 
 const money = (minor: number | null, currency: string, exponent: number) =>
   minor === null ? "—" : `${currency} ${(minor / 10 ** exponent).toLocaleString("en-US", { maximumFractionDigits: exponent })}`;
@@ -93,16 +109,27 @@ function ProductOffers({ row, data }: { row: Row; data: Overview }) {
 function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
   const data = useQuery(api.suppliers.supplyOverview, { tenantId });
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<Filter>("offered");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [brand, setBrand] = useState("");
+  const [supplier, setSupplier] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   if (!data) return <p className="muted">Loading supplier prices…</p>;
 
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const offered = (r: Row) => r.suppliers > 0;
-  const shown = data.products.filter((r) =>
-    (filter === "all" || (filter === "offered" ? offered(r) : r.shopPriceMinor === null)) &&
+  const brands = [...new Set(data.products.map((r) => r.brand))].sort((a, b) => a.localeCompare(b));
+  const suppliers = new Map<string, string>();
+  for (const r of data.products) {
+    for (const o of r.offers) if (o.supplierUserId) suppliers.set(o.supplierUserId, `${o.name}${o.role ? ` · ${ROLE_LABELS[o.role] ?? o.role}` : ""}`);
+  }
+  // The products in view before the price filter: these are what the counts count.
+  const inView = data.products.filter((r) =>
+    (!brand || r.brand === brand) &&
+    (!supplier || r.offers.some((o) => o.supplierUserId === supplier)) &&
     words.every((w) => `${r.name} ${r.brand} ${r.model} ${r.sku} ${r.category}`.toLowerCase().includes(w))
   );
+  const count = (f: Filter) => (f === "all" ? inView.length : inView.filter((r) => priceState(r) === f).length);
+  const shown = inView.filter((r) => filter === "all" || priceState(r) === filter);
+  const scope = [brand || "All brands", supplier ? `offered by ${suppliers.get(supplier)?.split(" · ")[0]}` : "", search.trim() ? `matching "${search.trim()}"` : ""].filter(Boolean).join(", ");
 
   return (
     <section className="workspace-section">
@@ -111,18 +138,40 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
         What each brand manager and distributor charges the app, how many pieces they have and where, next to the company&apos;s own stock and
         cost. Set the shop price here. Suppliers see only their own cost; customers see only the shop price.
       </p>
-      <div className="quick-row" role="radiogroup" aria-label="Show products">
-        {([["offered", `Offered by suppliers (${data.products.filter(offered).length})`], ["noPrice", "No shop price yet"], ["all", "All products"]] as const).map(([value, label]) => (
-          <button key={value} type="button" role="radio" aria-checked={filter === value} className={`chip ${filter === value ? "chip-on" : ""}`} onClick={() => setFilter(value)}>
-            {label}
-          </button>
-        ))}
+      <div className="activity-filters">
+        <label>
+          Brand
+          <select value={brand} onChange={(e) => setBrand(e.target.value)}>
+            <option value="">All brands</option>
+            {brands.map((b) => <option key={b} value={b}>{b}</option>)}
+          </select>
+        </label>
+        <label>
+          Supplier
+          <select value={supplier} onChange={(e) => setSupplier(e.target.value)}>
+            <option value="">Any supplier</option>
+            {[...suppliers].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
       </div>
       <div className="upload-row">
         <label className="visually-hidden" htmlFor="sp-search">Search</label>
         <input id="sp-search" className="catalogue-search" type="search" placeholder="Search name, brand, model or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
-      <p className="muted">{shown.length} product{shown.length === 1 ? "" : "s"}</p>
+
+      <p className="price-sum">
+        <strong>{scope}:</strong> {count("all")} product{count("all") === 1 ? "" : "s"} = {count("supplier")} with a supplier price + {count("company")} with a company price only + {count("none")} with no price yet
+      </p>
+      <p className="segment-label">Show</p>
+      <div className="segmented" role="radiogroup" aria-label="Show">
+        {STATES.map((st) => (
+          <button key={st.key} type="button" role="radio" aria-checked={filter === st.key} className={filter === st.key ? "segment segment-on" : "segment"} onClick={() => setFilter(st.key)}>
+            <span className="segment-count">{count(st.key)}</span>
+            <span>{st.label}</span>
+          </button>
+        ))}
+      </div>
+      <p className="hint segment-why">{STATES.find((st) => st.key === filter)!.why}</p>
       <ul className="record-list">
         {shown.map((r) => {
           const pct = percent(r.shopPriceMinor, r.lowestCostMinor);
@@ -130,7 +179,12 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
             <li key={r.id}>
               <div className="record-card">
                 <div>
-                  <span className="record-title">{r.name}</span>
+                  <span className="record-title">
+                    {r.name}{" "}
+                    {priceState(r) === "supplier" ? <span className="pill pill-ok">Supplier price</span>
+                      : priceState(r) === "company" ? <span className="pill">Company price only</span>
+                      : <span className="pill pill-warn">No price yet</span>}
+                  </span>
                   <span className="record-meta">{r.brand} · {r.model} · {r.sku} · {r.category}</span>
                   <span className="record-meta">
                     Shop price <strong>{money(r.shopPriceMinor, data.currency, data.exponent)}</strong>

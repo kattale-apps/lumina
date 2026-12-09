@@ -2374,3 +2374,18 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .margin-preview { flex: 1 1 100%; margin: 0; padding: 10px 12px; border-radius: 10px; background: #e5f0ec; color: var(--green-dark); font-size: 15px; }
 .price-history { margin-top: 12px; }
 .price-history table td { vertical-align: top; }
+
+/* Supplier prices: a segmented "Show" control whose counts add up. */
+.price-sum { margin: 8px 0 12px; padding: 10px 12px; border-radius: 10px; background: #f3f6f4; font-size: 15px; }
+.segment-label { margin: 0 0 6px; font-weight: 700; }
+.segmented { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid #9fb5aa; border-radius: 12px; overflow: hidden; background: #fff; }
+.segment { display: grid; gap: 2px; justify-items: center; padding: 10px 4px; border: 0; border-left: 1px solid #c9d6cf; background: transparent; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.25; cursor: pointer; text-align: center; }
+.segment:first-child { border-left: 0; }
+.segment-count { font-size: 22px; font-weight: 800; }
+.segment-on { background: var(--green-dark); color: #fff; }
+.segment-why { margin-top: 8px; }
+@media (max-width: 520px) {
+  .segmented { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .segment:nth-child(3) { border-left: 0; }
+  .segment:nth-child(n + 3) { border-top: 1px solid #c9d6cf; }
+}
