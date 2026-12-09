@@ -162,7 +162,7 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
       <p className="segment-label">Show</p>
       <div className="segmented" role="radiogroup" aria-label="Show">
         {STATES.map((st) => (
-          <button key={st.key} type="button" role="radio" aria-checked={filter === st.key} className={filter === st.key ? "segment segment-on" : "segment"} onClick={() => setFilter(st.key)}>
+          <button key={st.key} type="button" role="radio" aria-checked={filter === st.key} className={`segment segment-${st.key}${filter === st.key ? " segment-on" : ""}`} onClick={() => setFilter(st.key)}>
             <span className="segment-count">{count(st.key)}</span>
             <span>{st.label}</span>
           </button>
@@ -181,15 +181,26 @@ function SupplierPrices({ tenantId }: { tenantId: Id<"tenants"> }) {
                     {priceState(r) === "priced" ? <span className="pill pill-ok">Priced</span> : <span className="pill pill-warn">No price yet</span>}
                   </span>
                   <span className="record-meta">{r.brand} · {r.model} · {r.sku} · {r.category}</span>
-                  <span className="record-meta">
-                    Shop price <strong>{money(r.shopPriceMinor, data.currency, data.exponent)}</strong>
-                    {" · "}cheapest distribution price {money(r.lowestCostMinor, data.currency, data.exponent)}
-                    {r.lowestFrom ? ` from ${r.lowestFrom.name}${r.lowestFrom.setAt ? `, entered ${whenText(r.lowestFrom.setAt)}` : ""}` : ""}
-                    {pct !== null ? <> · margin <span className={pct < 0 ? "pill pill-warn" : ""}>{pct}%</span></> : null}
-                  </span>
-                  <span className="record-meta">
-                    {r.suppliers} supplier{r.suppliers === 1 ? "" : "s"} · {r.uncounted && r.onHand === 0 ? "in stock, not counted" : `${r.onHand} piece${r.onHand === 1 ? "" : "s"} in stock${r.uncounted ? " + some not counted" : ""}`}
-                  </span>
+                  <dl className="item-facts">
+                    <dt>Shop price</dt>
+                    <dd><strong>{money(r.shopPriceMinor, data.currency, data.exponent)}</strong>{r.fixedPrice ? " (fixed)" : ""}</dd>
+                    <dt>Cost price</dt>
+                    <dd>{money(r.lowestCostMinor, data.currency, data.exponent)}{r.suppliers > 1 ? " (cheapest)" : ""}</dd>
+                    <dt>From</dt>
+                    <dd>{r.lowestFrom ? `${r.lowestFrom.name}${r.lowestFrom.role ? ` · ${ROLE_LABELS[r.lowestFrom.role] ?? r.lowestFrom.role}` : ""}` : "—"}</dd>
+                    <dt>Entered</dt>
+                    <dd>{r.lowestFrom?.setAt ? whenText(r.lowestFrom.setAt) : "—"}</dd>
+                    <dt>Margin</dt>
+                    <dd>
+                      {pct !== null && r.shopPriceMinor !== null && r.lowestCostMinor !== null
+                        ? <span className={pct < 0 ? "pill pill-warn" : ""}>{money(r.shopPriceMinor - r.lowestCostMinor, data.currency, data.exponent)} ({pct}% of the shop price)</span>
+                        : "—"}
+                    </dd>
+                    <dt>Units</dt>
+                    <dd>{r.uncounted && r.onHand === 0 ? "In stock, not counted" : `${r.onHand} piece${r.onHand === 1 ? "" : "s"} in stock${r.uncounted ? " + some not counted" : ""}`}</dd>
+                    <dt>Suppliers</dt>
+                    <dd>{r.suppliers}</dd>
+                  </dl>
                 </div>
                 <div className="record-actions">
                   <button type="button" className="button button-small button-secondary" aria-expanded={openId === r.id} onClick={() => setOpenId(openId === r.id ? null : r.id)}>

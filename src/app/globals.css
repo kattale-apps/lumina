@@ -2391,3 +2391,16 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .bulk-steps label { display: block; font-weight: 700; margin-bottom: 4px; }
 .bulk-steps select, .bulk-steps input[type="file"] { min-height: 44px; max-width: 100%; }
 .row-bad td { background: #fdecea; color: #8a1c13; }
+
+/* Supplier prices: filters that fit a phone, one fact per line in each item, and the counts in
+   the same colours as the Priced / No price yet flags. */
+.activity-filters label { min-width: 0; }
+.activity-filters select { width: 100%; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+@media (max-width: 520px) { .activity-filters label { flex: 1 1 100%; } }
+.item-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 8px 0 0; font-size: 15px; }
+.item-facts dt { color: var(--muted); }
+.item-facts dd { margin: 0; overflow-wrap: anywhere; }
+.segment-priced { background: #e5f5ec; color: #0f5a3a; }
+.segment-none { background: #fff1d6; color: #7a4a00; }
+.segment-priced.segment-on { background: #0f5a3a; color: #fff; }
+.segment-none.segment-on { background: #7a4a00; color: #fff; }
