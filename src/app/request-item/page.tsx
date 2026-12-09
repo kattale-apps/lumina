@@ -15,6 +15,7 @@ import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
 import { Rich, useT, type MessageKey } from "@/lib/i18n";
 import { matchesWords, searchWords, type Suggestion } from "@/lib/search";
 import { describeItem, specsFromName, type RequestItem } from "./describeItem";
+import { useTrack } from "@/components/VisitorTracker";
 
 type Draft = {
   type: string;
@@ -61,6 +62,7 @@ function RequestItem() {
   const hints = useQuery(api.itemRequests.publicHints, {});
   const customer = useQuery(api.shop.myAccount, {});
   const submit = useMutation(api.itemRequests.submit);
+  const track = useTrack();
   const opened = useMutation(api.whatsappAgents.opened);
 
   const [search, setSearch] = useState("");
@@ -164,6 +166,7 @@ function RequestItem() {
         location: form.location,
         website: form.website || undefined
       });
+      track("item_request", { label: `${items.length} item${items.length === 1 ? "" : "s"}` });
       setDone({
         whatsappText: sent.requestId ? whatsappMessage(sent.requestId, items) : null,
         name: (account?.name ?? form.name).split(" ")[0],

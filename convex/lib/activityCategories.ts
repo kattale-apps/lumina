@@ -4,6 +4,7 @@
  * (whatsapp.).
  */
 export const ACTIVITY_CATEGORIES = [
+  { key: "visitors", label: "Visitors" },
   { key: "signins", label: "Sign-ins" },
   { key: "products", label: "Products & prices" },
   { key: "stock", label: "Stock" },

@@ -1457,6 +1457,35 @@ export default defineSchema({
     byUserId: v.optional(v.id("userProfiles"))
   }).index("by_product_time", ["productId", "at"]),
 
+  // Website and app visitors before (and after) they sign in: a random id kept in the browser.
+  // Linked to their account when they sign in or sign up. convex/visits.ts.
+  visitors: defineTable({
+    tenantId: v.id("tenants"),
+    visitorId: v.string(),
+    userId: v.optional(v.id("userProfiles")),
+    device: v.optional(v.string()),
+    firstSeen: v.number(),
+    lastSeen: v.number(),
+    linkedAt: v.optional(v.number())
+  })
+    .index("by_visitor", ["visitorId"])
+    .index("by_user", ["userId"])
+    .index("by_last_seen", ["lastSeen"]),
+  // What a visitor did: opened a page, viewed a product, added to the order, ran an estimate...
+  visitorEvents: defineTable({
+    tenantId: v.id("tenants"),
+    visitorId: v.string(),
+    userId: v.optional(v.id("userProfiles")),
+    kind: v.string(),
+    path: v.optional(v.string()),
+    productId: v.optional(v.id("products")),
+    label: v.optional(v.string()),
+    at: v.number()
+  })
+    .index("by_tenant_time", ["tenantId", "at"])
+    .index("by_visitor_time", ["visitorId", "at"])
+    .index("by_time", ["at"]),
+
   auditEvents: defineTable({
     tenantId: v.id("tenants"),
     actorUserId: v.optional(v.id("userProfiles")),

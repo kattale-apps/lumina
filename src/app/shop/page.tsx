@@ -16,6 +16,7 @@ import { rememberContinue, signUpHref, takeContinue } from "@/lib/continueAfterS
 import { useRouter } from "next/navigation";
 import { useT } from "@/lib/i18n";
 import { SpecText } from "@/components/SpecText";
+import { useTrack } from "@/components/VisitorTracker";
 import { Pager, pageFor } from "@/components/Pager";
 import { SearchSuggest } from "@/components/SearchSuggest";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
@@ -171,6 +172,10 @@ function Shop() {
   const [known, setKnown] = useState<Record<string, Detail>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const track = useTrack();
+  useEffect(() => {
+    if (detailId) track("product", { productId: detailId });
+  }, [detailId, track]);
   // Decided 2026-12-06: anyone may browse, but adding to the basket needs an account. The basket
   // and the view are kept while they sign up, and restored when they come back.
   const { isAuthenticated } = useConvexAuth();
@@ -268,6 +273,7 @@ function Shop() {
 
   /** Adds an item, or (signed out) keeps the basket and view and goes to create an account first. */
   function addItem(id: string) {
+    track("add_to_order", { productId: id });
     if (mustSignUp) {
       savePendingCart({ cart: { ...cart, [id]: cart[id] ?? 1 }, part, brand, search, page });
       rememberContinue("/shop");
@@ -331,6 +337,7 @@ function Shop() {
         : null;
       setCart({});
       setPlaced({ whatsappText: text });
+      track("order", { label: `${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(total, data!.exponent, currency)}` });
       setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
     } catch (err) {
       setError(msg(err, t("common.genericError")));

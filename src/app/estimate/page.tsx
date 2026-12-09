@@ -1,6 +1,7 @@
 "use client";
 
 import { RequireAccount } from "@/components/RequireAccount";
+import { useTrack } from "@/components/VisitorTracker";
 import { PUBLIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -107,6 +108,7 @@ function Estimator() {
   // Use the same customer-account lookup as the customer dashboard, not staff/profile state.
   const customer = useQuery(api.shop.myAccount, {});
   const submit = useMutation(api.estimator.submitRequest);
+  const track = useTrack();
   // Every check is recorded for the sales log; the request then links back to it.
   const logCheck = useMutation(api.checks.logCheck);
   const opened = useMutation(api.whatsappAgents.opened);
@@ -256,6 +258,7 @@ function Estimator() {
       const response = await runQuery(check);
       setResult(response);
       setCheckId(null);
+      track("estimate", { label: `about ${response.summary.dailyKwh} kWh a day` });
       void logCheck({
         kind: "energy",
         summary: [
@@ -397,6 +400,7 @@ function Estimator() {
       if (sent.claimToken) rememberPendingRequest(sent.claimToken);
       // Sent: nothing is left waiting to be carried over.
       clearPendingEstimate();
+      track("quote_request", { label: `${chosen.length} option${chosen.length === 1 ? "" : "s"} chosen` });
       setDone({ hasAccount: sent.hasAccount, whatsappText: sent.requestId ? whatsappMessage(sent.requestId) : null, whatsappNumber: sent.whatsappNumber, requestId: sent.requestId });
     } catch (e) {
       setError(message(e, t("common.genericError")));

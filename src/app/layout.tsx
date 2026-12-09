@@ -3,6 +3,7 @@ import { ConvexClientProvider } from "./ConvexClientProvider";
 import { RegisterServiceWorker } from "./RegisterServiceWorker";
 import { AppUpdateNotice } from "@/components/AppUpdateNotice";
 import { CustomerCareButton } from "@/components/CustomerCareButton";
+import { VisitorTracker } from "@/components/VisitorTracker";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -31,6 +32,7 @@ export default function RootLayout({
       <body>
         <RegisterServiceWorker />
         <ConvexClientProvider>
+          <VisitorTracker />
           {children}
           {/* Bottom of the screen: the app update notice sits above the customer care button,
               so neither covers the other. */}

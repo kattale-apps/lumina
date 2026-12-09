@@ -107,6 +107,7 @@ import type * as sync from "../sync.js";
 import type * as upgrades from "../upgrades.js";
 import type * as users from "../users.js";
 import type * as verification from "../verification.js";
+import type * as visits from "../visits.js";
 import type * as whatsappAgents from "../whatsappAgents.js";
 
 import type {
@@ -215,6 +216,7 @@ declare const fullApi: ApiFromModules<{
   upgrades: typeof upgrades;
   users: typeof users;
   verification: typeof verification;
+  visits: typeof visits;
   whatsappAgents: typeof whatsappAgents;
 }>;
 

@@ -8,7 +8,8 @@ import { CompanyPage, ConfiguredOnly } from "../workspace";
 
 const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super admin", sales_manager: "Sales manager", sales_agent: "Sales agent", technician: "Technician",
-  inventory_admin: "Inventory admin", brand_manager: "Brand manager", distributor: "Distributor"
+  inventory_admin: "Inventory admin", brand_manager: "Brand manager", distributor: "Distributor",
+  customer: "Customer", visitor: "Visitor, not signed up yet"
 };
 const SCAN = 300;
 /** How many pages the log reads by itself while looking for matches, before asking. */
@@ -28,6 +29,8 @@ function ActivityLog({ tenantId }: { tenantId: Id<"tenants"> }) {
   const [typed, setTyped] = useState("");
   const [fromDay, setFromDay] = useState("");
   const [toDay, setToDay] = useState("");
+  // Visitors: one browser's whole history.
+  const [visitor, setVisitor] = useState("");
 
   // Search after typing stops, not on every key.
   useEffect(() => {
@@ -42,6 +45,7 @@ function ActivityLog({ tenantId }: { tenantId: Id<"tenants"> }) {
     ...(person ? { actorUserId: person as Id<"userProfiles"> } : {}),
     ...(brand ? { brand } : {}),
     ...(search ? { search } : {}),
+    ...(category === "visitors" && visitor ? { visitorId: visitor } : {}),
     ...(fromDay ? { from: startOf(fromDay) } : {}),
     // Up to the end of the last day chosen.
     ...(to !== undefined ? { to: to + 864e5 } : {})
@@ -71,7 +75,7 @@ function ActivityLog({ tenantId }: { tenantId: Id<"tenants"> }) {
     return out;
   }, [results]);
 
-  const filtered = Boolean(category || person || brand || search || fromDay || toDay);
+  const filtered = Boolean(category || person || brand || search || fromDay || toDay || visitor);
   const labelOf = (key: string) => options?.categories.find((c) => c.key === key)?.label ?? key;
 
   return (
@@ -81,7 +85,7 @@ function ActivityLog({ tenantId }: { tenantId: Id<"tenants"> }) {
       <div className="chip-row" role="radiogroup" aria-label="Category">
         <button type="button" role="radio" aria-checked={category === ""} className={`chip ${category === "" ? "chip-on" : ""}`} onClick={() => setCategory("")}>All</button>
         {options?.categories.map((c) => (
-          <button key={c.key} type="button" role="radio" aria-checked={category === c.key} className={`chip ${category === c.key ? "chip-on" : ""}`} onClick={() => setCategory(c.key)}>
+          <button key={c.key} type="button" role="radio" aria-checked={category === c.key} className={`chip ${category === c.key ? "chip-on" : ""}`} onClick={() => { setCategory(c.key); setVisitor(""); }}>
             {c.label}
           </button>
         ))}
@@ -122,13 +126,19 @@ function ActivityLog({ tenantId }: { tenantId: Id<"tenants"> }) {
           <button
             type="button"
             className="button button-small button-secondary"
-            onClick={() => { setCategory(""); setPerson(""); setBrand(""); setTyped(""); setSearch(""); setFromDay(""); setToDay(""); }}
+            onClick={() => { setCategory(""); setPerson(""); setBrand(""); setTyped(""); setSearch(""); setFromDay(""); setToDay(""); setVisitor(""); }}
           >
             Clear filters
           </button>
         ) : null}
       </div>
 
+      {category === "visitors" ? (
+        <p className="hint">
+          What people did on the website and app, signed up or not. Once someone signs in, what they did before shows under their name.
+          {visitor ? <> Showing one visitor. <button type="button" className="link-button" onClick={() => setVisitor("")}>Show all visitors</button></> : null}
+        </p>
+      ) : null}
       {status === "LoadingFirstPage" ? <p className="muted">Loading…</p> : null}
       {days.map((d) => (
         <section key={d.day} className="activity-day">
@@ -147,6 +157,11 @@ function ActivityLog({ tenantId }: { tenantId: Id<"tenants"> }) {
                     <span className="pill">{labelOf(r.category)}</span>
                     <span className="pill pill-info">{r.label}</span>
                   </span>
+                  {r.visitorId && !visitor ? (
+                    <button type="button" className="link-button" onClick={() => { setCategory("visitors"); setVisitor(r.visitorId!); }}>
+                      Everything this visitor did
+                    </button>
+                  ) : null}
                   {r.details ? (
                     <details className="activity-details">
                       <summary>Details</summary>
