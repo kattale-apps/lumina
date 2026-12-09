@@ -16,6 +16,7 @@ import type * as appliances from "../appliances.js";
 import type * as assessments from "../assessments.js";
 import type * as auth from "../auth.js";
 import type * as brandCatalogue from "../brandCatalogue.js";
+import type * as brandUpload from "../brandUpload.js";
 import type * as brandLogos from "../brandLogos.js";
 import type * as budget from "../budget.js";
 import type * as catalogue from "../catalogue.js";
@@ -121,6 +122,7 @@ declare const fullApi: ApiFromModules<{
   assessments: typeof assessments;
   auth: typeof auth;
   brandCatalogue: typeof brandCatalogue;
+  brandUpload: typeof brandUpload;
   brandLogos: typeof brandLogos;
   budget: typeof budget;
   catalogue: typeof catalogue;

@@ -8,6 +8,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { extractSpecs, type SpecSuggestion } from "../../../../convex/lib/specExtract";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
 import { ProductFiles } from "../products/ProductFiles";
+import { BulkUpload } from "./BulkUpload";
 
 type Data = FunctionReturnType<typeof api.brandCatalogue.myProducts>;
 type Product = Data["products"][number];
@@ -784,6 +785,66 @@ function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; da
  * Brands in the shop: logos for each brand's button and store (the super admin for every brand, a
  * brand manager for theirs), and which brands the public shop shows (the super admin only).
  */
+/** A distributor picks the brands they distribute; the items of those brands then appear below. */
+function MyBrands({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const data = useQuery(api.staff.myBrandChoices, { tenantId });
+  const save = useMutation(api.staff.setMyBrands);
+  const [picking, setPicking] = useState<Set<string> | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  if (!data) return null;
+  const nameOf = (key: string) => data.brands.find((b) => b.key === key)?.name ?? key;
+  return (
+    <div className="pricing-box">
+      <h3>Brands I distribute</h3>
+      <p>{data.chosen.length ? data.chosen.map(nameOf).join(", ") : "None yet. Choose the brands you distribute to see their items."}</p>
+      {picking ? (
+        <>
+          <div className="brand-picker">
+            {data.brands.map((b) => (
+              <label key={b.key}>
+                <input
+                  type="checkbox"
+                  checked={picking.has(b.key)}
+                  onChange={(e) => {
+                    const next = new Set(picking);
+                    if (e.target.checked) next.add(b.key);
+                    else next.delete(b.key);
+                    setPicking(next);
+                  }}
+                />{" "}
+                {b.name} <span className="muted">({b.products} item{b.products === 1 ? "" : "s"})</span>
+              </label>
+            ))}
+          </div>
+          <div className="record-actions">
+            <button
+              type="button"
+              className="button button-small"
+              onClick={async () => {
+                try {
+                  await save({ tenantId, brands: [...picking] });
+                  setPicking(null);
+                  setNotice({ ok: true, text: "Saved. Your list below shows these brands' items." });
+                } catch (e) {
+                  setNotice({ ok: false, text: errorMessage(e) });
+                }
+              }}
+            >
+              Save my brands
+            </button>
+            <button type="button" className="button button-small button-secondary" onClick={() => setPicking(null)}>Cancel</button>
+          </div>
+        </>
+      ) : (
+        <button type="button" className="button button-small button-secondary" onClick={() => { setNotice(null); setPicking(new Set(data.chosen)); }}>
+          Choose brands
+        </button>
+      )}
+      <NoticeText notice={notice} />
+    </div>
+  );
+}
+
 function BrandLogos({ tenantId, admin }: { tenantId: Id<"tenants">; admin: boolean }) {
   const brands = useQuery(api.brandLogos.editableBrands, { tenantId });
   const uploadUrl = useMutation(api.brandLogos.logoUploadUrl);
@@ -899,7 +960,7 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
       <h2>{data.admin ? "Brand catalogue" : "My products, stock & costs"}</h2>
       <p className="hint">
         {data.brands
-          ? <>Your brands: <strong>{data.brands.length ? data.brands.join(", ") : "none yet: ask the super admin to give you your brands"}</strong>. </>
+          ? <>Your brands: <strong>{data.brands.length ? data.brands.join(", ") : data.role === "distributor" ? "none yet: choose them below" : "none yet: ask the super admin to give you your brands"}</strong>. </>
           : "Every brand. "}
         {!data.editsDetails
           ? "Your brands' items, as their brand managers set them up. Tick Only items I supply to see what you carry; for each item you have, give your distribution price, how many pieces and where."
@@ -911,8 +972,14 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
       {data.supplier && data.supplier.name !== null ? (
         <p className="hint">You enter cost prices and stock for {data.supplier.name}, at their warehouses and shops.</p>
       ) : null}
+      {data.role === "distributor" ? <MyBrands tenantId={tenantId} /> : null}
       {data.role === "super_admin" || data.role === "brand_manager" ? <BrandLogos tenantId={tenantId} admin={data.role === "super_admin"} /> : null}
-      {data.editsDetails ? <NewProduct tenantId={tenantId} data={data} onCreated={(id) => setOpenId(id)} /> : null}
+      {data.editsDetails ? (
+        <div className="record-actions">
+          <NewProduct tenantId={tenantId} data={data} onCreated={(id) => setOpenId(id)} />
+          <BulkUpload tenantId={tenantId} data={data} />
+        </div>
+      ) : null}
       <div className="upload-row">
         <label className="visually-hidden" htmlFor="bc-search">Search</label>
         <input id="bc-search" className="catalogue-search" type="search" placeholder="Search name, model or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />

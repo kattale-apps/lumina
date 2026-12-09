@@ -266,6 +266,46 @@ describe("distributors", () => {
     expect(await asDist.mutation(api.suppliers.setMyCost, { productId: c.products["FEL-1"], cost: 300000 })).toEqual({ changed: false });
   });
 
+  test("a brand manager uploads a sheet: new SKUs added, known ones updated, their cost prices the product", async () => {
+    const c = await setup();
+    await c.asOwner.mutation(api.staff.setBrands, { membershipId: c.bmMembership, brands: ["deye"] });
+    await c.asOwner.mutation(api.margins.setMarginRule, { tenantId: c.tenantId, scope: "default", marginPercent: 20, floorMarginPercent: 10 });
+    const specs = { rated_power: 550, voc: 49.9, vmp: 41.8, isc: 14, imp: 13.2 };
+    const row = (line: number, sku: string, brand: string, cost?: number) => ({ line, name: `Panel ${sku}`, brand, model: sku, sku, warrantyMonths: 120, cost, specValues: specs });
+
+    // Another brand's row stops the whole sheet, naming the row.
+    await expect(c.bm.mutation(api.brandUpload.uploadProducts, {
+      tenantId: c.tenantId, categoryId: c.panel, rows: [row(2, "DEYE-9", "Deye", 500_000), row(3, "FEL-9", "Felicity")]
+    })).rejects.toThrow(/Row 3 \(FEL-9\): Felicity is not one of your brands/);
+    expect((await c.t.run((ctx) => ctx.db.query("products").collect())).map((p) => p.sku)).not.toContain("DEYE-9");
+
+    const result = await c.bm.mutation(api.brandUpload.uploadProducts, {
+      tenantId: c.tenantId, categoryId: c.panel, rows: [row(2, "DEYE-9", "Deye", 500_000), row(3, "DEYE-1", "DEYE", 400_000)]
+    });
+    expect(result).toEqual({ created: 1, updated: 1, unchanged: 0, costs: 2 });
+    const card = (await c.asOwner.query(api.products.productDetails, { tenantId: c.tenantId, ids: [c.products["DEYE-1"]] })).products[0];
+    expect(card).toMatchObject({ name: "Panel DEYE-1", warrantyMonths: 120 });
+    expect(Number(card.listPrice?.amount)).toBe(480_000);
+
+    // Distributors cannot upload products.
+    const dist = await registerUser(c.t, "dist@acme.ug");
+    await c.asOwner.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "dist@acme.ug", role: "distributor" });
+    const asDist = c.t.withIdentity({ subject: dist.subject });
+    await expect(asDist.mutation(api.brandUpload.uploadProducts, { tenantId: c.tenantId, categoryId: c.panel, rows: [row(2, "DEYE-8", "Deye")] })).rejects.toThrow(/Distributors set only/);
+  });
+
+  test("a distributor picks the brands they distribute from the catalogue", async () => {
+    const c = await setup();
+    const dist = await registerUser(c.t, "dist@acme.ug");
+    await c.asOwner.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "dist@acme.ug", role: "distributor" });
+    const asDist = c.t.withIdentity({ subject: dist.subject });
+    expect((await asDist.query(api.staff.myBrandChoices, { tenantId: c.tenantId })).brands.map((b) => b.key)).toEqual(["deye", "deye solar", "felicity", "lumina"]);
+    await expect(asDist.mutation(api.staff.setMyBrands, { tenantId: c.tenantId, brands: ["growatt"] })).rejects.toThrow(/Not in the catalogue yet: growatt/);
+    await asDist.mutation(api.staff.setMyBrands, { tenantId: c.tenantId, brands: ["Felicity"] });
+    expect(await skus(asDist, c)).toEqual(["FEL-1"]);
+    await expect(c.bm.mutation(api.staff.setMyBrands, { tenantId: c.tenantId, brands: ["deye"] })).rejects.toThrow();
+  });
+
   test("distributors give only their own cost, stock and locations; the product stays the brand manager's", async () => {
     const c = await setup();
     const dist = await registerUser(c.t, "dist@acme.ug");

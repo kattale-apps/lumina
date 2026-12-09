@@ -2389,3 +2389,10 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
   .segment:nth-child(3) { border-left: 0; }
   .segment:nth-child(n + 3) { border-top: 1px solid #c9d6cf; }
 }
+
+/* Spreadsheet upload */
+.bulk-upload { display: grid; gap: 10px; flex: 1 1 100%; }
+.bulk-steps { display: grid; gap: 12px; margin: 0; padding-left: 20px; }
+.bulk-steps label { display: block; font-weight: 700; margin-bottom: 4px; }
+.bulk-steps select, .bulk-steps input[type="file"] { min-height: 44px; max-width: 100%; }
+.row-bad td { background: #fdecea; color: #8a1c13; }

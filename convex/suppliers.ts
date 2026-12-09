@@ -143,40 +143,55 @@ export const setMyCost = mutation({
   handler: async (ctx, args) => {
     const { profile, supplier, product, tenant } = await requireSupplierProduct(ctx, args.productId);
     const currency = tenant.defaultCurrency;
-    const existing = await ctx.db
-      .query("supplierCosts")
-      .withIndex("by_product_supplier", (q) => q.eq("productId", product._id).eq("supplierUserId", supplier.userId))
-      .unique();
     let amountMinor: number | null = null;
     if (args.cost !== null) {
       if (!Number.isFinite(args.cost) || args.cost <= 0 || args.cost > 10_000_000_000) throw new ConvexError("Enter a cost price above 0.");
       amountMinor = toMinorUnits(args.cost, currency);
     }
-    const before = existing ? { amountMinor: existing.amountMinor, currency: existing.currency } : null;
-    if (before?.amountMinor === (amountMinor ?? undefined) && before?.currency === currency) return { changed: false };
-    if (amountMinor === null && !existing) return { changed: false };
-    const now = Date.now();
-    const prices = await watchPrices(ctx, [product._id]);
-    if (amountMinor === null) await ctx.db.delete(existing!._id);
-    else if (existing) await ctx.db.patch(existing._id, { amountMinor, currency, updatedAt: now, updatedBy: profile.authSubject });
-    else {
-      await ctx.db.insert("supplierCosts", {
-        tenantId: product.tenantId, productId: product._id, supplierUserId: supplier.userId, currency, amountMinor, updatedAt: now, updatedBy: profile.authSubject
-      });
-    }
-    await recordAudit(ctx, profile, {
-      tenantId: product.tenantId,
-      action: amountMinor === null ? "supplier.cost_removed" : "supplier.cost_set",
-      entityType: "supplierCosts",
-      entityId: product._id,
-      summary: amountMinor === null ? `Cost price for ${product.sku} removed.` : `Cost price for ${product.sku} set to ${formatMinorUnits(amountMinor, currency)}.`,
-      metadata: { supplierUserId: supplier.userId, before, after: amountMinor === null ? null : { amountMinor, currency } }
-    });
-    const who = profile.displayName || profile.email || "Supplier";
-    await prices.record(amountMinor === null ? `${who} removed their cost` : `${who} set their cost to ${formatMinorUnits(amountMinor, currency)}`, profile._id);
-    return { changed: true };
+    return { changed: await writeSupplierCost(ctx, profile, supplier.userId, product, amountMinor, currency) };
   }
 });
+
+/**
+ * Records a supplier's own cost for a product (null removes it), with its audit entry and price
+ * history. True when it changed. Callers check the supplier may price this product.
+ */
+export async function writeSupplierCost(
+  ctx: MutationCtx,
+  profile: Doc<"userProfiles">,
+  supplierUserId: Id<"userProfiles">,
+  product: Doc<"products">,
+  amountMinor: number | null,
+  currency: string
+) {
+  const existing = await ctx.db
+    .query("supplierCosts")
+    .withIndex("by_product_supplier", (q) => q.eq("productId", product._id).eq("supplierUserId", supplierUserId))
+    .unique();
+  const before = existing ? { amountMinor: existing.amountMinor, currency: existing.currency } : null;
+  if (before?.amountMinor === (amountMinor ?? undefined) && before?.currency === currency) return false;
+  if (amountMinor === null && !existing) return false;
+  const now = Date.now();
+  const prices = await watchPrices(ctx, [product._id]);
+  if (amountMinor === null) await ctx.db.delete(existing!._id);
+  else if (existing) await ctx.db.patch(existing._id, { amountMinor, currency, updatedAt: now, updatedBy: profile.authSubject });
+  else {
+    await ctx.db.insert("supplierCosts", {
+      tenantId: product.tenantId, productId: product._id, supplierUserId, currency, amountMinor, updatedAt: now, updatedBy: profile.authSubject
+    });
+  }
+  await recordAudit(ctx, profile, {
+    tenantId: product.tenantId,
+    action: amountMinor === null ? "supplier.cost_removed" : "supplier.cost_set",
+    entityType: "supplierCosts",
+    entityId: product._id,
+    summary: amountMinor === null ? `Cost price for ${product.sku} removed.` : `Cost price for ${product.sku} set to ${formatMinorUnits(amountMinor, currency)}.`,
+    metadata: { supplierUserId, before, after: amountMinor === null ? null : { amountMinor, currency } }
+  });
+  const who = profile.displayName || profile.email || "Supplier";
+  await prices.record(amountMinor === null ? `${who} removed their cost` : `${who} set their cost to ${formatMinorUnits(amountMinor, currency)}`, profile._id);
+  return true;
+}
 
 function checkPieces(onHand: number) {
   if (!Number.isInteger(onHand) || onHand < 0 || onHand > MAX_UNITS) {

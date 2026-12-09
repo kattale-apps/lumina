@@ -347,6 +347,68 @@ export const setAccess = mutation({
  * Every product brand in the catalogue, for choosing what someone may see. Brands that differ
  * only in capitals or spacing ("LUMINA", "Lumina") are one brand. Super admin only.
  */
+/** Every brand in the catalogue, by its most used spelling, with how many products it has on sale. */
+async function catalogueBrands(ctx: QueryCtx, tenantId: Id<"tenants">) {
+  const products = await ctx.db
+    .query("products")
+    .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
+    .collect();
+  const brands = new Map<string, { key: string; spellings: Map<string, number>; products: number }>();
+  for (const p of products) {
+    if (p.status !== "active" || !p.brand.trim()) continue;
+    const key = brandKey(p.brand);
+    const row = brands.get(key) ?? { key, spellings: new Map(), products: 0 };
+    row.products += 1;
+    row.spellings.set(p.brand.trim(), (row.spellings.get(p.brand.trim()) ?? 0) + 1);
+    brands.set(key, row);
+  }
+  return [...brands.values()]
+    .map((b) => ({
+      key: b.key,
+      name: [...b.spellings.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0][0],
+      products: b.products
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** A distributor's own brands, and every brand they could pick from. */
+export const myBrandChoices = query({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    const { membership } = await requireTenantMembership(ctx, args.tenantId, ["distributor"]);
+    return { chosen: membership.allowedBrands ?? [], brands: await catalogueBrands(ctx, args.tenantId) };
+  }
+});
+
+/**
+ * A distributor picks the brands they distribute (the super admin can too, on Staff). Their team
+ * follows: anyone below them keeps only brands the distributor still has.
+ */
+export const setMyBrands = mutation({
+  args: { tenantId: v.id("tenants"), brands: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const { membership, profile } = await requireTenantMembership(ctx, args.tenantId, ["distributor"]);
+    const known = new Set((await catalogueBrands(ctx, args.tenantId)).map((b) => b.key));
+    const next = [...new Set(args.brands.map(brandKey).filter(Boolean))].sort();
+    if (next.length === 0) throw new ConvexError("Choose at least one brand.");
+    if (next.length > 100) throw new ConvexError("Choose at most 100 brands.");
+    const unknown = next.filter((b) => !known.has(b));
+    if (unknown.length) throw new ConvexError(`Not in the catalogue yet: ${unknown.join(", ")}. Ask the brand manager to add their products first.`);
+    const before = membership.allowedBrands ?? null;
+    if (JSON.stringify(before) === JSON.stringify(next)) return { changed: false };
+    await ctx.db.patch(membership._id, { allowedBrands: next });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId,
+      action: "membership.brands_set",
+      entityType: "memberships",
+      entityId: membership._id,
+      summary: `${profile.displayName || profile.email || "A distributor"} chose their brands: ${next.join(", ")}.`,
+      metadata: { before: { allowedBrands: before }, after: { allowedBrands: next } }
+    });
+    return { changed: true };
+  }
+});
+
 export const brandChoices = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
