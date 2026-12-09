@@ -1194,6 +1194,8 @@ export default defineSchema({
     key: v.string(),
     storageId: v.id("_storage"),
     contentType: v.string(),
+    // Which logo bundled with the app this is (see BUNDLED_LOGOS in priceLists.ts); absent when uploaded.
+    source: v.optional(v.string()),
     updatedAt: v.number(),
     updatedBy: v.string()
   })

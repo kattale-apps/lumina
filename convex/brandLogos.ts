@@ -88,14 +88,14 @@ export const authorizeLogo = internalQuery({
 });
 
 export const recordLogo = internalMutation({
-  args: { tenantId: v.id("tenants"), brand: v.string(), storageId: v.id("_storage"), contentType: v.string() },
+  args: { tenantId: v.id("tenants"), brand: v.string(), storageId: v.id("_storage"), contentType: v.string(), source: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { profile, key } = await requireLogoEditor(ctx, args.tenantId, args.brand);
     const existing = await ctx.db
       .query("brandLogos")
       .withIndex("by_tenant_key", (q) => q.eq("tenantId", args.tenantId).eq("key", key))
       .unique();
-    const fields = { storageId: args.storageId, contentType: args.contentType, updatedAt: Date.now(), updatedBy: profile.authSubject };
+    const fields = { storageId: args.storageId, contentType: args.contentType, source: args.source, updatedAt: Date.now(), updatedBy: profile.authSubject };
     if (existing) {
       await ctx.storage.delete(existing.storageId);
       await ctx.db.patch(existing._id, fields);

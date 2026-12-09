@@ -7,8 +7,9 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { action, internalQuery, query } from "./_generated/server";
+import { action, internalQuery, query, type QueryCtx } from "./_generated/server";
 import { requireTenantMembership } from "./lib/auth";
+import { brandCovered, brandKey } from "./lib/brands";
 import { GENIXGREEN } from "./lib/priceLists/genixgreen";
 import { LUXWATT } from "./lib/priceLists/luxwatt";
 import { SAKO, type PriceList } from "./lib/priceLists/sako";
@@ -113,5 +114,78 @@ export const loadBundled = action({
       }
     }
     return { created: counts.created, updated: counts.updated, costsSet: counts.costsSet, photos: attached.attached, logo };
+  }
+});
+
+/**
+ * Logos bundled with the app for brands already in the catalogue (files in public/brand-logos/).
+ * Each has an id, so once added it is not offered again; give a new id to offer a newer logo.
+ */
+const BUNDLED_LOGOS: { id: string; brand: string; file: string }[] = [
+  { id: "felicity-2026-12-09", brand: "Felicity", file: "felicity-logo.png" }
+];
+
+/** The catalogue's own spelling of a brand ("Felicity", "FELICITY SOLAR"), most products first. */
+async function catalogueBrand(ctx: QueryCtx, tenantId: Id<"tenants">, brand: string) {
+  const counts = new Map<string, { name: string; n: number }>();
+  for (const p of await ctx.db.query("products").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).collect()) {
+    if (p.discontinued || !brandCovered([brandKey(brand)], p.brand)) continue;
+    const key = brandKey(p.brand);
+    const row = counts.get(key) ?? { name: p.brand.trim(), n: 0 };
+    row.n++;
+    counts.set(key, row);
+  }
+  return [...counts.values()].sort((a, b) => b.n - a.n)[0] ?? null;
+}
+
+/** For the super admin: bundled logos not yet added, with the brand they will go on. */
+export const bundledLogos = query({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    await requireTenantMembership(ctx, args.tenantId, ["super_admin"]);
+    const out = [];
+    for (const logo of BUNDLED_LOGOS) {
+      const target = await catalogueBrand(ctx, args.tenantId, logo.brand);
+      const name = target?.name ?? logo.brand;
+      const current = await ctx.db
+        .query("brandLogos")
+        .withIndex("by_tenant_key", (q) => q.eq("tenantId", args.tenantId).eq("key", brandKey(name)))
+        .unique();
+      if (current?.source === logo.id) continue;
+      out.push({ id: logo.id, brand: name, products: target?.n ?? 0, hasLogo: current !== null });
+    }
+    return out;
+  }
+});
+
+export const logoTarget = internalQuery({
+  args: { tenantId: v.id("tenants"), brand: v.string() },
+  handler: async (ctx, args) => {
+    await requireTenantMembership(ctx, args.tenantId, ["super_admin"]);
+    return (await catalogueBrand(ctx, args.tenantId, args.brand))?.name ?? args.brand;
+  }
+});
+
+/** Puts a bundled logo on its brand, replacing the brand's current logo. */
+export const loadLogo = action({
+  args: { tenantId: v.id("tenants"), id: v.string(), origin: v.string() },
+  handler: async (ctx, args): Promise<{ brand: string }> => {
+    const logo = BUNDLED_LOGOS.find((l) => l.id === args.id);
+    if (!logo) throw new ConvexError("Unknown logo.");
+    const origin = args.origin.replace(/\/+$/, "");
+    if (!SITE.test(origin)) throw new ConvexError("Open the app from its own address to add a logo.");
+    const brand: string = await ctx.runQuery(internal.priceLists.logoTarget, { tenantId: args.tenantId, brand: logo.brand });
+    const res = await fetch(`${origin}/brand-logos/${logo.file}`);
+    if (!res.ok) throw new ConvexError("The logo file could not be read. Please try again.");
+    const blob = await res.blob();
+    if (!blob.type.startsWith("image/")) throw new ConvexError("The logo file is not an image.");
+    const storageId = await ctx.storage.store(blob);
+    try {
+      await ctx.runMutation(internal.brandLogos.recordLogo, { tenantId: args.tenantId, brand, storageId, contentType: blob.type, source: logo.id });
+    } catch (error) {
+      await ctx.storage.delete(storageId);
+      throw error;
+    }
+    return { brand };
   }
 });

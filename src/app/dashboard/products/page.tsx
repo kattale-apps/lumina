@@ -791,7 +791,9 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
  */
 function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
   const lists = useQuery(api.priceLists.bundled, { tenantId });
+  const logos = useQuery(api.priceLists.bundledLogos, { tenantId });
   const load = useAction(api.priceLists.loadBundled);
+  const loadLogo = useAction(api.priceLists.loadLogo);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<Notice>(null);
   if (!lists || lists.length === 0) return null;
@@ -818,6 +820,39 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
 
   return (
     <section className="workspace-section pricing-box">
+      {logos?.length ? <h2>Brand logos ready to add</h2> : null}
+      {logos?.map((l) => (
+        <div key={l.id} className="record-card">
+          <div>
+            <span className="record-title">{l.brand} logo</span>
+            <span className="record-meta">
+              {l.products ? `For the ${l.products} ${l.brand} product${l.products === 1 ? "" : "s"} in the catalogue` : `No ${l.brand} products in the catalogue yet`}
+              {l.hasLogo ? " · replaces the current logo" : ""}
+            </span>
+          </div>
+          <div className="record-actions">
+            <button
+              type="button"
+              className="button"
+              disabled={busy !== ""}
+              onClick={async () => {
+                setBusy(l.id);
+                setNotice(null);
+                try {
+                  const r = await loadLogo({ tenantId, id: l.id, origin: window.location.origin });
+                  setNotice({ ok: true, text: `${r.brand}: logo added. The shop shows it now.` });
+                } catch (e) {
+                  setNotice({ ok: false, text: errorMessage(e) });
+                } finally {
+                  setBusy("");
+                }
+              }}
+            >
+              {busy === l.id ? "Adding…" : `Add ${l.brand} logo`}
+            </button>
+          </div>
+        </div>
+      ))}
       {waiting.length ? <h2>Price lists ready to load</h2> : null}
       {waiting.map((l) => (
         <div key={l.key} className="record-card">
