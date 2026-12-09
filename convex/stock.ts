@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { watchPrices } from "./lib/priceHistory";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
@@ -477,6 +478,7 @@ export const setSellingPrice = mutation({
     }
     const before = product.fixedPrice ?? null;
     if (before?.amountMinor === fixedPrice?.amountMinor && before?.currency === fixedPrice?.currency) return { changed: false };
+    const prices = await watchPrices(ctx, [product._id]);
     await ctx.db.patch(product._id, { fixedPrice, updatedAt: Date.now() });
     await recordAudit(ctx, profile, {
       tenantId: product.tenantId,
@@ -488,6 +490,7 @@ export const setSellingPrice = mutation({
         : `${product.sku} selling price back to cost plus margin.`,
       metadata: { before, after: fixedPrice ?? null }
     });
+    await prices.record(fixedPrice ? `Shop price fixed at ${formatMinorUnits(fixedPrice.amountMinor, currency)}` : "Shop price back to cost plus margin", profile._id);
     return { changed: true };
   }
 });

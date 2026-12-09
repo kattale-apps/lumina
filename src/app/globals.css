@@ -2369,3 +2369,8 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .activity-time { font-weight: 700; font-variant-numeric: tabular-nums; padding-top: 2px; }
 .activity-details summary { cursor: pointer; font-size: 14px; color: var(--green-dark); margin-top: 6px; }
 .activity-details pre { overflow-x: auto; max-height: 260px; margin: 6px 0 0; padding: 10px; border-radius: 8px; background: #f3f6f4; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+
+/* Products page pricing: what a typed margin gives, and the price history. */
+.margin-preview { flex: 1 1 100%; margin: 0; padding: 10px 12px; border-radius: 10px; background: #e5f0ec; color: var(--green-dark); font-size: 15px; }
+.price-history { margin-top: 12px; }
+.price-history table td { vertical-align: top; }

@@ -501,7 +501,7 @@ function CostForm({ product, currencies }: { product: Product; currencies: strin
           <option key={c} value={c}>{c}</option>
         ))}
       </select>
-      <label className="visually-hidden" htmlFor={`cost-amt-${product.id}`}>New unit cost</label>
+      <label className="visually-hidden" htmlFor={`cost-amt-${product.id}`}>Company cost</label>
       <input
         id={`cost-amt-${product.id}`}
         type="number"
@@ -509,12 +509,12 @@ function CostForm({ product, currencies }: { product: Product; currencies: strin
         step="any"
         inputMode="decimal"
         required
-        placeholder="New unit cost"
+        placeholder="Company cost"
         value={amount}
         onChange={(e) => setAmount(e.target.value)}
       />
       <button className="button button-small" type="submit" disabled={busy}>
-        {busy ? "Saving…" : "Set cost"}
+        {busy ? "Saving…" : "Set company cost"}
       </button>
       <NoticeText notice={notice} />
     </form>
@@ -548,17 +548,69 @@ function ProductMarginForm({ product, tenantId }: { product: Product; tenantId: 
     }
   }
 
+  // The shop price the typed margin would give, worked out as the server does (rounded to the unit).
+  const cost = product.pricing?.cost ?? null;
+  const typed = Number(margin);
+  const preview =
+    cost && margin.trim() !== "" && Number.isFinite(typed) && typed >= 0
+      ? Math.floor((cost.amountMinor * (10_000 + Math.round(typed * 100)) + 5_000) / 10_000) / 10 ** cost.exponent
+      : null;
   return (
     <form className="inline-form" onSubmit={submit}>
+      {preview !== null && cost ? (
+        <p className="margin-preview">
+          {cost.currency} {Number(cost.amount).toLocaleString()} + {typed}% = <strong>shop price {cost.currency} {preview.toLocaleString(undefined, { maximumFractionDigits: cost.exponent })}</strong>
+        </p>
+      ) : null}
       <label className="visually-hidden" htmlFor={`pm-${product.id}`}>Product margin (%)</label>
       <input id={`pm-${product.id}`} type="number" required min={0} max={1000} step="0.01" inputMode="decimal" placeholder="Margin %" value={margin} onChange={(e) => setMargin(e.target.value)} />
       <label className="visually-hidden" htmlFor={`pf-${product.id}`}>Product floor margin (%)</label>
       <input id={`pf-${product.id}`} type="number" required min={0} max={1000} step="0.01" inputMode="decimal" placeholder="Floor %" value={floor} onChange={(e) => setFloor(e.target.value)} />
       <button className="button button-secondary button-small" type="submit" disabled={busy}>
-        {busy ? "Saving…" : "Override margin"}
+        {busy ? "Saving…" : "Save margin for this product"}
       </button>
       <NoticeText notice={notice} />
     </form>
+  );
+}
+
+/** Each change to the product's unit cost or shop price: when, what, who. Loaded when opened. */
+function PriceHistory({ productId }: { productId: Id<"products"> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="price-history" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="link-summary">Price history</summary>
+      {open ? <PriceHistoryRows productId={productId} /> : null}
+    </details>
+  );
+}
+
+function PriceHistoryRows({ productId }: { productId: Id<"products"> }) {
+  const rows = useQuery(api.products.priceHistory, { productId });
+  if (!rows) return <p className="muted">Loading…</p>;
+  if (rows.length === 0) return <p className="muted">No changes recorded yet. Changes are recorded from 9 December 2026.</p>;
+  return (
+    <div className="table-scroll">
+      <table className="estimate-table">
+        <thead>
+          <tr><th>When</th><th>Shop price</th><th>Unit cost</th><th>Margin</th><th>What changed</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td>{new Date(r.at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+              <td>{r.shopPrice ? `${r.currency} ${Number(r.shopPrice).toLocaleString()}${r.fixed ? " (fixed)" : ""}` : "Not set"}</td>
+              <td>
+                {r.cost ? `${r.currency ?? ""} ${Number(r.cost).toLocaleString()}` : "—"}
+                {r.costFrom ? <span className="cost-when">{r.costFrom === "supplier" ? r.supplier ?? "Supplier" : "Company cost"}</span> : null}
+              </td>
+              <td>{r.marginPercent !== null ? `${r.marginPercent}%` : "—"}</td>
+              <td>{r.cause}{r.by ? <span className="cost-when">by {r.by}</span> : null}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -695,6 +747,13 @@ function ProductCard({
                 {product.pricing.cost
                   ? `${product.pricing.cost.currency} ${Number(product.pricing.cost.amount).toLocaleString()}`
                   : "Not set"}
+                {product.pricing.cost ? (
+                  <span className="cost-when">
+                    {product.pricing.cost.from === "supplier"
+                      ? `Cheapest supplier cost · ${product.pricing.cost.supplierName ?? "supplier"}, entered ${shortDate(product.pricing.cost.since)}`
+                      : `Company cost${product.pricing.cost.source ? ` (${product.pricing.cost.source})` : ""}, since ${shortDate(product.pricing.cost.since)} · no supplier cost yet`}
+                  </span>
+                ) : null}
               </dd>
             </div>
             <div>
@@ -706,6 +765,19 @@ function ProductCard({
               </dd>
             </div>
             <div>
+              <dt>Shop price</dt>
+              <dd>
+                {product.listPrice ? <strong>{product.listPrice.currency} {Number(product.listPrice.amount).toLocaleString()}</strong> : "Not set"}
+                <span className="cost-when">
+                  {product.pricing.fixedPrice
+                    ? "Fixed shop price (set on Supplier prices)"
+                    : product.pricing.cost && product.pricing.marginPercent !== null
+                      ? `Unit cost + ${product.pricing.marginPercent}% margin`
+                      : "Needs a unit cost and a margin"}
+                </span>
+              </dd>
+            </div>
+            <div>
               <dt>Floor price</dt>
               <dd>
                 {product.pricing.floorPrice
@@ -714,8 +786,10 @@ function ProductCard({
               </dd>
             </div>
           </dl>
-          <CostForm product={product} currencies={currencies} />
           <ProductMarginForm product={product} tenantId={tenantId} />
+          <p className="hint">Company cost: used only while no supplier has given a cost for this product.</p>
+          <CostForm product={product} currencies={currencies} />
+          <PriceHistory productId={product.id as Id<"products">} />
         </div>
       ) : null}
 
@@ -756,6 +830,8 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
   const [addedTo, setAddedTo] = useState("");
   const [priceAge, setPriceAge] = useState("");
   const [sort, setSort] = useState("name");
+  // Products a brand manager deleted stay out of the list unless asked for.
+  const [show, setShow] = useState<"current" | "discontinued">("current");
   const [bulk, setBulk] = useState(false);
   const [paging, setPaging] = useState({ key: "", page: 1 });
   const catalogue = useQuery(api.catalogue.listCategories, { tenantId });
@@ -778,6 +854,7 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
   const now = Date.now();
   const shown = all
     .filter((p) => {
+      if ((show === "discontinued") !== Boolean(p.discontinued)) return false;
       if (filter && p.categoryId !== filter) return false;
       if (brand && p.brand !== brand) return false;
       if (supplier && p.supplier !== supplier) return false;
@@ -795,7 +872,8 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
       return a.name.localeCompare(b.name);
     });
   const filtered = Boolean(filter || brand || supplier || term || from || to || priceAge);
-  const filterKey = [filter, brand, supplier, term, addedFrom, addedTo, priceAge, sort].join("|");
+  const filterKey = [show, filter, brand, supplier, term, addedFrom, addedTo, priceAge, sort].join("|");
+  const discontinuedCount = all.filter((p) => p.discontinued).length;
   const pageCount = Math.ceil(shown.length / PAGE_SIZE);
   const page = pageFor(paging, filterKey, pageCount);
   const pageIds = shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((p) => p.id);
@@ -885,6 +963,15 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
                 <option value="60">Over 60 days ago</option>
                 <option value="90">Over 90 days ago</option>
                 <option value="never">Never priced</option>
+              </select>
+            </>
+          ) : null}
+          {data.canManage && discontinuedCount > 0 ? (
+            <>
+              <label htmlFor="product-show">Show</label>
+              <select id="product-show" value={show} onChange={(e) => setShow(e.target.value as "current" | "discontinued")}>
+                <option value="current">Current products</option>
+                <option value="discontinued">Discontinued by brand managers ({discontinuedCount})</option>
               </select>
             </>
           ) : null}

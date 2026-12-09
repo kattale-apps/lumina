@@ -10,6 +10,7 @@
  *    brand manager: the costs and stock they enter are the brand manager's.
  */
 import { ConvexError, v } from "convex/values";
+import { watchPrices } from "./lib/priceHistory";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
@@ -155,6 +156,7 @@ export const setMyCost = mutation({
     if (before?.amountMinor === (amountMinor ?? undefined) && before?.currency === currency) return { changed: false };
     if (amountMinor === null && !existing) return { changed: false };
     const now = Date.now();
+    const prices = await watchPrices(ctx, [product._id]);
     if (amountMinor === null) await ctx.db.delete(existing!._id);
     else if (existing) await ctx.db.patch(existing._id, { amountMinor, currency, updatedAt: now, updatedBy: profile.authSubject });
     else {
@@ -170,6 +172,8 @@ export const setMyCost = mutation({
       summary: amountMinor === null ? `Cost price for ${product.sku} removed.` : `Cost price for ${product.sku} set to ${formatMinorUnits(amountMinor, currency)}.`,
       metadata: { supplierUserId: supplier.userId, before, after: amountMinor === null ? null : { amountMinor, currency } }
     });
+    const who = profile.displayName || profile.email || "Supplier";
+    await prices.record(amountMinor === null ? `${who} removed their cost` : `${who} set their cost to ${formatMinorUnits(amountMinor, currency)}`, profile._id);
     return { changed: true };
   }
 });

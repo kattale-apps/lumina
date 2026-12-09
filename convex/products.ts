@@ -1,16 +1,19 @@
 import { ConvexError, v } from "convex/values";
+import { watchPrices } from "./lib/priceHistory";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
 import { filterForViewer, inScope, requireCatalogueEditor, requireProductEditor } from "./lib/brandAccess";
-import { formatMinorUnits, toMinorUnits } from "./lib/money";
+import { currencyExponent, formatMinorUnits, toMinorUnits } from "./lib/money";
 import {
   PRICING_ADMINS,
   currentCost,
   isPricingAdmin,
   productPrice,
-  resolveMarginRule
+  resolveMarginRule,
+  unitCost,
+  type UnitCost
 } from "./lib/pricing";
 import { missingCritical, validateSpecValues, type SpecValues } from "./lib/specValues";
 import { requireText, validateCurrency } from "./lib/validation";
@@ -78,13 +81,29 @@ export function productFields(args: {
 }
 
 /** Everything a product card shows. Cost, margin and supplier only for pricing administrators. */
+/** A unit cost as the Products page shows it: amount, whose it is and since when. */
+async function costView(ctx: QueryCtx, cost: UnitCost) {
+  const supplier = cost.supplierUserId ? await ctx.db.get(cost.supplierUserId) : null;
+  return {
+    currency: cost.currency,
+    amount: formatMinorUnits(cost.amountMinor, cost.currency),
+    amountMinor: cost.amountMinor,
+    exponent: currencyExponent(cost.currency),
+    since: cost.since,
+    from: cost.source,
+    supplierName: supplier ? supplier.displayName || supplier.email || "Supplier" : null,
+    // Kept under its old name: the note of a company cost (its price list or bulk update).
+    source: cost.note
+  };
+}
+
 async function productView(
   ctx: QueryCtx,
   product: Doc<"products">,
   category: Doc<"productCategories">,
   admin: boolean
 ) {
-  const cost = await currentCost(ctx, product._id);
+  const cost = admin ? await unitCost(ctx, product) : null;
   const resolved = await resolveMarginRule(ctx, product);
   const price = await productPrice(ctx, product);
   return {
@@ -111,14 +130,9 @@ async function productView(
     listPrice: price ? { currency: price.currency, amount: price.list } : null,
     pricing: admin
       ? {
-          cost: cost
-            ? {
-                currency: cost.currency,
-                amount: formatMinorUnits(cost.amountMinor, cost.currency),
-                since: cost.effectiveFrom,
-                source: cost.source ?? null
-              }
-            : null,
+          cost: cost ? await costView(ctx, cost) : null,
+          // The shop price as cost plus margin, even when a fixed price is set instead.
+          fixedPrice: price?.fixed ?? false,
           marginPercent: resolved ? resolved.rule.marginBps / 100 : null,
           floorMarginPercent: resolved ? resolved.rule.floorMarginBps / 100 : null,
           floorPrice: price ? { currency: price.currency, amount: price.floor } : null,
@@ -199,7 +213,7 @@ export const productIndex = query({
     for (const product of products.slice(0, MAX_INDEXED)) {
       const category = await categoryOf(product.categoryId);
       if (!visible(product, category, args.tenantId, admin)) continue;
-      const cost = admin ? await currentCost(ctx, product._id) : null;
+      const cost = admin ? await unitCost(ctx, product) : null;
       rows.push({
         id: product._id,
         categoryId: product.categoryId,
@@ -218,7 +232,8 @@ export const productIndex = query({
                 ? {
                     currency: cost.currency,
                     amount: formatMinorUnits(cost.amountMinor, cost.currency),
-                    since: cost.effectiveFrom
+                    since: cost.since,
+                    from: cost.source
                   }
                 : null
             }
@@ -464,6 +479,7 @@ export const setCost = mutation({
     }
 
     const previous = await currentCost(ctx, product._id, now);
+    const prices = await watchPrices(ctx, [product._id]);
     const costId = await ctx.db.insert("costRecords", {
       tenantId: product.tenantId,
       productId: product._id,
@@ -486,6 +502,7 @@ export const setCost = mutation({
         after: { currency, amountMinor, effectiveFrom }
       }
     });
+    await prices.record(`Company cost set to ${formatMinorUnits(amountMinor, currency)}`, profile._id);
     return { costId };
   }
 });
@@ -520,6 +537,7 @@ export const setCosts = mutation({
     }
 
     const now = Date.now();
+    const prices = await watchPrices(ctx, args.changes.map((c) => c.productId));
     let changed = 0;
     for (const change of args.changes) {
       const product = await ctx.db.get(change.productId);
@@ -552,7 +570,45 @@ export const setCosts = mutation({
       });
       changed++;
     }
+    await prices.record(`Company cost updated${note ? ` (${note})` : ""}`, profile._id);
     return { changed, unchanged: args.changes.length - changed };
+  }
+});
+
+/** How a product's cost and shop price have moved, newest first (pricing administrators). */
+export const priceHistory = query({
+  args: { productId: v.id("products") },
+  handler: async (ctx, args) => {
+    const product = await ctx.db.get(args.productId);
+    if (!product) throw new ConvexError("Product not found.");
+    await requireTenantMembership(ctx, product.tenantId, PRICING_ADMINS);
+    const rows = await ctx.db.query("priceHistory").withIndex("by_product_time", (q) => q.eq("productId", product._id)).order("desc").take(100);
+    const names = new Map<string, string>();
+    const nameOf = async (id: Id<"userProfiles"> | undefined) => {
+      if (!id) return null;
+      if (!names.has(id)) {
+        const p = await ctx.db.get(id);
+        names.set(id, p?.displayName || p?.email || "Someone");
+      }
+      return names.get(id)!;
+    };
+    const out = [];
+    for (const r of rows) {
+      out.push({
+        id: r._id,
+        at: r.at,
+        shopPrice: r.amountMinor !== undefined && r.currency ? formatMinorUnits(r.amountMinor, r.currency) : null,
+        currency: r.currency ?? null,
+        fixed: r.fixed,
+        cost: r.costMinor !== undefined && r.currency ? formatMinorUnits(r.costMinor, r.currency) : r.costMinor !== undefined ? String(r.costMinor) : null,
+        costFrom: r.costSource ?? null,
+        supplier: await nameOf(r.supplierUserId),
+        marginPercent: r.marginBps !== undefined ? r.marginBps / 100 : null,
+        cause: r.cause,
+        by: await nameOf(r.byUserId)
+      });
+    }
+    return out;
   }
 });
 

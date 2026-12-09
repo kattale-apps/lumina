@@ -6,6 +6,7 @@
  * price changed, and an image already attached under the same file name is not added again.
  */
 import { ConvexError, v } from "convex/values";
+import { watchPrices } from "./lib/priceHistory";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { addStandardCategories } from "./catalogue";
@@ -194,6 +195,7 @@ export const importProducts = internalMutation({
         if (amountMinor <= 0) throw new ConvexError(`Cost for ${fields.sku} must be greater than zero.`);
         const previous = await currentCost(ctx, productId, now);
         if (!previous || previous.amountMinor !== amountMinor || previous.currency !== tenant.defaultCurrency) {
+          const prices = await watchPrices(ctx, [productId]);
           await ctx.db.insert("costRecords", {
             tenantId: tenant._id,
             productId,
@@ -204,6 +206,7 @@ export const importProducts = internalMutation({
             createdAt: now,
             createdBy: profile.authSubject
           });
+          await prices.record(`Company cost from price list${args.source ? ` (${args.source})` : ""}`, profile._id);
           counts.costsSet++;
         }
       }

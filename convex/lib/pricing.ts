@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { isSupplierRole } from "./brands";
 import { applyMarginBps, formatMinorUnits } from "./money";
 
 /** Only these roles may see cost, margin and floor prices, or change them. */
@@ -22,6 +23,46 @@ export async function currentCost(
     )
     .order("desc")
     .first();
+}
+
+/**
+ * The unit cost a product is priced from. Suppliers (brand managers and distributors) give their
+ * own cost; the cheapest from a supplier still active in the company is used. With no supplier
+ * cost, the company's own cost (set on Products, or from a price-list import) is used instead.
+ */
+export type UnitCost = {
+  amountMinor: number;
+  currency: string;
+  source: "supplier" | "company";
+  /** The supplier whose cost it is (source "supplier"). */
+  supplierUserId: Id<"userProfiles"> | null;
+  /** When it was entered (a supplier's last change) or took effect (a company cost). */
+  since: number;
+  /** A company cost's note: the price list, import or bulk update it came from. */
+  note: string | null;
+};
+
+export async function unitCost(ctx: QueryCtx, product: Doc<"products">, now = Date.now()): Promise<UnitCost | null> {
+  const tenant = await ctx.db.get(product.tenantId);
+  let best: Doc<"supplierCosts"> | null = null;
+  for (const c of await ctx.db.query("supplierCosts").withIndex("by_product", (q) => q.eq("productId", product._id)).collect()) {
+    if (tenant && c.currency !== tenant.defaultCurrency) continue;
+    const m = await ctx.db
+      .query("memberships")
+      .withIndex("by_user_tenant", (q) => q.eq("userId", c.supplierUserId).eq("tenantId", product.tenantId))
+      .unique();
+    if (!m || m.status !== "active" || !isSupplierRole(m.role)) continue;
+    if (!best || c.amountMinor < best.amountMinor) best = c;
+  }
+  if (best) {
+    return { amountMinor: best.amountMinor, currency: best.currency, source: "supplier", supplierUserId: best.supplierUserId, since: best.updatedAt, note: null };
+  }
+  const company = await currentCost(ctx, product._id, now);
+  if (!company) return null;
+  return {
+    amountMinor: company.amountMinor, currency: company.currency, source: "company", supplierUserId: null,
+    since: company.effectiveFrom, note: company.source ?? null
+  };
 }
 
 export type ResolvedRule = {
@@ -66,7 +107,7 @@ export type ProductPrice = ReturnType<typeof priceFrom> & {
  * Null when there is neither a fixed price nor a cost with a margin rule.
  */
 export async function productPrice(ctx: QueryCtx, product: Doc<"products">): Promise<ProductPrice | null> {
-  const cost = await currentCost(ctx, product._id);
+  const cost = await unitCost(ctx, product);
   const resolved = cost ? await resolveMarginRule(ctx, product) : null;
   const fromMargin = cost && resolved ? priceFrom(cost, resolved.rule) : null;
   const fixed = product.fixedPrice;
@@ -83,7 +124,7 @@ export async function productPrice(ctx: QueryCtx, product: Doc<"products">): Pro
   };
 }
 
-export function priceFrom(cost: Doc<"costRecords">, rule: Doc<"marginRules">) {
+export function priceFrom(cost: { amountMinor: number; currency: string }, rule: Pick<Doc<"marginRules">, "marginBps" | "floorMarginBps">) {
   const listMinor = applyMarginBps(cost.amountMinor, rule.marginBps);
   const floorMinor = applyMarginBps(cost.amountMinor, rule.floorMarginBps);
   return {

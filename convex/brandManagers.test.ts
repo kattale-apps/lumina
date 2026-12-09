@@ -184,6 +184,36 @@ describe("brand managers", () => {
     expect((await c.bm.query(api.brandCatalogue.myProducts, { tenantId: c.tenantId })).products.find((p) => p.sku === "DEYE-1")).toMatchObject({ status: "archived", discontinued: null });
   });
 
+  test("the cheapest supplier cost prices the product; the company cost only when no supplier has one; history kept", async () => {
+    const c = await setup();
+    await c.asOwner.mutation(api.staff.setBrands, { membershipId: c.bmMembership, brands: ["deye"] });
+    const id = c.products["DEYE-1"];
+    const card = async () => (await c.asOwner.query(api.products.productDetails, { tenantId: c.tenantId, ids: [id] })).products[0];
+    await c.asOwner.mutation(api.margins.setMarginRule, { tenantId: c.tenantId, scope: "default", marginPercent: 20, floorMarginPercent: 10 });
+
+    await c.asOwner.mutation(api.products.setCost, { productId: id, currency: "UGX", amount: 1_000_000 });
+    expect((await card()).pricing?.cost).toMatchObject({ from: "company", amountMinor: 1_000_000 });
+    expect(Number((await card()).listPrice?.amount)).toBe(1_200_000);
+
+    // The brand manager's cost takes over, and the shop price follows it.
+    await c.bm.mutation(api.suppliers.setMyCost, { productId: id, cost: 900_000 });
+    expect((await card()).pricing?.cost).toMatchObject({ from: "supplier", amountMinor: 900_000, supplierName: "deye" });
+    expect(Number((await card()).listPrice?.amount)).toBe(1_080_000);
+
+    // Removed: back to the company cost.
+    await c.bm.mutation(api.suppliers.setMyCost, { productId: id, cost: null });
+    expect(Number((await card()).listPrice?.amount)).toBe(1_200_000);
+
+    const history = await c.asOwner.query(api.products.priceHistory, { productId: id });
+    expect(history.map((h) => [h.shopPrice === null ? null : Number(h.shopPrice), h.costFrom])).toEqual([
+      [1_200_000, "company"],
+      [1_080_000, "supplier"],
+      [1_200_000, "company"],
+      [null, null]
+    ]);
+    expect(history[1]).toMatchObject({ supplier: "deye", by: "deye", marginPercent: 20 });
+  });
+
   test("the super admin can let chosen sales staff in the team edit products too", async () => {
     const c = await setup();
     await buildTeam(c);

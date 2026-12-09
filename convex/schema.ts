@@ -1437,6 +1437,26 @@ export default defineSchema({
     .index("by_product_supplier", ["productId", "supplierUserId"])
     .index("by_tenant_supplier", ["tenantId", "supplierUserId"]),
 
+  // How a product's price moves: one row each time its unit cost or shop price changes (and a first
+  // row with the price as it stood before the first change). convex/lib/priceHistory.ts.
+  priceHistory: defineTable({
+    tenantId: v.id("tenants"),
+    productId: v.id("products"),
+    at: v.number(),
+    // The shop price then (none: not priced).
+    amountMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    fixed: v.boolean(),
+    // The unit cost it was built on, and whose it was.
+    costMinor: v.optional(v.number()),
+    costSource: v.optional(v.union(v.literal("supplier"), v.literal("company"))),
+    supplierUserId: v.optional(v.id("userProfiles")),
+    marginBps: v.optional(v.number()),
+    // What changed it, in words ("LVTOPSUN cost set", "Margin rule for Inverters"), and who.
+    cause: v.string(),
+    byUserId: v.optional(v.id("userProfiles"))
+  }).index("by_product_time", ["productId", "at"]),
+
   auditEvents: defineTable({
     tenantId: v.id("tenants"),
     actorUserId: v.optional(v.id("userProfiles")),

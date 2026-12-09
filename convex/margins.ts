@@ -1,5 +1,7 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { watchPrices } from "./lib/priceHistory";
+import type { Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
 import { validateMarginBps } from "./lib/money";
@@ -54,6 +56,21 @@ export const listMarginRules = query({
  * category, or a single product). The floor is the lowest margin a discount
  * may reach, so it can never exceed the target margin.
  */
+/** The products a margin rule prices (whose shop price may move when it changes). */
+async function ruleProducts(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  scope: "default" | "category" | "product",
+  categoryId?: Id<"productCategories">,
+  productId?: Id<"products">
+): Promise<Id<"products">[]> {
+  if (scope === "product") return productId ? [productId] : [];
+  if (scope === "category" && categoryId) {
+    return (await ctx.db.query("products").withIndex("by_category", (q) => q.eq("categoryId", categoryId)).collect()).map((p) => p._id);
+  }
+  return (await ctx.db.query("products").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).collect()).map((p) => p._id);
+}
+
 export const setMarginRule = mutation({
   args: {
     tenantId: v.id("tenants"),
@@ -108,6 +125,7 @@ export const setMarginRule = mutation({
     const now = Date.now();
     const after = { marginBps, floorMarginBps };
     let ruleId;
+    const prices = await watchPrices(ctx, await ruleProducts(ctx, args.tenantId, args.scope, categoryId, productId));
 
     if (existing) {
       if (existing.marginBps === marginBps && existing.floorMarginBps === floorMarginBps) {
@@ -140,6 +158,7 @@ export const setMarginRule = mutation({
         after: { scope: args.scope, categoryId, productId, ...after }
       }
     });
+    await prices.record(`${args.scope === "default" ? "Company default" : args.scope === "category" ? "Category" : "Product"} margin set to ${marginBps / 100}%`, profile._id);
     return { changed: true, ruleId };
   }
 });
@@ -155,7 +174,9 @@ export const removeMarginRule = mutation({
       throw new ConvexError("The company default rule cannot be removed. Change it instead.");
     }
 
+    const prices = await watchPrices(ctx, await ruleProducts(ctx, rule.tenantId, rule.scope, rule.categoryId, rule.productId));
     await ctx.db.delete(rule._id);
+    await prices.record(`${rule.scope === "category" ? "Category" : "Product"} margin rule removed`, profile._id);
     await recordAudit(ctx, profile, {
       tenantId: rule.tenantId,
       action: "margin_rule.removed",
