@@ -6,6 +6,7 @@
  */
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { action, internalQuery, query } from "./_generated/server";
 import { requireTenantMembership } from "./lib/auth";
 import { GENIXGREEN } from "./lib/priceLists/genixgreen";
@@ -25,14 +26,32 @@ export const bundled = query({
     const out = [];
     for (const [key, list] of Object.entries(LISTS)) {
       let present = 0;
+      const bySku = new Map<string, Id<"products">>();
       for (const item of list.items) {
         const found = await ctx.db
           .query("products")
           .withIndex("by_tenant_sku", (q) => q.eq("tenantId", args.tenantId).eq("sku", item.sku))
           .unique();
-        if (found) present++;
+        if (found) {
+          present++;
+          bySku.set(item.sku, found._id);
+        }
       }
-      out.push({ key, title: list.title, brand: list.brand, products: list.items.length, photos: list.images.length, present });
+      // Photos in the list that a product already in the catalogue does not have yet.
+      let photosMissing = 0;
+      const names = new Map<Id<"products">, Set<string>>();
+      for (const image of list.images) {
+        const productId = bySku.get(image.sku);
+        if (!productId) continue;
+        let have = names.get(productId);
+        if (!have) {
+          const files = await ctx.db.query("productFiles").withIndex("by_product", (q) => q.eq("productId", productId)).collect();
+          have = new Set(files.filter((f) => f.kind === "image").map((f) => f.fileName));
+          names.set(productId, have);
+        }
+        if (!have.has(image.file)) photosMissing++;
+      }
+      out.push({ key, title: list.title, brand: list.brand, products: list.items.length, photos: list.images.length, present, photosMissing });
     }
     return out;
   }
@@ -47,7 +66,9 @@ export const companySlug = internalQuery({
 });
 
 export const loadBundled = action({
-  args: { tenantId: v.id("tenants"), key: v.string(), origin: v.string() },
+  // photosOnly: for a list already loaded, add its new photos and its logo, and leave the products'
+  // details (which may have been edited since) as they are.
+  args: { tenantId: v.id("tenants"), key: v.string(), origin: v.string(), photosOnly: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<{ created: number; updated: number; costsSet: number; photos: number; logo: boolean }> => {
     const slug: string = await ctx.runQuery(internal.priceLists.companySlug, { tenantId: args.tenantId });
     if (!(args.key in LISTS)) throw new ConvexError("Unknown price list.");
@@ -55,11 +76,13 @@ export const loadBundled = action({
     const origin = args.origin.replace(/\/+$/, "");
     if (!SITE.test(origin)) throw new ConvexError("Open the app from its own address to load a price list.");
 
-    const counts = await ctx.runMutation(internal.catalogueImport.importProducts, {
-      tenantSlug: slug,
-      source: list.source,
-      items: list.items
-    });
+    const counts = args.photosOnly
+      ? { created: 0, updated: 0, costsSet: 0 }
+      : await ctx.runMutation(internal.catalogueImport.importProducts, {
+          tenantSlug: slug,
+          source: list.source,
+          items: list.items
+        });
 
     // Photos: fetched from the app's own site, stored, then attached (skipped when already there).
     const images = [];

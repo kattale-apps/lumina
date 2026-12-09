@@ -796,10 +796,29 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
   const [notice, setNotice] = useState<Notice>(null);
   if (!lists || lists.length === 0) return null;
   const waiting = lists.filter((l) => l.present < l.products);
-  if (waiting.length === 0 && !notice) return null;
+  const loaded = lists.filter((l) => l.present >= l.products);
+
+  async function run(l: NonNullable<typeof lists>[number], photosOnly: boolean) {
+    setBusy(l.key);
+    setNotice(null);
+    try {
+      const r = await load({ tenantId, key: l.key, origin: window.location.origin, photosOnly });
+      setNotice({
+        ok: true,
+        text: photosOnly
+          ? `${l.brand}: ${r.photos} new photo${r.photos === 1 ? "" : "s"} added${r.logo ? " and the logo updated" : ""}.`
+          : `${l.brand}: ${r.created} products added, ${r.updated} updated, ${r.costsSet} prices set, ${r.photos} photos${r.logo ? " and the logo" : ""} added.`
+      });
+    } catch (e) {
+      setNotice({ ok: false, text: errorMessage(e) });
+    } finally {
+      setBusy("");
+    }
+  }
+
   return (
     <section className="workspace-section pricing-box">
-      <h2>Price lists ready to load</h2>
+      {waiting.length ? <h2>Price lists ready to load</h2> : null}
       {waiting.map((l) => (
         <div key={l.key} className="record-card">
           <div>
@@ -810,28 +829,34 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
             </span>
           </div>
           <div className="record-actions">
-            <button
-              type="button"
-              className="button"
-              disabled={busy !== ""}
-              onClick={async () => {
-                setBusy(l.key);
-                setNotice(null);
-                try {
-                  const r = await load({ tenantId, key: l.key, origin: window.location.origin });
-                  setNotice({ ok: true, text: `${l.brand}: ${r.created} products added, ${r.updated} updated, ${r.costsSet} prices set, ${r.photos} photos${r.logo ? " and the logo" : ""} added.` });
-                } catch (e) {
-                  setNotice({ ok: false, text: errorMessage(e) });
-                } finally {
-                  setBusy("");
-                }
-              }}
-            >
+            <button type="button" className="button" disabled={busy !== ""} onClick={() => void run(l, false)}>
               {busy === l.key ? "Loading…" : `Load ${l.brand}`}
             </button>
           </div>
         </div>
       ))}
+      {loaded.length ? (
+        <details open={loaded.some((l) => l.photosMissing > 0) || undefined}>
+          <summary><strong>Loaded price lists</strong> ({loaded.length})</summary>
+          <p className="hint">Updating adds new photos and the brand logo only; product details and prices stay as they are.</p>
+          {loaded.map((l) => (
+            <div key={l.key} className="record-card">
+              <div>
+                <span className="record-title">{l.title}</span>
+                <span className="record-meta">
+                  All {l.products} {l.brand} products are in the catalogue
+                  {l.photosMissing ? ` · ${l.photosMissing} new photo${l.photosMissing === 1 ? "" : "s"} to add` : " · photos up to date"}
+                </span>
+              </div>
+              <div className="record-actions">
+                <button type="button" className={l.photosMissing ? "button" : "button button-secondary"} disabled={busy !== ""} onClick={() => void run(l, true)}>
+                  {busy === l.key ? "Updating…" : `Update ${l.brand} photos and logo`}
+                </button>
+              </div>
+            </div>
+          ))}
+        </details>
+      ) : null}
       <NoticeText notice={notice} />
     </section>
   );
