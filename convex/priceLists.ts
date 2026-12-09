@@ -122,7 +122,8 @@ export const loadBundled = action({
  * Each has an id, so once added it is not offered again; give a new id to offer a newer logo.
  */
 const BUNDLED_LOGOS: { id: string; brand: string; file: string }[] = [
-  { id: "felicity-2026-12-09", brand: "Felicity", file: "felicity-logo.png" }
+  { id: "felicity-2026-12-09", brand: "Felicity", file: "felicity-logo.png" },
+  { id: "deye-2026-12-09", brand: "Deye", file: "deye-logo.png" }
 ];
 
 /** The catalogue's own spelling of a brand ("Felicity", "FELICITY SOLAR"), most products first. */
