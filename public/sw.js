@@ -4,7 +4,7 @@
  * origin) and holds no customer data: that lives in IndexedDB, written by the
  * app itself. Bump VERSION to drop old caches on the next visit.
  */
-const VERSION = "solar-switch-v1";
+const VERSION = "solar-switch-v2";
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
 const FALLBACK = "/offline.html";
@@ -71,7 +71,18 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Page data requests and small files: serve the cached copy at once, refresh in the background.
+  // Page data for in-app navigation (Next.js RSC requests): prefer the network, like pages, so a
+  // new release shows on the first visit rather than the second; fall back to the saved copy offline.
+  if (request.headers.get("RSC") === "1" || url.searchParams.has("_rsc")) {
+    event.respondWith(
+      fetch(request)
+        .then((res) => remember(PAGES, request, res))
+        .catch(async () => (await caches.open(PAGES).then((c) => c.match(request))) || Response.error())
+    );
+    return;
+  }
+
+  // Small files: serve the cached copy at once, refresh in the background.
   event.respondWith(
     caches.open(PAGES).then(async (cache) => {
       const hit = await cache.match(request);
