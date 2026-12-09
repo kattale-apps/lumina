@@ -7,9 +7,10 @@ const MAX_TEXT = 200;
 
 /**
  * Checks values against a category's specification fields and returns the
- * cleaned set. Missing required fields and wrong types are rejected; a missing
- * *critical* field is allowed but reported by {@link missingCritical}, so the
- * product shows as "cannot validate" rather than silently passing checks.
+ * cleaned set. Wrong types are rejected; a missing field never is, not even a
+ * "required" one (decided 2026-12-09: products may be saved with gaps). A missing
+ * *critical* field is reported by {@link missingCritical}, so the product shows
+ * as "cannot validate" rather than silently passing checks.
  */
 export function validateSpecValues(
   category: Doc<"productCategories">,
@@ -24,12 +25,7 @@ export function validateSpecValues(
 
   for (const field of category.specFields) {
     const value = input[field.key];
-    if (value === undefined || (typeof value === "string" && value.trim() === "")) {
-      if (field.required && !field.retired) {
-        throw new ConvexError(`${field.label} is required.`);
-      }
-      continue;
-    }
+    if (value === undefined || (typeof value === "string" && value.trim() === "")) continue;
 
     switch (field.type) {
       case "number":

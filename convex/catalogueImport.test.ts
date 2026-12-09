@@ -177,13 +177,13 @@ describe("price list import", () => {
     expect(details.products.find((p) => p.sku === "A-1")!.listPrice?.amount).toMatch(/120,?000/);
   });
 
-  test("a product with an unknown category or a missing required spec is refused", async () => {
+  test("a product with an unknown category is refused; one with missing specs goes in", async () => {
     const { t } = await setup();
     await expect(
       t.mutation(internal.catalogueImport.importProducts, { tenantSlug: "acme", source: "t", items: [{ ...battery("X", "X-1"), categoryKey: "nope" }] })
     ).rejects.toThrow(/Unknown category/);
     await expect(
       t.mutation(internal.catalogueImport.importProducts, { tenantSlug: "acme", source: "t", items: [{ ...battery("X", "X-1"), specValues: { chemistry: "LiFePO4" } }] })
-    ).rejects.toThrow(/required/);
+    ).resolves.toBeDefined();
   });
 });

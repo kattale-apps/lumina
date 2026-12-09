@@ -158,6 +158,7 @@ export const importProducts = internalMutation({
         categories.set(row.categoryKey, found);
       }
       const fields = productFields(row);
+      if (!fields.sku) throw new ConvexError(`Row "${row.name}" has no SKU.`);
       const specValues = validateSpecValues(category, row.specValues);
       const existing = await ctx.db
         .query("products")

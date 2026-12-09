@@ -9,6 +9,7 @@ import { extractSpecs, type SpecSuggestion } from "../../../../convex/lib/specEx
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
 import { ProductFiles } from "../products/ProductFiles";
 import { BulkUpload } from "./BulkUpload";
+import { firstNumber } from "../../../lib/firstNumber";
 
 type Data = FunctionReturnType<typeof api.brandCatalogue.myProducts>;
 type Product = Data["products"][number];
@@ -35,7 +36,7 @@ function SpecFields({ fields, values, onChange }: {
     <div className="spec-grid">
       {fields.map((f) => {
         const id = `spec-${f.key}`;
-        const label = `${f.label}${f.unit ? ` (${f.unit})` : ""}${f.required ? " *" : ""}`;
+        const label = `${f.label}${f.unit ? ` (${f.unit})` : ""}`;
         if (f.type === "boolean") {
           return (
             <label key={f.key} htmlFor={id} className="spec-check">
@@ -81,8 +82,9 @@ function fromInputs(fields: Field[], inputs: Record<string, string>) {
     }
     if (!raw) continue;
     if (f.type === "number") {
-      const n = Number(raw.replace(/,/g, ""));
-      if (!Number.isFinite(n)) throw new Error(`${f.label}: enter a number.`);
+      // "51.2 V" or "5,120" are read as the number in them.
+      const n = firstNumber(raw);
+      if (n === null) throw new Error(`${f.label}: enter a number, or leave it empty.`);
       out[f.key] = n;
     } else out[f.key] = raw;
   }
@@ -697,6 +699,9 @@ function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; da
   const [specs, setSpecs] = useState<Record<string, string>>({});
   const [stock, setStock] = useState<StockState>(() => stockState({}, places, canAdd));
   const [notice, setNotice] = useState<Notice>(null);
+  // No category chosen: the product goes in Accessories (or the first category) until it is moved.
+  const fallbackCategory = data.categories.find((c) => c.key === "accessory") ?? data.categories[0];
+  const categoryId = form.categoryId || fallbackCategory?.id || "";
   const fields = data.categories.find((c) => c.id === form.categoryId)?.specFields ?? [];
   if (!open) {
     return (
@@ -708,9 +713,10 @@ function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; da
   return (
     <div className="panel-form">
       <h3>New product</h3>
+      <p className="hint">Every field is optional: save what you have and fill the rest later.</p>
       <label htmlFor="np-cat">Category</label>
       <select id="np-cat" value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })}>
-        <option value="">Choose…</option>
+        <option value="">{fallbackCategory ? `Not chosen (goes in ${fallbackCategory.name})` : "Choose…"}</option>
         {data.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
       <label htmlFor="np-name">Name</label>
@@ -721,10 +727,10 @@ function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; da
       <label htmlFor="np-model">Model</label>
       <input id="np-model" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
       <label htmlFor="np-sku">SKU (your product code)</label>
-      <input id="np-sku" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} />
+      <input id="np-sku" value={form.sku} placeholder="Left blank: made from the brand and model" onChange={(e) => setForm({ ...form, sku: e.target.value })} />
       {fields.length ? (
         <>
-          <h4>Specifications (* required)</h4>
+          <h4>Specifications</h4>
           <ReadSpecSheet
             fields={fields}
             onUse={(found) => {
@@ -749,14 +755,14 @@ function NewProduct({ tenantId, data, onCreated }: { tenantId: Id<"tenants">; da
         <button
           type="button"
           className="button"
-          disabled={!form.categoryId}
+          disabled={!categoryId}
           onClick={async () => {
             setNotice(null);
             let created: Id<"products"> | null = null;
             try {
               if (data.supplier) checkStock(stock, places);
               const { productId } = await create({
-                tenantId, categoryId: form.categoryId as Id<"productCategories">, name: form.name, brand: form.brand, model: form.model, sku: form.sku,
+                tenantId, categoryId: categoryId as Id<"productCategories">, name: form.name, brand: form.brand, model: form.model, sku: form.sku,
                 specValues: fromInputs(fields, specs)
               });
               created = productId;

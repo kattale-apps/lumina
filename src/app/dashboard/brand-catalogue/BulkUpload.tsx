@@ -7,6 +7,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { readSheet, toCsv } from "../../../lib/sheet";
 import { errorMessage } from "../workspace";
+import { firstNumber } from "../../../lib/firstNumber";
 
 type Data = FunctionReturnType<typeof api.brandCatalogue.myProducts>;
 type Category = Data["categories"][number];
@@ -26,14 +27,14 @@ type Row = {
 };
 
 const norm = (h: string) => h.toLowerCase().replace(/\*/g, "").replace(/\s+/g, " ").trim();
-const fieldHeader = (f: Field) => `${f.label}${f.unit ? ` (${f.unit})` : ""}${f.required ? "*" : ""}`;
+const fieldHeader = (f: Field) => `${f.label}${f.unit ? ` (${f.unit})` : ""}`;
 const num = (text: string) => Number(text.replace(/[,\s]/g, "").replace(/^(UGX|USD|KES)/i, ""));
 
 /** A sheet's text as a spec value of the field's kind; null when it can't be. */
 function specValue(f: Field, text: string): SpecValue | null {
   if (f.type === "number") {
     const n = num(text);
-    return Number.isFinite(n) ? n : null;
+    return Number.isFinite(n) ? n : firstNumber(text);
   }
   if (f.type === "boolean") {
     const t = text.toLowerCase();
@@ -77,7 +78,7 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
     );
   }
 
-  const basics = ["Name*", "Brand*", "Model*", "SKU*", "Warranty (months)", "Description", ...(costLabel ? [costLabel] : [])];
+  const basics = ["Name", "Brand", "Model", "SKU", "Warranty (months)", "Description", ...(costLabel ? [costLabel] : [])];
 
   function downloadTemplate() {
     if (!category) return;
@@ -103,8 +104,6 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
         name: col("name"), brand: col("brand"), model: col("model"), sku: col("sku"),
         warranty: col("warranty"), description: col("description"), cost: costLabel ? header.findIndex((h) => h.includes("cost")) : -1
       };
-      const missing = (["name", "model", "sku"] as const).filter((k) => at[k] < 0);
-      if (missing.length) throw new Error(`The header row has no ${missing.join(", ")} column. Use the template's first row.`);
       const specCols = category.specFields.map((f) => ({ f, i: header.findIndex((h) => h === norm(fieldHeader(f)) || h === norm(f.label) || h === f.key.toLowerCase()) }));
       const parsed: Row[] = sheet.slice(1).map((cells, n) => {
         const get = (i: number) => (i >= 0 ? (cells[i] ?? "").trim() : "");
@@ -118,10 +117,6 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
           specValues: {},
           errors
         };
-        if (!row.name) errors.push("no name");
-        if (!row.brand) errors.push("no brand");
-        if (!row.model) errors.push("no model");
-        if (!row.sku) errors.push("no SKU");
         const warranty = get(at.warranty);
         if (warranty) {
           const w = num(warranty);
@@ -138,10 +133,7 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
         }
         for (const { f, i } of specCols) {
           const text = get(i);
-          if (!text) {
-            if (f.required) errors.push(`no ${f.label}`);
-            continue;
-          }
+          if (!text) continue;
           const value = specValue(f, text);
           if (value === null) errors.push(`${f.label}: "${text}" is not ${f.type === "choice" ? `one of ${(f.options ?? []).join(", ")}` : f.type === "boolean" ? "yes or no" : "a number"}`);
           else row.specValues[f.key] = value;
@@ -211,7 +203,7 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
           <button type="button" className="button button-small button-secondary" disabled={!category} onClick={downloadTemplate}>
             Download the template
           </button>{" "}
-          <span className="muted">Opens in Excel. One row per product; columns with * must be filled.</span>
+          <span className="muted">Opens in Excel. One row per product; fill what you have, any column may be left empty.</span>
         </li>
         <li>
           <label htmlFor="bulk-file">Upload the filled sheet (.xlsx or .csv)</label>
@@ -219,7 +211,7 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
         </li>
       </ol>
       <p className="hint">
-        A SKU already in the catalogue is updated; a new SKU is added.{" "}
+        A SKU already in the catalogue is updated (empty cells keep what it has); a new or empty SKU adds a product.{" "}
         {data.supplier
           ? "The cost column is your own cost price: it prices the product in the shop."
           : costOwner
@@ -242,7 +234,7 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
                   <tr key={r.line} className={r.errors.length ? "row-bad" : ""}>
                     <td>{r.line}</td>
                     <td>{r.name}<span className="cost-when">{r.brand} · {r.model}</span></td>
-                    <td>{r.sku}</td>
+                    <td>{r.sku || <span className="muted">made on upload</span>}</td>
                     <td>{r.cost !== undefined ? r.cost.toLocaleString() : "—"}</td>
                     <td>{r.errors.length ? r.errors.join("; ") : "OK"}</td>
                   </tr>

@@ -91,7 +91,6 @@ function SpecInputs({
           <label htmlFor={id}>
             {field.label}
             {field.unit ? ` (${field.unit})` : ""}
-            {field.required ? " *" : ""}
             {field.critical ? <span className="spec-flag"> · compatibility</span> : null}
           </label>
         );
@@ -195,16 +194,17 @@ function ProductForm({
         setNotice({ ok: true, text: "Product saved." });
         onDone?.();
       } else {
-        const { missingCritical } = await create({
+        const added = await create({
           tenantId,
           categoryId: category.id as Id<"productCategories">,
           ...common
         });
+        const what = `${added.name} (SKU ${added.sku}) added.`;
         setNotice({
           ok: true,
-          text: missingCritical.length
-            ? `Product added. It cannot be validated for compatibility until these are filled: ${missingCritical.join(", ")}.`
-            : "Product added."
+          text: added.missingCritical.length
+            ? `${what} It cannot be checked for compatibility until these are filled: ${added.missingCritical.join(", ")}.`
+            : what
         });
         setName("");
         setBrand("");
@@ -229,6 +229,7 @@ function ProductForm({
   return (
     <form className="panel-form product-form" onSubmit={submit}>
       {editing ? null : <h2>Add a product</h2>}
+      <p className="hint">Every field is optional: save what you have and fill the rest later.</p>
 
       <label htmlFor={`${prefix}-category`}>Category</label>
       <select
@@ -248,9 +249,9 @@ function ProductForm({
       </select>
 
       <label htmlFor={`${prefix}-name`}>Product name</label>
-      <input id={`${prefix}-name`} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+      <input id={`${prefix}-name`} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
       <label htmlFor={`${prefix}-brand`}>Brand</label>
-      <input id={`${prefix}-brand`} required maxLength={60} value={brand} onChange={(e) => setBrand(e.target.value)} />
+      <input id={`${prefix}-brand`} maxLength={60} value={brand} onChange={(e) => setBrand(e.target.value)} />
       <label htmlFor={`${prefix}-supplier`}>Supplier (optional)</label>
       <input
         id={`${prefix}-supplier`}
@@ -260,11 +261,11 @@ function ProductForm({
         onChange={(e) => setSupplier(e.target.value)}
       />
       <label htmlFor={`${prefix}-model`}>Model</label>
-      <input id={`${prefix}-model`} required maxLength={60} value={model} onChange={(e) => setModel(e.target.value)} />
+      <input id={`${prefix}-model`} maxLength={60} value={model} onChange={(e) => setModel(e.target.value)} />
       <label htmlFor={`${prefix}-sku`}>SKU</label>
       <input
         id={`${prefix}-sku`}
-        required
+        placeholder={editing ? "" : "Left blank: made from the brand and model"}
         maxLength={40}
         autoCapitalize="characters"
         value={sku}

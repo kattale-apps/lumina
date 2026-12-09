@@ -105,22 +105,35 @@ describe("products", () => {
     expect(events.map((e) => e.action)).toContain("product.created");
   });
 
-  test("enforces unique SKUs, required specs and spec types", async () => {
+  test("enforces unique SKUs and spec types, but nothing is required", async () => {
     const { tenantId, asOwner, panel, battery } = await setup();
     await asOwner.mutation(api.products.createProduct, panelArgs(tenantId as never, panel.id as never));
 
     await expect(
       asOwner.mutation(api.products.createProduct, panelArgs(tenantId as never, panel.id as never, { sku: "PV-550" }))
     ).rejects.toThrow(/already exists/);
-    await expect(
-      asOwner.mutation(api.products.createProduct, panelArgs(tenantId as never, panel.id as never, { sku: "bad sku!" }))
-    ).rejects.toThrow(/SKU must be/);
+    // A messy SKU is tidied rather than refused.
+    const tidied = await asOwner.mutation(api.products.createProduct, panelArgs(tenantId as never, panel.id as never, { sku: "bad sku!" }));
+    expect(tidied.sku).toBe("BAD-SKU");
 
+    // Missing specs, even "required" ones, are allowed; they show as missing for compatibility.
     const missing = { ...panelSpecs } as Record<string, unknown>;
     delete missing.rated_power;
-    await expect(
-      asOwner.mutation(api.products.createProduct, panelArgs(tenantId as never, panel.id as never, { sku: "A1", specValues: missing }))
-    ).rejects.toThrow(/Rated power.*required/);
+    const gap = await asOwner.mutation(api.products.createProduct, panelArgs(tenantId as never, panel.id as never, { sku: "A1", specValues: missing }));
+    expect(gap.missingCritical.length).toBeGreaterThan(0);
+    await asOwner.mutation(api.products.createProduct, panelArgs(tenantId as never, battery.id as never, { sku: "B1", specValues: { chemistry: "LiFePO4" } }));
+
+    // Everything blank: brand, name and SKU are filled in.
+    const blank = await asOwner.mutation(api.products.createProduct, {
+      tenantId: tenantId as never, categoryId: panel.id as never, name: "", brand: "", model: "", sku: "", specValues: {}
+    });
+    expect(blank.name).toBe("Unnamed product");
+    expect(blank.sku).toBe("ITEM");
+    const again = await asOwner.mutation(api.products.createProduct, {
+      tenantId: tenantId as never, categoryId: panel.id as never, name: "", brand: "Deye", model: "SUN 5K", sku: "", specValues: {}
+    });
+    expect(again).toMatchObject({ name: "Deye SUN 5K", sku: "DEYE-SUN-5K" });
+
     await expect(
       asOwner.mutation(api.products.createProduct, panelArgs(tenantId as never, panel.id as never, { sku: "A2", specValues: { ...panelSpecs, voc: "high" } }))
     ).rejects.toThrow(/must be a number in V/);
@@ -130,9 +143,6 @@ describe("products", () => {
     await expect(
       asOwner.mutation(api.products.createProduct, panelArgs(tenantId as never, panel.id as never, { sku: "A4", specValues: { ...panelSpecs, nonsense: 1 } }))
     ).rejects.toThrow(/not a specification/);
-    await expect(
-      asOwner.mutation(api.products.createProduct, panelArgs(tenantId as never, battery.id as never, { sku: "B1", specValues: { chemistry: "LiFePO4" } }))
-    ).rejects.toThrow(/required/);
     await expect(
       asOwner.mutation(api.products.createProduct, panelArgs(tenantId as never, panel.id as never, { sku: "A5", warrantyMonths: 1.5 }))
     ).rejects.toThrow(/Warranty/);

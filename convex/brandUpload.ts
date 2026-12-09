@@ -12,7 +12,7 @@ import { isSupplierRole } from "./lib/brands";
 import { toMinorUnits } from "./lib/money";
 import { validateSpecValues } from "./lib/specValues";
 import { mutation, query } from "./_generated/server";
-import { productFields } from "./products";
+import { defaultBrand, productFields, skuFor } from "./products";
 import { supplierFor, writeSupplierCost } from "./suppliers";
 
 const MAX_ROWS = 200;
@@ -83,9 +83,11 @@ export const uploadProducts = mutation({
     for (const row of args.rows) {
       const where = `Row ${row.line}${row.sku.trim() ? ` (${row.sku.trim()})` : ""}`;
       try {
-        if (!inScope(scope, { brand: row.brand })) throw new ConvexError(`${row.brand || "No brand"} is not one of your brands.`);
-        const fields = productFields({ ...row, supplier: undefined });
-        if (skus.has(fields.sku)) throw new ConvexError("This SKU is in the sheet twice.");
+        const fields = productFields({ ...row, supplier: undefined }, { brand: defaultBrand(scope) });
+        if (!inScope(scope, fields)) throw new ConvexError(`${fields.brand} is not one of your brands.`);
+        if (fields.sku && skus.has(fields.sku)) throw new ConvexError("This SKU is in the sheet twice.");
+        // No SKU: a new product with a SKU made from its brand and model.
+        fields.sku = await skuFor(ctx, args.tenantId, fields);
         skus.add(fields.sku);
         const specValues = validateSpecValues(category, row.specValues);
         let amountMinor: number | null = null;
@@ -105,7 +107,15 @@ export const uploadProducts = mutation({
           if (existing.discontinued && !admin) throw new ConvexError("This SKU was deleted from the brand catalogue; ask the super admin to restore it.");
           if (existing.categoryId !== category._id) throw new ConvexError("This SKU is a product in another category; upload it with that category.");
           const before = { name: existing.name, brand: existing.brand, model: existing.model, warrantyMonths: existing.warrantyMonths, description: existing.description, specValues: existing.specValues };
-          const after = { name: fields.name, brand: fields.brand, model: fields.model, warrantyMonths: fields.warrantyMonths, description: fields.description, specValues };
+          // Cells left blank keep what the product already has.
+          const after = {
+            name: row.name.trim() ? fields.name : existing.name,
+            brand: row.brand.trim() ? fields.brand : existing.brand,
+            model: row.model.trim() ? fields.model : existing.model,
+            warrantyMonths: fields.warrantyMonths ?? existing.warrantyMonths,
+            description: fields.description ?? existing.description,
+            specValues: { ...existing.specValues, ...specValues }
+          };
           if (JSON.stringify(before) === JSON.stringify(after)) counts.unchanged++;
           else {
             await ctx.db.patch(existing._id, { ...after, specSchemaVersion: category.schemaVersion, updatedAt: now });

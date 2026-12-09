@@ -25,15 +25,29 @@ const PAGE_MAX = 200;
 const MAX_INDEXED = 3000;
 const MAX_FUTURE_MS = 366 * 24 * 60 * 60 * 1000;
 
-function validateSku(raw: string) {
-  const sku = raw.trim().toUpperCase();
-  if (!/^[A-Z0-9][A-Z0-9._/-]{0,39}$/.test(sku)) {
-    throw new ConvexError(
-      "SKU must be 1–40 characters: letters, digits and . _ / - only, starting with a letter or digit."
-    );
-  }
-  return sku;
+/**
+ * A SKU as typed, made valid instead of refused: upper case, spaces to hyphens, other characters
+ * dropped. Empty when nothing usable was typed (a SKU is then made with {@link skuFor}).
+ */
+export function normaliseSku(raw: string) {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "-")
+    .replace(/[^A-Z0-9._/-]/g, "")
+    .replace(/^[^A-Z0-9]+/, "")
+    .slice(0, 40);
 }
+
+/** Free text that may be left empty; only too long is refused. */
+function optionalText(raw: string | undefined, label: string, maxLength: number) {
+  const text = (raw ?? "").trim();
+  if (text.length > maxLength) throw new ConvexError(`${label} must be ${maxLength} characters or fewer.`);
+  return text;
+}
+
+/** Brand used when none is typed and the person has no brand of their own to fall back on. */
+export const NO_BRAND = "Unbranded";
 
 function validateWarranty(months: number | undefined) {
   if (months === undefined) return undefined;
@@ -58,26 +72,67 @@ async function assertSkuFree(
   }
 }
 
-export function productFields(args: {
-  name: string;
-  brand: string;
-  supplier?: string;
-  model: string;
-  sku: string;
-  warrantyMonths?: number;
-  description?: string;
-}) {
+/**
+ * A product's details, cleaned. Nothing is required (decided 2026-12-09): a blank brand becomes
+ * `fallback.brand` (or "Unbranded"), a blank name is made from the brand and model, and a blank
+ * SKU comes back empty for {@link skuFor} to make one.
+ */
+export function productFields(
+  args: {
+    name: string;
+    brand: string;
+    supplier?: string;
+    model: string;
+    sku: string;
+    warrantyMonths?: number;
+    description?: string;
+  },
+  fallback: { brand?: string } = {}
+) {
+  const brand = optionalText(args.brand, "Brand", 60) || fallback.brand || NO_BRAND;
+  const model = optionalText(args.model, "Model", 60);
+  const name =
+    optionalText(args.name, "Product name", 120) ||
+    [brand === NO_BRAND ? "" : brand, model].filter(Boolean).join(" ").slice(0, 120) ||
+    "Unnamed product";
+  const supplier = optionalText(args.supplier, "Supplier", 60);
+  const description = optionalText(args.description, "Description", 500);
   return {
-    name: requireText(args.name, "Product name", 120),
-    brand: requireText(args.brand, "Brand", 60),
-    supplier: args.supplier?.trim() ? requireText(args.supplier, "Supplier", 60) : undefined,
-    model: requireText(args.model, "Model", 60),
-    sku: validateSku(args.sku),
+    name,
+    brand,
+    supplier: supplier || undefined,
+    model,
+    sku: normaliseSku(args.sku),
     warrantyMonths: validateWarranty(args.warrantyMonths),
-    description: args.description?.trim()
-      ? requireText(args.description, "Description", 500)
-      : undefined
+    description: description || undefined
   };
+}
+
+/** The product's SKU: the one typed, or, when left blank, a free one made from its brand and model. */
+export async function skuFor(
+  ctx: QueryCtx,
+  tenantId: Id<"tenants">,
+  fields: { sku: string; brand: string; model: string }
+) {
+  if (fields.sku) return fields.sku;
+  const base =
+    normaliseSku([fields.brand === NO_BRAND ? "" : fields.brand, fields.model || "ITEM"].filter(Boolean).join("-")).slice(0, 34) ||
+    "ITEM";
+  const taken = async (sku: string) =>
+    (await ctx.db
+      .query("products")
+      .withIndex("by_tenant_sku", (q) => q.eq("tenantId", tenantId).eq("sku", sku))
+      .unique()) !== null;
+  if (!(await taken(base))) return base;
+  for (let n = 2; n < 100; n++) {
+    if (!(await taken(`${base}-${n}`))) return `${base}-${n}`;
+  }
+  return `${base.slice(0, 26)}-${Date.now().toString(36).toUpperCase()}`;
+}
+
+/** The brand to use when none is typed: the person's own when they have one. */
+export function defaultBrand(scope: Set<string> | null) {
+  return scope && scope.size ? [...scope].sort()[0] : undefined;
 }
 
 /** Everything a product card shows. Cost, margin and supplier only for pricing administrators. */
@@ -285,8 +340,9 @@ export const createProduct = mutation({
   handler: async (ctx, args) => {
     // Admins add any product; a brand team adds products of its own brands.
     const { profile, scope, admin } = await requireDetailEditor(ctx, args.tenantId);
-    if (!inScope(scope, { brand: args.brand })) throw new ConvexError("You can only add products of your own brands.");
     if (!admin) args = { ...args, supplier: undefined };
+    const fields = productFields(args, { brand: defaultBrand(scope) });
+    if (!inScope(scope, fields)) throw new ConvexError("You can only add products of your own brands.");
 
     const category = await ctx.db.get(args.categoryId);
     if (!category || category.tenantId !== args.tenantId) {
@@ -296,7 +352,7 @@ export const createProduct = mutation({
       throw new ConvexError("This category is archived. Restore it before adding products.");
     }
 
-    const fields = productFields(args);
+    fields.sku = await skuFor(ctx, args.tenantId, fields);
     await assertSkuFree(ctx, args.tenantId, fields.sku);
     const specValues = validateSpecValues(category, args.specValues);
 
@@ -320,7 +376,7 @@ export const createProduct = mutation({
       summary: `Product ${fields.sku} (${fields.name}) created.`,
       metadata: { after: { ...fields, categoryKey: category.key, specValues } }
     });
-    return { productId, missingCritical: missingCritical(category, specValues) };
+    return { productId, sku: fields.sku, name: fields.name, missingCritical: missingCritical(category, specValues) };
   }
 });
 
@@ -343,13 +399,15 @@ export const updateProduct = mutation({
     // Admins edit any product; a brand team edits its own brands' products and cannot move one
     // to a brand outside them. Who supplies it stays an admin matter.
     const { profile, scope, admin } = await requireProductEditor(ctx, product);
-    if (!inScope(scope, { brand: args.brand })) throw new ConvexError("You can only use your own brands.");
     if (!admin) args = { ...args, supplier: product.supplier };
+    // Left blank on an edit: the brand and SKU stay as they were.
+    const fields = productFields(args, { brand: product.brand });
+    if (!fields.sku) fields.sku = product.sku;
+    if (!inScope(scope, fields)) throw new ConvexError("You can only use your own brands.");
 
     const category = await ctx.db.get(product.categoryId);
     if (!category) throw new ConvexError("Category not found.");
 
-    const fields = productFields(args);
     await assertSkuFree(ctx, product.tenantId, fields.sku, product._id);
     const specValues = validateSpecValues(category, args.specValues);
 
