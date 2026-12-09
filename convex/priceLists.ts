@@ -125,7 +125,8 @@ const BUNDLED_LOGOS: { id: string; brand: string; file: string }[] = [
   { id: "felicity-2026-12-09", brand: "Felicity", file: "felicity-logo.png" },
   { id: "deye-2026-12-09-white", brand: "Deye", file: "deye-logo.png" },
   { id: "alltop-2026-12-09", brand: "Alltop", file: "alltop-logo.png" },
-  { id: "srne-2026-12-09", brand: "SRNE", file: "srne-logo.png" }
+  { id: "srne-2026-12-09", brand: "SRNE", file: "srne-logo.png" },
+  { id: "yachu-2026-12-09", brand: "Yachu", file: "yachu-logo.png" }
 ];
 
 /** The catalogue's own spelling of a brand ("Felicity", "FELICITY SOLAR"), most products first. */
