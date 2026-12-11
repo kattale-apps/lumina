@@ -539,7 +539,7 @@ function Shop() {
             <form id="shop-cart-panel" className="shop-cart-float panel-form" onSubmit={submit}>
               <div className="shop-cart-head">
                 <h2>{t("shop.yourOrder")}</h2>
-                <button type="button" className="shop-cart-close" aria-label="Close cart" onClick={() => setCartOpen(false)}>×</button>
+                <button type="button" className="shop-cart-close" aria-label={t("shop.closeCart")} onClick={() => setCartOpen(false)}>×</button>
               </div>
               <ul className="component-list cart-lines">
                 {lines.map((l) => (

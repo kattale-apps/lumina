@@ -60,7 +60,7 @@ function CustomerFrame({ children, signedIn }: { children: ReactNode; signedIn?:
         </header>
         <DraftNotice />
         {signedIn ? (
-          <nav className="customer-nav" aria-label="Customer">
+          <nav className="customer-nav" aria-label={t("customer.nav")}>
             {TABS.map((tab) => (
               <Link key={tab.href} href={tab.href} className={path === tab.href ? "customer-tab customer-tab-on" : "customer-tab"} aria-current={path === tab.href ? "page" : undefined}>
                 {t(tab.label)}

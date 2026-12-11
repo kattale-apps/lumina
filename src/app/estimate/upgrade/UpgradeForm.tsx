@@ -370,7 +370,7 @@ export function UpgradeForm({
         </label>
         {f.hasInverter ? (
           <>
-            <Num id="up-inv-w" glow={glow} required label={t("upgradeForm.power")} unit="W" value={f.inverterW} onChange={(v) => set("inverterW", v)} placeholder="e.g. 3000"
+            <Num id="up-inv-w" glow={glow} required label={t("upgradeForm.power")} unit="W" value={f.inverterW} onChange={(v) => set("inverterW", v)} placeholder={t("common.eg", { value: "3000" })}
               hint={t("upgradeForm.inverterPowerHint")} />
             <label className="check-row" htmlFor="up-inv-solar">
               <input id="up-inv-solar" type="checkbox" checked={f.inverterHasSolar} onChange={(e) => set("inverterHasSolar", e.target.checked)} />
@@ -410,8 +410,8 @@ export function UpgradeForm({
               ))}
             </div>
             <div className="upgrade-grid">
-              <Num id="up-ctl-a" glow={glow} required label={t("upgradeForm.ratedCurrent")} unit="A" value={f.controllerA} onChange={(v) => set("controllerA", v)} placeholder="e.g. 60" />
-              <Num id="up-ctl-v" label={t("upgradeForm.maxSolarVoltage")} unit="V" value={f.controllerPvVoltage} onChange={(v) => set("controllerPvVoltage", v)} placeholder="e.g. 150" />
+              <Num id="up-ctl-a" glow={glow} required label={t("upgradeForm.ratedCurrent")} unit="A" value={f.controllerA} onChange={(v) => set("controllerA", v)} placeholder={t("common.eg", { value: "60" })} />
+              <Num id="up-ctl-v" label={t("upgradeForm.maxSolarVoltage")} unit="V" value={f.controllerPvVoltage} onChange={(v) => set("controllerPvVoltage", v)} placeholder={t("common.eg", { value: "150" })} />
               <Num id="up-ctl-w" label={t("upgradeForm.maxSolarPower")} unit="W" value={f.controllerPvPowerW} onChange={(v) => set("controllerPvPowerW", v)} />
             </div>
             {renderPhotos?.("controller")}
@@ -429,7 +429,7 @@ export function UpgradeForm({
           <>
             <div className="upgrade-grid">
               <Num id="up-pv-n" glow={glow} required label={t("upgradeForm.panelCount")} value={f.panelCount} onChange={(v) => set("panelCount", v)} />
-              <Num id="up-pv-w" glow={glow} required label={t("upgradeForm.panelEach")} unit="W" value={f.panelWp} onChange={(v) => set("panelWp", v)} placeholder="e.g. 330" />
+              <Num id="up-pv-w" glow={glow} required label={t("upgradeForm.panelEach")} unit="W" value={f.panelWp} onChange={(v) => set("panelWp", v)} placeholder={t("common.eg", { value: "330" })} />
               <Num id="up-pv-s" label={t("upgradeForm.perString")} value={f.panelPerString} onChange={(v) => set("panelPerString", v)}
                 hint={t("upgradeForm.perStringHint")} />
             </div>
@@ -461,7 +461,7 @@ export function UpgradeForm({
                   <Chips label={t("upgradeForm.commonBatteryVoltages")} options={["12", "24", "48", "51.2"]} value={f.batteryV} onChange={(v) => set("batteryV", v)} />
                 </div>
               </div>
-              <Num id="up-bat-ah" glow={glow} required label={t("upgradeForm.capacityEach")} unit="Ah" value={f.batteryAh} onChange={(v) => set("batteryAh", v)} placeholder="e.g. 200" />
+              <Num id="up-bat-ah" glow={glow} required label={t("upgradeForm.capacityEach")} unit="Ah" value={f.batteryAh} onChange={(v) => set("batteryAh", v)} placeholder={t("common.eg", { value: "200" })} />
               <Num id="up-bat-age" label={t("upgradeForm.age")} unit={t("upgradeForm.years")} value={f.batteryAge} onChange={(v) => set("batteryAge", v)} />
             </div>
             <p className="field-label" id="up-chem">{t("upgradeForm.batteryType")}</p>
@@ -490,13 +490,13 @@ export function UpgradeForm({
         </div>
         {f.goals.includes("battery") ? (
           <div className="upgrade-grid">
-            <Num id="up-need-h" label={t("upgradeForm.backupHours")} unit="h" value={f.backupHours} onChange={(v) => set("backupHours", v)} placeholder="e.g. 8" />
-            <Num id="up-need-w" label={t("upgradeForm.backupLoad")} unit="W" value={f.backupLoadW} onChange={(v) => set("backupLoadW", v)} placeholder="e.g. 500"
+            <Num id="up-need-h" label={t("upgradeForm.backupHours")} unit="h" value={f.backupHours} onChange={(v) => set("backupHours", v)} placeholder={t("common.eg", { value: "8" })} />
+            <Num id="up-need-w" label={t("upgradeForm.backupLoad")} unit="W" value={f.backupLoadW} onChange={(v) => set("backupLoadW", v)} placeholder={t("common.eg", { value: "500" })}
               hint={t("upgradeForm.backupLoadHint")} />
           </div>
         ) : null}
         {f.goals.includes("panels") ? (
-          <Num id="up-need-kwh" label={t("upgradeForm.dailyKwh")} unit="kWh" value={f.dailyKwh} onChange={(v) => set("dailyKwh", v)} placeholder="e.g. 8"
+          <Num id="up-need-kwh" label={t("upgradeForm.dailyKwh")} unit="kWh" value={f.dailyKwh} onChange={(v) => set("dailyKwh", v)} placeholder={t("common.eg", { value: "8" })}
             hint={t("upgradeForm.dailyKwhHint")} />
         ) : null}
         {f.goals.includes("repair") ? (
@@ -534,7 +534,7 @@ export function UpgradeForm({
           </div>
         ) : null}
         {f.goals.includes("inverter") ? (
-          <Num id="up-need-peak" label={t("upgradeForm.peak")} unit="W" value={f.peakLoadW} onChange={(v) => set("peakLoadW", v)} placeholder="e.g. 3500"
+          <Num id="up-need-peak" label={t("upgradeForm.peak")} unit="W" value={f.peakLoadW} onChange={(v) => set("peakLoadW", v)} placeholder={t("common.eg", { value: "3500" })}
             hint={t("upgradeForm.peakHint")} />
         ) : null}
       </section>

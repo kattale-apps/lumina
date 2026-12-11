@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PUBLIC_APK, PUBLIC_SITE } from "@/lib/site";
+import { Rich, useT } from "@/lib/i18n";
 
 const DISMISS_KEY = "solar-switch-update-dismissed";
 
@@ -57,6 +58,7 @@ async function withPlugin<T>(call: (p: AppUpdatePlugin) => Promise<T>): Promise<
  * Shown only inside the app, and only when the installed version really is older.
  */
 export function AppUpdateNotice() {
+  const t = useT();
   const [update, setUpdate] = useState<{ name: string; url: string; code: number; reinstall: boolean; inApp: boolean } | null>(null);
   const [status, setStatus] = useState<"idle" | "downloading" | "installing" | "failed">("idle");
   const [percent, setPercent] = useState(0);
@@ -118,7 +120,7 @@ export function AppUpdateNotice() {
       await withPlugin((p) => p.install({ url: update.url }));
       setStatus("installing");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The download did not finish.");
+      setError(e instanceof Error ? e.message : t("update.downloadFailed"));
       setStatus("failed");
     } finally {
       void listener?.remove();
@@ -134,48 +136,48 @@ export function AppUpdateNotice() {
     return (
       <aside className="app-update-notice app-update-reinstall" role="status" aria-live="polite">
         <div>
-          <strong>New Solar Switch app: a one-time fresh install</strong>
-          <span>Version {update.name} is signed for release, so it installs fresh instead of updating. Your account and records are safe; you just sign in again.</span>
+          <strong>{t("update.reinstallTitle")}</strong>
+          <span>{t("update.reinstallText", { version: update.name })}</span>
           <ol className="app-update-steps">
-            <li>Tap <b>Download</b>. If Chrome says &ldquo;File might be harmful&rdquo;, tap <b>Download anyway</b>: it says that about every app not from the Play Store.</li>
-            <li>Uninstall this app: press and hold the Solar Switch icon, then <b>Uninstall</b>.</li>
-            <li>Open <b>Solar-Switch.apk</b> from your downloads and tap <b>Install</b>. If Play Protect says &ldquo;App scan recommended&rdquo;, tap <b>Scan app</b>, then <b>Install</b>.</li>
+            <li><Rich text={t("update.reinstallStep1")} /></li>
+            <li><Rich text={t("update.reinstallStep2")} /></li>
+            <li><Rich text={t("update.reinstallStep3")} /></li>
           </ol>
         </div>
         <div className="app-update-actions">
-          <button type="button" className="button button-small" onClick={openInBrowser}>Download</button>
-          <button type="button" className="button button-small button-secondary" onClick={later}>Later</button>
+          <button type="button" className="button button-small" onClick={openInBrowser}>{t("update.download")}</button>
+          <button type="button" className="button button-small button-secondary" onClick={later}>{t("update.later")}</button>
         </div>
       </aside>
     );
   }
 
   let message = update.inApp
-    ? `Version ${update.name} is ready with the latest features and app logo.`
-    : `Version ${update.name} is ready. Tap Update app to download it. If Chrome says "File might be harmful", tap Download anyway (it says that about every app not from the Play Store), then open Solar-Switch.apk and tap Update. If Play Protect says "App scan recommended", tap Scan app, then Update.`;
-  if (status === "downloading") message = `Downloading the update… ${percent}%`;
-  if (status === "installing") message = "Tap Update on the Android screen. If Android asks, allow Solar Switch to install apps, then go back. If Google Play Protect says \"App scan recommended\", tap Scan app, then Install: it is shown for apps not from the Play Store.";
-  if (status === "failed") message = `${error} You can download it in your browser instead.`;
+    ? t("update.readyInApp", { version: update.name })
+    : t("update.readyApk", { version: update.name });
+  if (status === "downloading") message = t("update.downloadingPercent", { percent });
+  if (status === "installing") message = t("update.installing");
+  if (status === "failed") message = t("update.failed", { error: error ?? "" });
 
   return (
     <aside className="app-update-notice" role="status" aria-live="polite">
       <div>
-        <strong>Update available</strong>
+        <strong>{t("update.title")}</strong>
         <span>{message}</span>
       </div>
       <div className="app-update-actions">
         {status === "failed" ? (
-          <button type="button" className="button button-small" onClick={openInBrowser}>Open in browser</button>
+          <button type="button" className="button button-small" onClick={openInBrowser}>{t("update.openBrowser")}</button>
         ) : (
           <button
             type="button"
             className="button button-small"
             disabled={status === "downloading"}
             onClick={() => void install()}
-          >{status === "installing" ? "Install again" : status === "downloading" ? "Downloading…" : "Update app"}</button>
+          >{status === "installing" ? t("update.installAgain") : status === "downloading" ? t("update.downloading") : t("update.updateApp")}</button>
         )}
         {status === "idle" ? (
-          <button type="button" className="button button-small button-secondary" onClick={later}>Later</button>
+          <button type="button" className="button button-small button-secondary" onClick={later}>{t("update.later")}</button>
         ) : null}
       </div>
     </aside>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { useT } from "@/lib/i18n";
 
 const KEY = "solar-switch-nav";
 const MAX = 30;
@@ -37,6 +38,7 @@ export function parentOf(path: string) {
  * to the page one level up instead, so it never takes you out of the app.
  */
 export function BackButton() {
+  const t = useT();
   const path = usePathname() ?? "/dashboard";
   const router = useRouter();
   const [previous, setPrevious] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export function BackButton() {
         className="back-button"
         onClick={() => (previous ? router.back() : router.push(parentOf(path)))}
       >
-        <span aria-hidden="true">←</span> Back
+        <span aria-hidden="true">←</span> {t("common.back")}
       </button>
     </div>
   );

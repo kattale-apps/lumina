@@ -70,10 +70,15 @@ function Certificate({ code }: { code: string }) {
   );
 }
 
+function Unavailable() {
+  const t = useT();
+  return <p>{t("verify.unavailable")}</p>;
+}
+
 export default function VerifyPage() {
   const params = useParams<{ code: string }>();
   if (!process.env.NEXT_PUBLIC_CONVEX_URL) {
-    return <Shell><p>Verification is not available right now.</p></Shell>;
+    return <Shell><Unavailable /></Shell>;
   }
   return (
     <Shell>

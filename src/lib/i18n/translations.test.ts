@@ -35,6 +35,12 @@ describe("screen text translations", () => {
       }
       expect(problems).toEqual([]);
     });
+
+    test(`${lang}: every screen text is translated (none falls back to English)`, () => {
+      const bundle = BUNDLES[lang] ?? {};
+      const missing = (Object.keys(en) as MessageKey[]).filter((key) => !(key in bundle));
+      expect(missing).toEqual([]);
+    });
   }
 });
 

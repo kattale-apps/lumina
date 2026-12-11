@@ -11,7 +11,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { rememberPendingRequest } from "../../../lib/pendingRequests";
 import { AppUpdateNeeded, savePdf } from "../../../lib/savePdf";
 import { describeNeeds, describeSystem, type ExistingSystem, type UpgradeNeeds } from "./describe";
-import { blankUpgradeForm, PHOTO_PART_LABEL, stepProblem, toPayload, UpgradeForm } from "./UpgradeForm";
+import { blankUpgradeForm, stepProblem, toPayload, UpgradeForm } from "./UpgradeForm";
 import { NameplatePhotos, usePhotoSet } from "@/components/NameplatePhotos";
 import { StepButtons, StepProgress, useGoBack } from "@/components/StepNav";
 import { PublicShell } from "@/components/PublicShell";
@@ -305,7 +305,7 @@ function UpgradeCheck() {
           setState={setForm}
           audience="public"
           step={step}
-          renderPhotos={(part) => <NameplatePhotos set={photos} photoKey={part} part={part} label={PHOTO_PART_LABEL[part]} />}
+          renderPhotos={(part) => <NameplatePhotos set={photos} photoKey={part} part={part} label={t(`photos.part.${part}`)} />}
         />
         {error ? <p className="auth-message" role="alert">{error}</p> : null}
         <StepButtons

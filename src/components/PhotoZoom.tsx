@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useT } from "@/lib/i18n";
 
 /**
  * A photo filling the screen, to look at closely: pinch or double-tap to zoom (or the + and −
@@ -8,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
  * rather than stretched, so the browser draws it from the original file and it stays sharp.
  */
 export function PhotoZoom({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -105,10 +107,10 @@ export function PhotoZoom({ src, alt, onClose }: { src: string; alt: string; onC
         />
       </div>
       <div className="photo-zoom-controls">
-        <button type="button" aria-label="Zoom out" onClick={() => zoomTo(scale / 1.5)} disabled={scale <= 1}>−</button>
+        <button type="button" aria-label={t("zoom.out")} onClick={() => zoomTo(scale / 1.5)} disabled={scale <= 1}>−</button>
         <span>{Math.round(scale * 100)}%</span>
-        <button type="button" aria-label="Zoom in" onClick={() => zoomTo(scale * 1.5)} disabled={scale >= 6}>+</button>
-        <button type="button" aria-label="Close" onClick={onClose}>×</button>
+        <button type="button" aria-label={t("zoom.in")} onClick={() => zoomTo(scale * 1.5)} disabled={scale >= 6}>+</button>
+        <button type="button" aria-label={t("common.close")} onClick={onClose}>×</button>
       </div>
     </div>
   );

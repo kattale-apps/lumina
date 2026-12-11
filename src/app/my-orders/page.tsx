@@ -182,12 +182,13 @@ function MyOrders() {
 }
 
 export default function MyOrdersPage() {
+  const t = useT();
   if (!process.env.NEXT_PUBLIC_CONVEX_URL) {
     return (
       <main className="auth-shell">
         <section className="auth-card">
-          <h1>Unavailable</h1>
-          <p>Please try again later.</p>
+          <h1>{t("common.unavailable")}</h1>
+          <p>{t("common.tryLater")}</p>
         </section>
       </main>
     );

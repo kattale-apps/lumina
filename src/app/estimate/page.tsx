@@ -500,15 +500,15 @@ function Estimator() {
         </section>
 
         <section className="step step-3" aria-labelledby="q3" hidden={step !== 3}>
-          <h2 id="q3"><span className="step-num">3</span> How much money do you spend on Yaka? <span className="step-optional">{t("common.optional")}</span></h2>
-          <p className="hint">Enter what you spend and how often, paste Yaka/UEDCL token messages, or choose "I don't know". We work out the units for you.</p>
+          <h2 id="q3"><span className="step-num">3</span> {t("estimate.yakaTitle")} <span className="step-optional">{t("common.optional")}</span></h2>
+          <p className="hint">{t("estimate.yakaHint")}</p>
           <div className="yaka-options">
-            <label htmlFor="yaka-money">Amount ({currency})</label>
+            <label htmlFor="yaka-money">{t("estimate.yakaAmount", { currency })}</label>
             <input
               id="yaka-money"
               type="text"
               inputMode="numeric"
-              placeholder="For example 50,000"
+              placeholder={t("estimate.yakaPlaceholder")}
               value={yakaMoney}
               disabled={yakaUnknown}
               onChange={(e) => {
@@ -517,8 +517,8 @@ function Estimator() {
                 setYakaUnknown(false);
               }}
             />
-            <div className="quick-row" role="radiogroup" aria-label="Yaka usage period">
-              {([["Daily", "daily"], ["Weekly", "weekly"], ["Monthly", "monthly"]] as const).map(([label, value]) => (
+            <div className="quick-row" role="radiogroup" aria-label={t("estimate.yakaPeriod")}>
+              {(["daily", "weekly", "monthly"] as const).map((value) => (
                 <button
                   type="button"
                   role="radio"
@@ -527,13 +527,12 @@ function Estimator() {
                   className={`chip ${yakaPeriod === value && !yakaUnknown ? "chip-on" : ""}`}
                   disabled={yakaUnknown}
                   onClick={() => { setYakaPeriod(value); setYakaUnknown(false); }}
-                >{label}</button>
+                >{t(`estimate.period.${value}`)}</button>
               ))}
             </div>
             {yakaUnits > 0 ? (
               <p className="yaka-units" role="status">
-                ≈ <strong>{yakaUnits.toLocaleString("en-US")} units</strong> of Yaka a {yakaPeriod === "daily" ? "day" : yakaPeriod === "weekly" ? "week" : "month"}
-                {" "}(at about {currency} {Math.round(yakaRate).toLocaleString("en-US")} per unit)
+                <Rich text={t(`estimate.yakaUnits.${yakaPeriod}`, { units: yakaUnits.toLocaleString("en-US"), currency, rate: Math.round(yakaRate).toLocaleString("en-US") })} />
               </p>
             ) : null}
             <button
@@ -543,12 +542,12 @@ function Estimator() {
               onClick={() => { setYakaUnknown((value) => !value); if (!yakaUnknown) setYakaMoney(""); }}
             >
               <span className="dont-know-box" aria-hidden="true">{yakaUnknown ? "✓" : ""}</span>
-              I don't know
+              {t("estimate.dontKnow")}
             </button>
             {yakaUnknown ? <p className="dont-know-note" role="status">✓ {t("estimate.dontKnowOn")}</p> : null}
           </div>
           <div className="yaka-paste">
-            <p className="hint"><strong>Or paste Yaka/UEDCL token messages</strong></p>
+            <p className="hint"><strong>{t("estimate.yakaPaste")}</strong></p>
           </div>
           <SmsImport
             guide={step === 3}
