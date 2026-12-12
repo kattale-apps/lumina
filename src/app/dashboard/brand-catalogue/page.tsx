@@ -966,7 +966,7 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
       <h2>{data.admin ? "Brand catalogue" : "My products, stock & costs"}</h2>
       <p className="hint">
         {data.brands
-          ? <>Your brands: <strong>{data.brands.length ? data.brands.join(", ") : data.role === "distributor" ? "none yet: choose them below" : "none yet: ask the super admin to give you your brands"}</strong>. </>
+          ? <>Your brands: <strong>{data.brands.length ? data.brands.join(", ") : data.role === "distributor" || data.role === "reseller" ? "none yet: choose them below" : "none yet: ask the super admin to give you your brands"}</strong>. </>
           : "Every brand. "}
         {!data.editsDetails
           ? "Your brands' items, as their brand managers set them up. Tick Only items I supply to see what you carry; for each item you have, give your distribution price, how many pieces and where."
@@ -978,7 +978,7 @@ function BrandCatalogue({ tenantId }: { tenantId: Id<"tenants"> }) {
       {data.supplier && data.supplier.name !== null ? (
         <p className="hint">You enter cost prices and stock for {data.supplier.name}, at their warehouses and shops.</p>
       ) : null}
-      {data.role === "distributor" ? <MyBrands tenantId={tenantId} /> : null}
+      {data.role === "distributor" || data.role === "reseller" ? <MyBrands tenantId={tenantId} /> : null}
       {data.role === "super_admin" || data.role === "brand_manager" ? <BrandLogos tenantId={tenantId} admin={data.role === "super_admin"} /> : null}
       {data.editsDetails ? (
         <div className="record-actions">

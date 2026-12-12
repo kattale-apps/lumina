@@ -38,6 +38,8 @@ const RULES: [string, ActivityCategory][] = [
   ["whatsapp.", "sales"],
   ["sales_document.", "sales"],
   ["shopOrder.", "sales"],
+  ["sourceOrder.", "sales"],
+  ["sourcing.margin_set", "products"],
   ["order.", "sales"],
   ["installation.", "sales"],
   ["commission.", "sales"],

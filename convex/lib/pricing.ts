@@ -52,6 +52,8 @@ export async function unitCost(ctx: QueryCtx, product: Doc<"products">, now = Da
       .withIndex("by_user_tenant", (q) => q.eq("userId", c.supplierUserId).eq("tenantId", product.tenantId))
       .unique();
     if (!m || m.status !== "active" || !isSupplierRole(m.role)) continue;
+    // A reseller's cost is for fulfilment only: it never sets the public shop price.
+    if (m.role === "reseller") continue;
     if (!best || c.amountMinor < best.amountMinor) best = c;
   }
   if (best) {

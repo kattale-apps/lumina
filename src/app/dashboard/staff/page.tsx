@@ -48,7 +48,7 @@ function RoleSelect({
 
 /** Who someone in a role can report to: sales agents to a sales manager or a team lead; sales managers and technicians to a team lead (brand manager or distributor). */
 function managerChoices(role: string, staff: StaffRow[] | undefined) {
-  const wanted = role === "sales_agent" ? ["sales_manager", "brand_manager", "distributor"] : role === "sales_manager" || role === "technician" ? ["brand_manager", "distributor"] : [];
+  const wanted = role === "sales_agent" ? ["sales_manager", "brand_manager", "distributor", "reseller"] : role === "sales_manager" || role === "technician" ? ["brand_manager", "distributor", "reseller"] : [];
   return (staff ?? []).filter((p) => p.status === "active" && wanted.includes(p.role));
 }
 
@@ -186,7 +186,7 @@ function BrandAccess({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // Brand managers and distributors may bring a brand that has no products in the catalogue yet.
-  const supplier = person.role === "brand_manager" || person.role === "distributor";
+  const supplier = person.role === "brand_manager" || person.role === "distributor" || person.role === "reseller";
   const brandKeyOf = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
   const extra = picked.filter((k) => !choices.some((c) => c.key === k));
   if (!person.brands) return null;
@@ -338,7 +338,7 @@ function StaffList({ tenantId, context }: { tenantId: Id<"tenants">; context: Te
               </span>
               <span className="record-meta">{person.email}</span>
               <span className="record-meta">{ROLE_LABELS[person.role] ?? person.role}</span>
-              {person.role === "sales_manager" || person.role === "brand_manager" || person.role === "distributor" ? (
+              {person.role === "sales_manager" || person.role === "brand_manager" || person.role === "distributor" || person.role === "reseller" ? (
                 <span className="record-meta">
                   Team: {staff.filter((p) => p.managerUserId === person.userId).map((p) => p.displayName).join(", ") || "nobody yet"}
                 </span>
@@ -374,7 +374,7 @@ function StaffList({ tenantId, context }: { tenantId: Id<"tenants">; context: Te
               {person.brands && brandChoices ? (
                 <BrandAccess
                   person={person}
-                  manager={staff.find((m) => m.userId === person.managerUserId && (m.role === "sales_manager" || m.role === "brand_manager" || m.role === "distributor")) ?? null}
+                  manager={staff.find((m) => m.userId === person.managerUserId && (m.role === "sales_manager" || m.role === "brand_manager" || m.role === "distributor" || m.role === "reseller")) ?? null}
                   choices={brandChoices.brands}
                   defaultBrands={brandChoices.defaultBrands}
                   onSave={async (brands) => { await setBrands({ membershipId: person.membershipId, brands }); }}
@@ -457,7 +457,7 @@ function StaffScreens({ tenantId }: { tenantId: Id<"tenants"> }) {
 export default function StaffPage() {
   return (
     <ConfiguredOnly>
-      <CompanyPage title="Staff & roles" allowedRoles={["super_admin", "brand_manager", "distributor"]}>
+      <CompanyPage title="Staff & roles" allowedRoles={["super_admin", "brand_manager", "distributor", "reseller"]}>
         {(company) => <StaffScreens tenantId={company.tenantId} />}
       </CompanyPage>
     </ConfiguredOnly>

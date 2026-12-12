@@ -17,7 +17,8 @@ import { requesterAccount } from "./lib/requester";
 import { orderStatusChanged, recordReferral } from "./lib/referral";
 import { activeSupportFor } from "./support";
 import { hiddenShopBrands, shownInShop } from "./shopBrands";
-import { offerBook } from "./suppliers";
+import { offerBook, type Offer } from "./suppliers";
+import { rankSourceOffers, type SourceTier } from "./lib/sourcing";
 
 const MAX_LISTED = 3000;
 // Prices and photos are looked up for one page of cards (plus the basket) at a time.
@@ -469,7 +470,7 @@ export function orderNumber(order: Doc<"shopOrders">) {
   return order.number ?? `SO-${String(order._id).slice(-6).toUpperCase()}`;
 }
 
-async function nextOrderNumber(ctx: MutationCtx, tenantId: Id<"tenants">) {
+export async function nextOrderNumber(ctx: MutationCtx, tenantId: Id<"tenants">) {
   const seq = await ctx.db
     .query("numberSequences")
     .withIndex("by_tenant_key", (q) => q.eq("tenantId", tenantId).eq("key", "shop_order"))
@@ -606,6 +607,10 @@ export const listOrders = query({
         number: orderNumber(o),
         createdAt: o.createdAt,
         status: o.status,
+        // A reseller buying at the source price: paid up front before it is assigned.
+        source: o.kind === "source"
+          ? { reseller: o.resellerUserId ? await nameOf(o.resellerUserId) : o.customerName, paid: o.payment?.status === "paid", reference: o.payment?.reference ?? null }
+          : null,
         originator: {
           kind: byStaff ? ("staff" as const) : account ? ("customer" as const) : ("guest" as const),
           name: o.customerName,
@@ -636,24 +641,44 @@ export const orderOptions = query({
     const { tenant } = await requireOrderAdmin(ctx, args.tenantId);
     const order = await loadOrder(ctx, args.tenantId, args.orderId);
     const offersFor = await offerBook(ctx, tenant);
+    const sourceOrder = order.kind === "source";
     const lines = [];
     for (const i of order.items) {
       const product = await ctx.db.get(i.productId);
       const offers = product ? await offersFor(product) : [];
+      // A reseller's order goes to the brand manager first, then distributors, then other resellers.
+      const ranked = sourceOrder
+        ? rankSourceOffers(offers, { quantity: i.quantity, deliveryLocation: order.deliveryLocation, resellerUserId: order.resellerUserId ?? null })
+        : null;
+      const list: (Offer & { tier?: SourceTier })[] = ranked ? ranked.ranked : offers;
       lines.push({
         productId: i.productId,
-        options: offers.map((o) => ({
+        options: list.map((o) => ({
           ...o,
           // Margin per piece at the customer's price, when the cost is in the order's currency.
           marginMinor: o.costMinor !== null && o.currency === order.currency ? i.unitPriceMinor - o.costMinor : null,
           // In stock with no count given: taken as enough.
-          enough: o.onHand >= i.quantity || o.uncounted
+          enough: o.onHand >= i.quantity || o.uncounted,
+          tier: o.tier ?? null,
+          suggested: ranked ? ranked.suggestedUserId !== undefined && ranked.suggestedUserId === o.supplierUserId : false
         }))
       });
     }
-    return { currency: order.currency, exponent: currencyExponent(order.currency), lines };
+    return {
+      currency: order.currency,
+      exponent: currencyExponent(order.currency),
+      source: sourceOrder ? { paid: order.payment?.status === "paid" } : null,
+      lines
+    };
   }
 });
+
+/** A reseller's (source) order is paid up front: nothing is assigned until it is. */
+function requirePaidSource(order: Doc<"shopOrders">) {
+  if (order.kind === "source" && order.payment?.status !== "paid") {
+    throw new ConvexError("This reseller order is awaiting payment. Mark it paid first.");
+  }
+}
 
 function lineIndex(order: Doc<"shopOrders">, productId: Id<"products">) {
   const index = order.items.findIndex((i) => i.productId === productId);
@@ -679,6 +704,10 @@ export const chooseSource = mutation({
   handler: async (ctx, args) => {
     const { profile, tenant } = await requireOrderAdmin(ctx, args.tenantId);
     const order = await loadOrder(ctx, args.tenantId, args.orderId);
+    if (args.source !== null) requirePaidSource(order);
+    if (args.source?.supplierUserId && order.kind === "source" && args.source.supplierUserId === order.resellerUserId) {
+      throw new ConvexError("A reseller's order can't be supplied from their own stock.");
+    }
     const index = lineIndex(order, args.productId);
     const items = [...order.items];
     const line = items[index];
@@ -737,6 +766,7 @@ export const assignItems = mutation({
   handler: async (ctx, args) => {
     const { profile } = await requireOrderAdmin(ctx, args.tenantId);
     const order = await loadOrder(ctx, args.tenantId, args.orderId);
+    if (args.userId) requirePaidSource(order);
     let handlerName = "nobody";
     if (args.userId) {
       const userId = args.userId;

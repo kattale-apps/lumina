@@ -117,7 +117,7 @@ export async function catalogueEditScope(ctx: Ctx, membership: Doc<"memberships"
 export async function editsProductDetails(ctx: Ctx, membership: Doc<"memberships">) {
   if ((CATALOGUE_ADMINS as readonly string[]).includes(membership.role)) return true;
   if (membership.role === "brand_manager") return true;
-  if (membership.role === "distributor") return false;
+  if (membership.role === "distributor" || membership.role === "reseller") return false;
   if (!membership.canEditCatalogue) return false;
   return (await brandManagerAbove(ctx, membership))?.role === "brand_manager";
 }

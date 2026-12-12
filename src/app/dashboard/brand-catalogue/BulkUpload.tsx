@@ -186,7 +186,7 @@ export function BulkUpload({ tenantId, data }: { tenantId: Id<"tenants">; data: 
               <option value="">No cost prices in this sheet</option>
               {costSuppliers?.map((c) => (
                 <option key={c.userId} value={c.userId}>
-                  {c.name} · {c.role === "brand_manager" ? "Brand manager" : "Distributor"}{c.brands.length ? ` (${c.brands.join(", ")})` : ""}
+                  {c.name} · {c.role === "brand_manager" ? "Brand manager" : c.role === "reseller" ? "Reseller" : "Distributor"}{c.brands.length ? ` (${c.brands.join(", ")})` : ""}
                 </option>
               ))}
             </select>

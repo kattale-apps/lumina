@@ -376,7 +376,7 @@ async function catalogueBrands(ctx: QueryCtx, tenantId: Id<"tenants">) {
 export const myBrandChoices = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    const { membership } = await requireTenantMembership(ctx, args.tenantId, ["distributor"]);
+    const { membership } = await requireTenantMembership(ctx, args.tenantId, ["distributor", "reseller"]);
     // Inactive brands (out of the shop) are not offered to distributors.
     const inactive = await hiddenShopBrands(ctx, args.tenantId);
     return { chosen: membership.allowedBrands ?? [], brands: (await catalogueBrands(ctx, args.tenantId)).filter((b) => !inactive.has(b.key)) };
@@ -390,7 +390,7 @@ export const myBrandChoices = query({
 export const setMyBrands = mutation({
   args: { tenantId: v.id("tenants"), brands: v.array(v.string()) },
   handler: async (ctx, args) => {
-    const { membership, profile } = await requireTenantMembership(ctx, args.tenantId, ["distributor"]);
+    const { membership, profile } = await requireTenantMembership(ctx, args.tenantId, ["distributor", "reseller"]);
     const known = new Set((await catalogueBrands(ctx, args.tenantId)).map((b) => b.key));
     const next = [...new Set(args.brands.map(brandKey).filter(Boolean))].sort();
     if (next.length === 0) throw new ConvexError("Choose at least one brand.");
@@ -464,8 +464,8 @@ export const setBrands = mutation({
     if (target.role === "brand_manager" && args.brands === null) {
       throw new ConvexError("Choose the brands this brand manager runs.");
     }
-    if (target.role === "distributor" && args.brands === null) {
-      throw new ConvexError("Choose the brands this distributor supplies.");
+    if ((target.role === "distributor" || target.role === "reseller") && args.brands === null) {
+      throw new ConvexError(`Choose the brands this ${target.role} supplies.`);
     }
     let next: string[] | undefined;
     if (args.brands !== null) {

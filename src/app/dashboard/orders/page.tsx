@@ -98,7 +98,15 @@ function CostOptions({ tenantId, order }: { tenantId: Id<"tenants">; order: Admi
   return (
     <div className="panel-form">
       <h4>Cost comparison</h4>
-      <p className="hint">Cheapest first. Margin is per piece at the price the customer was given. Choosing a supplier also gives them the item to handle, unless someone has it.</p>
+      {options.source ? (
+        <p className="hint">
+          Reseller order: suppliers in fulfilment order, brand manager first, then distributors, then other resellers (cheapest, then nearest, within each).
+          The suggested one is the first with enough stock. Margin is per piece at the source price the reseller paid.
+          {options.source.paid ? "" : " Mark the order paid before choosing anyone."}
+        </p>
+      ) : (
+        <p className="hint">Cheapest first. Margin is per piece at the price the customer was given. Choosing a supplier also gives them the item to handle, unless someone has it.</p>
+      )}
       {error ? <p className="auth-message" role="alert">{error}</p> : null}
       {order.items.map((item) => {
         const line = options.lines.find((l) => l.productId === item.productId);
@@ -117,8 +125,10 @@ function CostOptions({ tenantId, order }: { tenantId: Id<"tenants">; order: Admi
                         <li key={o.supplierUserId ?? "company"} className={chosen ? "offer-card offer-chosen" : "offer-card"}>
                           <span className="offer-who">
                             {o.name}
-                            <span className="muted"> · {o.role ? ROLE_LABELS[o.role] ?? o.role : "Company"}</span>
-                            {index === 0 && o.costMinor !== null ? <span className="pill pill-ok"> cheapest</span> : null}
+                            <span className="muted"> · {o.tier ? `${o.tier} · ` : ""}{o.role ? ROLE_LABELS[o.role] ?? o.role : "Company"}</span>
+                            {o.suggested ? <span className="pill pill-ok"> suggested</span> : null}
+                            {!options.source && index === 0 && o.costMinor !== null ? <span className="pill pill-ok"> cheapest</span> : null}
+                            {o.marginMinor !== null && o.marginMinor < 0 ? <span className="pill pill-warn"> loses money</span> : null}
                           </span>
                           <span className="offer-figures">
                             <span>Distribution price <strong>{o.costMinor !== null && o.currency ? money(o.costMinor, o.currency, options.exponent) : "not given"}</strong></span>
@@ -179,6 +189,7 @@ function AdminOrders({ tenantId, orders }: { tenantId: Id<"tenants">; orders: Ad
   const staffAll = useQuery(api.staff.listStaff, { tenantId });
   const assign = useMutation(api.shop.assignItems);
   const setStatus = useMutation(api.shop.setOrderStatus);
+  const setPaid = useMutation(api.sourcing.setPaid);
   const { error, run } = useRun();
   const [filter, setFilter] = useState<Filter>("open");
   const [comparing, setComparing] = useState<string | null>(null);
@@ -214,9 +225,13 @@ function AdminOrders({ tenantId, orders }: { tenantId: Id<"tenants">; orders: Ad
                   <span className="record-title">
                     {o.number} · {o.originator.name} · <a href={`tel:${o.originator.phone}`}>{o.originator.phone}</a>{" "}
                     <span className={o.status === "new" ? "pill pill-warn" : "pill pill-info"}>{STATUS_LABEL[o.status]}</span>
+                    {o.source ? <span className="pill pill-info"> Reseller</span> : null}
+                    {o.source ? <span className={o.source.paid ? "pill pill-ok" : "pill pill-warn"}> {o.source.paid ? "Paid" : "Awaiting payment"}</span> : null}
                   </span>
                   <span className="record-meta">
-                    {o.originator.kind === "customer"
+                    {o.source
+                      ? `Reseller ${o.source.reseller} buying at the source price${o.source.reference ? ` · payment ref ${o.source.reference}` : ""}`
+                      : o.originator.kind === "customer"
                       ? `Customer account${o.originator.email ? ` · ${o.originator.email}` : ""}`
                       : o.originator.kind === "staff"
                         ? `Placed by ${o.originator.staffName} (staff) for the customer`
@@ -231,7 +246,7 @@ function AdminOrders({ tenantId, orders }: { tenantId: Id<"tenants">; orders: Ad
                         <li key={i.productId} className="order-item">
                           <span className="order-item-name"><strong>{i.quantity} × {i.name}</strong> <span className="muted">{i.brand} · {i.sku}</span></span>
                           <span className="offer-figures">
-                            <span>Shop price <strong>{money(i.unitPriceMinor * i.quantity, o.currency, o.exponent)}</strong></span>
+                            <span>{o.source ? "Source price" : "Shop price"} <strong>{money(i.unitPriceMinor * i.quantity, o.currency, o.exponent)}</strong></span>
                             <span>
                               Cost{" "}
                               <strong>
@@ -278,6 +293,20 @@ function AdminOrders({ tenantId, orders }: { tenantId: Id<"tenants">; orders: Ad
                     <option value="">Give every item to…</option>
                     {staff.map((p) => <option key={p.userId} value={p.userId}>{p.displayName} · {ROLE_LABELS[p.role] ?? p.role}</option>)}
                   </select>
+                  {o.source && o.status !== "cancelled" ? (
+                    <button
+                      className={o.source.paid ? "button button-small button-secondary" : "button button-small"}
+                      type="button"
+                      onClick={() => {
+                        if (o.source?.paid) {
+                          if (window.confirm(`Set ${o.number} back to awaiting payment?`)) run(() => setPaid({ tenantId, orderId: o.id, paid: false }));
+                          return;
+                        }
+                        const reference = window.prompt(`Payment received for ${o.number} (${money(o.totalMinor, o.currency, o.exponent)}). MicroPay reference, if any:`, "");
+                        if (reference !== null) run(() => setPaid({ tenantId, orderId: o.id, paid: true, reference }));
+                      }}
+                    >{o.source.paid ? "Undo paid" : "Mark paid"}</button>
+                  ) : null}
                   {o.status !== "confirmed" ? (
                     <button className="button button-small button-secondary" type="button" onClick={() => run(() => setStatus({ tenantId, orderId: o.id, status: "confirmed" }))}>Confirm</button>
                   ) : null}

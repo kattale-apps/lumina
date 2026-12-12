@@ -2437,3 +2437,9 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .photo-zoom-controls { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 12px; color: #fff; font-weight: 700; }
 .photo-zoom-controls button { min-width: 48px; min-height: 48px; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 24px; cursor: pointer; }
 .photo-zoom-controls button:disabled { opacity: 0.35; }
+
+/* Sourcing shop (resellers) */
+.source-grid { margin: 14px 0; padding: 0; list-style: none; }
+.source-card { display: grid; grid-template-rows: auto 1fr; gap: 10px; align-content: start; }
+.source-photo { width: 100%; height: 160px; object-fit: contain; background: white; border-radius: 10px; }
+.source-prices { margin: 8px 0; }

@@ -22,6 +22,10 @@ export const appRole = v.union(
   // A distributor or supplier: holds stock of one or more brands in their own warehouses or shops
   // and offers it to the app at their own cost price. The super admin sets the shop price.
   v.literal("distributor"),
+  // A reseller: supplies like a distributor (own brands, cost price, stock and warehouses, which the
+  // super admin can assign orders to) and also buys from the app at the source price in the
+  // Sourcing shop (convex/sourcing.ts). Their cost never sets the public shop price.
+  v.literal("reseller"),
   v.literal("inventory_admin"),
   v.literal("sales_manager"),
   v.literal("technician"),
@@ -238,6 +242,9 @@ export default defineSchema({
     defaultCurrency: v.string(),
     supportedCurrencies: v.array(v.string()),
     status: v.union(v.literal("active"), v.literal("suspended")),
+    // Added to the brand manager's distribution price to give resellers their source price
+    // (convex/sourcing.ts). Unset means 5%. Separate from the public shop's margin rules.
+    sourceMarginPercent: v.optional(v.number()),
     createdAt: v.number(),
     createdBy: v.string()
   })
@@ -1181,10 +1188,22 @@ export default defineSchema({
     claims: v.optional(v.array(v.object({ userId: v.id("userProfiles"), brands: v.array(v.string()), at: v.number() }))),
     // Order number shown to everyone handling it, e.g. "SO-2026-00012" (unset on the oldest orders).
     number: v.optional(v.string()),
+    // "source": a reseller buying at the source price in the Sourcing shop (convex/sourcing.ts).
+    kind: v.optional(v.literal("source")),
+    resellerUserId: v.optional(v.id("userProfiles")),
+    // Source orders are paid up front (MicroPay) before anything is assigned for fulfilment. Until
+    // MicroPay is connected, the super admin marks the payment received.
+    payment: v.optional(v.object({
+      status: v.union(v.literal("awaiting"), v.literal("paid")),
+      paidAt: v.optional(v.number()),
+      paidBy: v.optional(v.string()),
+      reference: v.optional(v.string())
+    })),
     createdAt: v.number(),
     updatedAt: v.number()
   })
     .index("by_tenant_time", ["tenantId", "createdAt"])
+    .index("by_reseller_time", ["resellerUserId", "createdAt"])
     .index("by_customer_time", ["customerAccountId", "createdAt"])
     .index("by_tenant_phone_time", ["tenantId", "customerPhone", "createdAt"]),
   // A brand's logo, shown on its shop buttons and store. Set by the super admin or the brand's manager.

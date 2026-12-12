@@ -38,7 +38,7 @@ export async function supplierFor(ctx: Ctx, membership: Doc<"memberships">) {
 async function requireSupplier(ctx: Ctx, tenantId: Id<"tenants">) {
   const access = await requireTenantMembership(ctx, tenantId);
   const supplier = await supplierFor(ctx, access.membership);
-  if (!supplier) throw new ConvexError("Only brand managers and distributors keep supplier stock and cost prices.");
+  if (!supplier) throw new ConvexError("Only brand managers, distributors and resellers keep supplier stock and cost prices.");
   return { ...access, supplier, scope: await scopeForMembership(ctx, access.membership) };
 }
 
@@ -391,7 +391,8 @@ export const supplyOverview = query({
       if (!categories.has(p.categoryId)) categories.set(p.categoryId, (await ctx.db.get(p.categoryId))?.name ?? "");
       const offers = await offersFor(p);
       const price = await productPrice(ctx, p);
-      const cheapest = offers.find((o) => o.costMinor !== null && o.currency === (price?.currency ?? tenant.defaultCurrency)) ?? null;
+      // The shop price comes from brand managers' and distributors' costs (never a reseller's).
+      const cheapest = offers.find((o) => o.role !== "reseller" && o.costMinor !== null && o.currency === (price?.currency ?? tenant.defaultCurrency)) ?? null;
       out.push({
         id: p._id,
         name: p.name,

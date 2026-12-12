@@ -10,9 +10,9 @@ import type { Doc } from "../_generated/dataModel";
  * directly under them) inherits those brands and can only be narrowed. Company sales managers and
  * agents outside a brand team see Lumina until brands are chosen; company technicians see all.
  */
-export const LIMITED_ROLES = ["brand_manager", "distributor", "sales_manager", "sales_agent", "technician"] as const;
+export const LIMITED_ROLES = ["brand_manager", "distributor", "reseller", "sales_manager", "sales_agent", "technician"] as const;
 /** Roles that supply products to the app: their own cost prices, stock and warehouses or shops. */
-export const SUPPLIER_ROLES = ["brand_manager", "distributor"] as const;
+export const SUPPLIER_ROLES = ["brand_manager", "distributor", "reseller"] as const;
 
 export function isSupplierRole(role: string) {
   return (SUPPLIER_ROLES as readonly string[]).includes(role);

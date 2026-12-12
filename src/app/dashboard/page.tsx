@@ -19,10 +19,11 @@ const REQUEST_HANDLERS = [...SALES, "technician", "inventory_admin"];
 
 /** Live sales tools on the home page, by role (the same rules as the menu). */
 function salesModules(role: Role) {
-  const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager" && role !== "distributor";
+  const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager" && role !== "distributor" && role !== "reseller";
   const brand = role === "brand_manager";
-  const supplier = brand || role === "distributor";
+  const supplier = brand || role === "distributor" || role === "reseller";
   return [
+    { href: "/dashboard/sourcing", title: "Sourcing shop", text: "Buy stock at the source price: the brand's distribution price plus our source margin", show: role === "reseller" },
     { href: "/dashboard/brand-catalogue", title: "My products, stock & costs", text: "Your warehouses and shops, stock, cost prices, photos, specs and spec sheets", show: supplier },
     { href: "/dashboard/supplier-prices", title: "Supplier prices", text: "Every supplier's cost, stock and location side by side; set the shop price", show: role === "super_admin" || role === "inventory_admin" },
     { href: "/dashboard/staff", title: "My team", text: "The sales managers, agents and technicians the super admin assigned to you", show: supplier },

@@ -19,6 +19,7 @@ export const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super administrator",
   brand_manager: "Brand manager",
   distributor: "Distributor / supplier",
+  reseller: "Reseller",
   inventory_admin: "Inventory & pricing administrator",
   sales_manager: "Sales manager",
   technician: "Technician",
@@ -29,6 +30,7 @@ export type Role =
   | "super_admin"
   | "brand_manager"
   | "distributor"
+  | "reseller"
   | "inventory_admin"
   | "sales_manager"
   | "technician"
@@ -96,8 +98,8 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen]);
   // Inventory administrators, brand managers and distributors do not work with the company's customer records.
-  const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager" && role !== "distributor";
-  const supplier = role === "brand_manager" || role === "distributor";
+  const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager" && role !== "distributor" && role !== "reseller";
+  const supplier = role === "brand_manager" || role === "distributor" || role === "reseller";
   const viewer = useQuery(api.users.viewerContext, role ? {} : "skip");
   const canEditCatalogue = viewer?.state === "active" ? Boolean(viewer.companies[0]?.canEditCatalogue) : false;
   const sales = role === "super_admin" || role === "brand_manager" || role === "sales_manager" || role === "sales_agent";
@@ -107,6 +109,8 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     { group: "Sales", href: "/dashboard/leads", label: "Quote requests", show: true },
     { group: "Sales", href: "/dashboard/item-requests", label: "Item price requests", show: true },
     { group: "Sales", href: "/shop", label: "Shop", show: true },
+    // Resellers buy at the source price; the super admin sees it and sets the source margin.
+    { group: "Sales", href: "/dashboard/sourcing", label: "Sourcing shop", show: role === "reseller" || role === "super_admin" },
     // The super admin sees every order; anyone can be given items of an order to handle.
     { group: "Sales", href: "/dashboard/orders", label: role === "super_admin" ? "Orders" : "My order items", show: role !== undefined },
     { group: "Sales", href: "/dashboard/issues", label: "Product problems", show: sales || role === "technician" },

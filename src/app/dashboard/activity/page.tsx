@@ -8,7 +8,7 @@ import { CompanyPage, ConfiguredOnly } from "../workspace";
 
 const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super admin", sales_manager: "Sales manager", sales_agent: "Sales agent", technician: "Technician",
-  inventory_admin: "Inventory admin", brand_manager: "Brand manager", distributor: "Distributor",
+  inventory_admin: "Inventory admin", brand_manager: "Brand manager", distributor: "Distributor", reseller: "Reseller",
   customer: "Customer", visitor: "Visitor, not signed up yet"
 };
 const SCAN = 300;
