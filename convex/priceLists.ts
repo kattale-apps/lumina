@@ -10,12 +10,14 @@ import type { Id } from "./_generated/dataModel";
 import { action, internalQuery, query, type QueryCtx } from "./_generated/server";
 import { requireTenantMembership } from "./lib/auth";
 import { brandCovered, brandKey } from "./lib/brands";
+import { sameBrand } from "./catalogueImport";
 import { GENIXGREEN } from "./lib/priceLists/genixgreen";
+import { LCSTAR } from "./lib/priceLists/lcstar";
 import { LUXWATT } from "./lib/priceLists/luxwatt";
 import { SAKO, type PriceList } from "./lib/priceLists/sako";
 import { TTNERGY } from "./lib/priceLists/ttnergy";
 
-const LISTS: Record<string, PriceList> = { sako: SAKO, genixgreen: GENIXGREEN, luxwatt: LUXWATT, ttnergy: TTNERGY };
+const LISTS: Record<string, PriceList> = { sako: SAKO, genixgreen: GENIXGREEN, luxwatt: LUXWATT, ttnergy: TTNERGY, lcstar: LCSTAR };
 
 // The app's own sites, where the bundled photos are served from.
 const SITE = /^https:\/\/([a-z0-9-]+\.)*(solarswitchapp\.com|vercel\.app)$|^http:\/\/localhost(:\d+)?$/;
@@ -52,7 +54,30 @@ export const bundled = query({
         }
         if (!have.has(image.file)) photosMissing++;
       }
-      out.push({ key, title: list.title, brand: list.brand, products: list.items.length, photos: list.images.length, present, photosMissing });
+      // A list that replaces its brand's range: the brand's products not in it, and its brand managers.
+      let toReplace = 0;
+      let managers = 0;
+      if (list.replacesBrand) {
+        const skus = new Set(list.items.map((i) => i.sku));
+        for (const p of await ctx.db.query("products").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).collect()) {
+          if (!skus.has(p.sku) && !p.discontinued && sameBrand(p.brand, list.brand)) toReplace++;
+        }
+        managers = (await ctx.db.query("memberships").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).collect()).filter(
+          (m) => m.status === "active" && m.role === "brand_manager" && (m.allowedBrands ?? []).some((b) => sameBrand(b, list.brand) || brandCovered([b], list.brand))
+        ).length;
+      }
+      out.push({
+        key,
+        title: list.title,
+        brand: list.brand,
+        products: list.items.length,
+        photos: list.images.length,
+        present,
+        photosMissing,
+        replacesBrand: Boolean(list.replacesBrand),
+        toReplace,
+        managers
+      });
     }
     return out;
   }
@@ -70,7 +95,10 @@ export const loadBundled = action({
   // photosOnly: for a list already loaded, add its new photos and its logo, and leave the products'
   // details (which may have been edited since) as they are.
   args: { tenantId: v.id("tenants"), key: v.string(), origin: v.string(), photosOnly: v.optional(v.boolean()) },
-  handler: async (ctx, args): Promise<{ created: number; updated: number; costsSet: number; photos: number; logo: boolean }> => {
+  handler: async (
+    ctx,
+    args
+  ): Promise<{ created: number; updated: number; costsSet: number; photos: number; logo: boolean; discontinued: number; distribution: number }> => {
     const slug: string = await ctx.runQuery(internal.priceLists.companySlug, { tenantId: args.tenantId });
     if (!(args.key in LISTS)) throw new ConvexError("Unknown price list.");
     const list = LISTS[args.key];
@@ -84,6 +112,15 @@ export const loadBundled = action({
           source: list.source,
           items: list.items
         });
+
+    const replaced =
+      list.replacesBrand
+        ? await ctx.runMutation(internal.catalogueImport.replaceBrandProducts, {
+            tenantSlug: slug,
+            brand: list.brand,
+            items: list.items.map((i) => ({ sku: i.sku, cost: i.cost }))
+          })
+        : { discontinued: 0, distribution: 0 };
 
     // Photos: fetched from the app's own site, stored, then attached (skipped when already there).
     const images = [];
@@ -113,7 +150,15 @@ export const loadBundled = action({
         }
       }
     }
-    return { created: counts.created, updated: counts.updated, costsSet: counts.costsSet, photos: attached.attached, logo };
+    return {
+      created: counts.created,
+      updated: counts.updated,
+      costsSet: counts.costsSet,
+      photos: attached.attached,
+      logo,
+      discontinued: replaced.discontinued,
+      distribution: replaced.distribution
+    };
   }
 });
 

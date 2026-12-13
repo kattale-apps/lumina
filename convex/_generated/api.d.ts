@@ -66,6 +66,7 @@ import type * as lib_priceHistory from "../lib/priceHistory.js";
 import type * as lib_priceLists_genixgreen from "../lib/priceLists/genixgreen.js";
 import type * as lib_priceLists_luxwatt from "../lib/priceLists/luxwatt.js";
 import type * as lib_priceLists_sako from "../lib/priceLists/sako.js";
+import type * as lib_priceLists_lcstar from "../lib/priceLists/lcstar.js";
 import type * as lib_priceLists_ttnergy from "../lib/priceLists/ttnergy.js";
 import type * as lib_pricing from "../lib/pricing.js";
 import type * as lib_priority from "../lib/priority.js";
@@ -182,6 +183,7 @@ declare const fullApi: ApiFromModules<{
   "lib/priceLists/genixgreen": typeof lib_priceLists_genixgreen;
   "lib/priceLists/luxwatt": typeof lib_priceLists_luxwatt;
   "lib/priceLists/sako": typeof lib_priceLists_sako;
+  "lib/priceLists/lcstar": typeof lib_priceLists_lcstar;
   "lib/priceLists/ttnergy": typeof lib_priceLists_ttnergy;
   "lib/pricing": typeof lib_pricing;
   "lib/priority": typeof lib_priority;

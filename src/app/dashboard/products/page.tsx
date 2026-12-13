@@ -809,8 +809,12 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
       setNotice({
         ok: true,
         text: photosOnly
-          ? `${l.brand}: ${r.photos} new photo${r.photos === 1 ? "" : "s"} added${r.logo ? " and the logo updated" : ""}.`
-          : `${l.brand}: ${r.created} products added, ${r.updated} updated, ${r.costsSet} prices set, ${r.photos} photos${r.logo ? " and the logo" : ""} added.`
+          ? `${l.brand}: ${r.photos} new photo${r.photos === 1 ? "" : "s"} added${r.logo ? " and the logo updated" : ""}.` +
+            (r.discontinued ? ` ${r.discontinued} older ${l.brand} product${r.discontinued === 1 ? "" : "s"} taken off sale.` : "") +
+            (r.distribution ? ` ${r.distribution} distribution price${r.distribution === 1 ? "" : "s"} set for the ${l.brand} brand manager.` : "")
+          : `${l.brand}: ${r.created} products added, ${r.updated} updated, ${r.costsSet} prices set, ${r.photos} photos${r.logo ? " and the logo" : ""} added.` +
+            (r.discontinued ? ` ${r.discontinued} older ${l.brand} product${r.discontinued === 1 ? "" : "s"} taken off sale (marked discontinued; an admin can restore them).` : "") +
+            (r.distribution ? ` ${r.distribution} distribution price${r.distribution === 1 ? "" : "s"} set for the ${l.brand} brand manager.` : "")
       });
     } catch (e) {
       setNotice({ ok: false, text: errorMessage(e) });
@@ -861,18 +865,27 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
             <span className="record-title">{l.title}</span>
             <span className="record-meta">
               {l.products} {l.brand} products with specs, {l.photos} photos and the {l.brand} logo
-              {l.present ? ` · ${l.present} already in the catalogue` : ""}. Prices go in as the cost price until a {l.brand} brand manager gives their own.
+              {l.present ? ` · ${l.present} already in the catalogue` : ""}.{" "}
+              {l.replacesBrand
+                ? `Replaces the ${l.brand} range: ${
+                    l.toReplace
+                      ? `the ${l.toReplace} ${l.brand} product${l.toReplace === 1 ? "" : "s"} not in this list go off sale (marked discontinued; an admin can restore them)`
+                      : `no other ${l.brand} products to take off sale`
+                  }. Prices are the distribution price: they go in as the cost price${
+                    l.managers ? ` and as the ${l.brand} brand manager's price` : `; once a ${l.brand} brand manager is set up, tap Update on the loaded list to give them these prices`
+                  }.`
+                : `Prices go in as the cost price until a ${l.brand} brand manager gives their own.`}
             </span>
           </div>
           <div className="record-actions">
             <button type="button" className="button" disabled={busy !== ""} onClick={() => void run(l, false)}>
-              {busy === l.key ? "Loading…" : `Load ${l.brand}`}
+              {busy === l.key ? "Loading…" : l.replacesBrand && l.toReplace ? `Load and replace ${l.brand}` : `Load ${l.brand}`}
             </button>
           </div>
         </div>
       ))}
       {loaded.length ? (
-        <details open={loaded.some((l) => l.photosMissing > 0) || undefined}>
+        <details open={loaded.some((l) => l.photosMissing > 0 || (l.replacesBrand && l.toReplace > 0)) || undefined}>
           <summary><strong>Loaded price lists</strong> ({loaded.length})</summary>
           <p className="hint">Updating adds new photos and the brand logo only; product details and prices stay as they are.</p>
           {loaded.map((l) => (
@@ -882,6 +895,8 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
                 <span className="record-meta">
                   All {l.products} {l.brand} products are in the catalogue
                   {l.photosMissing ? ` · ${l.photosMissing} new photo${l.photosMissing === 1 ? "" : "s"} to add` : " · photos up to date"}
+                  {l.replacesBrand && l.toReplace ? ` · ${l.toReplace} older ${l.brand} product${l.toReplace === 1 ? "" : "s"} still on sale (Update takes them off)` : ""}
+                  {l.replacesBrand && l.managers ? ` · Update gives the ${l.brand} brand manager these distribution prices where they have none` : ""}
                 </span>
               </div>
               <div className="record-actions">

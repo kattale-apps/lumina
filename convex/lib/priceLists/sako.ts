@@ -21,6 +21,9 @@ export type PriceList = {
   title: string;
   source: string;
   logo: string;
+  // The list is the brand's whole range: loading it takes the brand's other products off sale and
+  // makes its prices the brand managers' distribution prices.
+  replacesBrand?: boolean;
   items: PriceListItem[];
   images: { sku: string; file: string }[];
 };

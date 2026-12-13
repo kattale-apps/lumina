@@ -18,6 +18,8 @@ import { currentCost } from "./lib/pricing";
 import { normaliseSpecField } from "./lib/specFields";
 import { validateSpecValues } from "./lib/specValues";
 import { productFields } from "./products";
+import { writeSupplierCost } from "./suppliers";
+import { brandCovered } from "./lib/brands";
 
 const DEFAULT_MARGIN_BPS = 2000;
 const DEFAULT_FLOOR_BPS = 1000;
@@ -288,5 +290,73 @@ export const attachImages = internalMutation({
       metadata: { after: { attached, skipped } }
     });
     return { attached, skipped };
+  }
+});
+
+/** Brand names compared loosely, so "LC Star", "LC-STAR" and "lcstar" are the same brand. */
+export function sameBrand(a: string, b: string) {
+  const loose = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return loose(a) !== "" && loose(a) === loose(b);
+}
+
+/**
+ * For a price list that replaces a brand's range: the brand's products that are not in the list go
+ * off sale, marked discontinued (an admin can restore them), and the list's prices become each
+ * brand manager's distribution price for products where they have not given one yet.
+ */
+export const replaceBrandProducts = internalMutation({
+  args: { tenantSlug: v.string(), brand: v.string(), items: v.array(v.object({ sku: v.string(), cost: v.optional(v.number()) })) },
+  handler: async (ctx, args) => {
+    const { tenant, profile } = await companyAndOperator(ctx, args.tenantSlug);
+    const inList = new Map(args.items.map((i) => [i.sku, i.cost]));
+    const now = Date.now();
+    let discontinued = 0;
+    const products = await ctx.db.query("products").withIndex("by_tenant", (q) => q.eq("tenantId", tenant._id)).collect();
+    for (const p of products) {
+      if (inList.has(p.sku) || p.discontinued || !sameBrand(p.brand, args.brand)) continue;
+      await ctx.db.patch(p._id, {
+        status: "archived",
+        discontinued: { at: now, byUserId: profile._id, byName: `Replaced by the ${args.brand} price list` },
+        updatedAt: now
+      });
+      await recordAudit(ctx, profile, {
+        tenantId: tenant._id,
+        action: "product.discontinued",
+        entityType: "products",
+        entityId: p._id,
+        summary: `${p.sku} taken off sale: not in the new ${args.brand} price list (kept for admins as discontinued).`,
+        metadata: { before: p.status, after: "archived" }
+      });
+      discontinued++;
+    }
+
+    // The brand managers of this brand: the list's price is their distribution price where they have none.
+    const managers = (await ctx.db.query("memberships").withIndex("by_tenant", (q) => q.eq("tenantId", tenant._id)).collect()).filter(
+      (m) => m.status === "active" && m.role === "brand_manager" && (m.allowedBrands ?? []).some((b) => sameBrand(b, args.brand) || brandCovered([b], args.brand))
+    );
+    let distribution = 0;
+    for (const p of products) {
+      const cost = inList.get(p.sku);
+      if (cost === undefined || p.discontinued) continue;
+      for (const m of managers) {
+        const existing = await ctx.db
+          .query("supplierCosts")
+          .withIndex("by_product_supplier", (q) => q.eq("productId", p._id).eq("supplierUserId", m.userId))
+          .unique();
+        if (existing) continue;
+        if (await writeSupplierCost(ctx, profile, m.userId, p, toMinorUnits(cost, tenant.defaultCurrency), tenant.defaultCurrency)) distribution++;
+      }
+    }
+    if (discontinued) {
+      await recordAudit(ctx, profile, {
+        tenantId: tenant._id,
+        action: "catalogue.imported",
+        entityType: "tenants",
+        entityId: tenant._id,
+        summary: `${args.brand} price list replaced the brand's range: ${discontinued} products not in it taken off sale.`,
+        metadata: { after: { discontinued, distribution } }
+      });
+    }
+    return { discontinued, distribution, managers: managers.length };
   }
 });
