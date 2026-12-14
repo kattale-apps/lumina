@@ -871,7 +871,10 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
                     l.toReplace
                       ? `the ${l.toReplace} ${l.brand} product${l.toReplace === 1 ? "" : "s"} not in this list go off sale (marked discontinued; an admin can restore them)`
                       : `no other ${l.brand} products to take off sale`
-                  }. Prices are the distribution price: they go in as the cost price${
+                  }. `
+                : ""}
+              {l.distribution
+                ? `Prices are the distribution price: they go in as the cost price${
                     l.managers ? ` and as the ${l.brand} brand manager's price` : `; once a ${l.brand} brand manager is set up, tap Update on the loaded list to give them these prices`
                   }.`
                 : `Prices go in as the cost price until a ${l.brand} brand manager gives their own.`}
@@ -896,7 +899,7 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
                   All {l.products} {l.brand} products are in the catalogue
                   {l.photosMissing ? ` · ${l.photosMissing} new photo${l.photosMissing === 1 ? "" : "s"} to add` : " · photos up to date"}
                   {l.replacesBrand && l.toReplace ? ` · ${l.toReplace} older ${l.brand} product${l.toReplace === 1 ? "" : "s"} still on sale (Update takes them off)` : ""}
-                  {l.replacesBrand && l.managers ? ` · Update gives the ${l.brand} brand manager these distribution prices where they have none` : ""}
+                  {l.distribution && l.managers ? ` · Update gives the ${l.brand} brand manager these distribution prices where they have none` : ""}
                 </span>
               </div>
               <div className="record-actions">

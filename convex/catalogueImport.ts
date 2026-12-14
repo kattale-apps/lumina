@@ -305,7 +305,13 @@ export function sameBrand(a: string, b: string) {
  * brand manager's distribution price for products where they have not given one yet.
  */
 export const replaceBrandProducts = internalMutation({
-  args: { tenantSlug: v.string(), brand: v.string(), items: v.array(v.object({ sku: v.string(), cost: v.optional(v.number()) })) },
+  args: {
+    tenantSlug: v.string(),
+    brand: v.string(),
+    items: v.array(v.object({ sku: v.string(), cost: v.optional(v.number()) })),
+    // false: only the distribution prices; the brand's other products stay as they are.
+    replace: v.optional(v.boolean())
+  },
   handler: async (ctx, args) => {
     const { tenant, profile } = await companyAndOperator(ctx, args.tenantSlug);
     const inList = new Map(args.items.map((i) => [i.sku, i.cost]));
@@ -313,7 +319,7 @@ export const replaceBrandProducts = internalMutation({
     let discontinued = 0;
     const products = await ctx.db.query("products").withIndex("by_tenant", (q) => q.eq("tenantId", tenant._id)).collect();
     for (const p of products) {
-      if (inList.has(p.sku) || p.discontinued || !sameBrand(p.brand, args.brand)) continue;
+      if (args.replace === false || inList.has(p.sku) || p.discontinued || !sameBrand(p.brand, args.brand)) continue;
       await ctx.db.patch(p._id, {
         status: "archived",
         discontinued: { at: now, byUserId: profile._id, byName: `Replaced by the ${args.brand} price list` },

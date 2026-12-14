@@ -12,6 +12,7 @@ export const LCSTAR: PriceList = {
   "source": "LC Star price list 2026-10-15 (wholesale), UGX",
   "logo": "lcstar-logo.png",
   "replacesBrand": true,
+  "distribution": true,
   "items": [
     {
       "categoryKey": "solar_lighting",

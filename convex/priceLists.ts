@@ -13,11 +13,12 @@ import { brandCovered, brandKey } from "./lib/brands";
 import { sameBrand } from "./catalogueImport";
 import { GENIXGREEN } from "./lib/priceLists/genixgreen";
 import { LCSTAR } from "./lib/priceLists/lcstar";
+import { SUMRY } from "./lib/priceLists/sumry";
 import { LUXWATT } from "./lib/priceLists/luxwatt";
 import { SAKO, type PriceList } from "./lib/priceLists/sako";
 import { TTNERGY } from "./lib/priceLists/ttnergy";
 
-const LISTS: Record<string, PriceList> = { sako: SAKO, genixgreen: GENIXGREEN, luxwatt: LUXWATT, ttnergy: TTNERGY, lcstar: LCSTAR };
+const LISTS: Record<string, PriceList> = { sako: SAKO, genixgreen: GENIXGREEN, luxwatt: LUXWATT, ttnergy: TTNERGY, lcstar: LCSTAR, sumry: SUMRY };
 
 // The app's own sites, where the bundled photos are served from.
 const SITE = /^https:\/\/([a-z0-9-]+\.)*(solarswitchapp\.com|vercel\.app)$|^http:\/\/localhost(:\d+)?$/;
@@ -57,10 +58,10 @@ export const bundled = query({
       // A list that replaces its brand's range: the brand's products not in it, and its brand managers.
       let toReplace = 0;
       let managers = 0;
-      if (list.replacesBrand) {
+      if (list.replacesBrand || list.distribution) {
         const skus = new Set(list.items.map((i) => i.sku));
         for (const p of await ctx.db.query("products").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).collect()) {
-          if (!skus.has(p.sku) && !p.discontinued && sameBrand(p.brand, list.brand)) toReplace++;
+          if (list.replacesBrand && !skus.has(p.sku) && !p.discontinued && sameBrand(p.brand, list.brand)) toReplace++;
         }
         managers = (await ctx.db.query("memberships").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).collect()).filter(
           (m) => m.status === "active" && m.role === "brand_manager" && (m.allowedBrands ?? []).some((b) => sameBrand(b, list.brand) || brandCovered([b], list.brand))
@@ -75,6 +76,7 @@ export const bundled = query({
         present,
         photosMissing,
         replacesBrand: Boolean(list.replacesBrand),
+        distribution: Boolean(list.replacesBrand || list.distribution),
         toReplace,
         managers
       });
@@ -114,10 +116,11 @@ export const loadBundled = action({
         });
 
     const replaced =
-      list.replacesBrand
+      list.replacesBrand || list.distribution
         ? await ctx.runMutation(internal.catalogueImport.replaceBrandProducts, {
             tenantSlug: slug,
             brand: list.brand,
+            replace: Boolean(list.replacesBrand),
             items: list.items.map((i) => ({ sku: i.sku, cost: i.cost }))
           })
         : { discontinued: 0, distribution: 0 };
@@ -173,7 +176,8 @@ const BUNDLED_LOGOS: { id: string; brand: string; file: string }[] = [
   { id: "srne-2026-12-09", brand: "SRNE", file: "srne-logo.png" },
   { id: "yachu-2026-12-09", brand: "Yachu", file: "yachu-logo.png" },
   { id: "solarthon-2026-12-09", brand: "Solarthon", file: "solarthon-logo.png" },
-  { id: "lcstar-2026-12-09", brand: "LC Star", file: "lcstar-logo.png" }
+  { id: "lcstar-2026-12-09", brand: "LC Star", file: "lcstar-logo.png" },
+  { id: "sumry-2026-12-14", brand: "SUMRY", file: "sumry-logo.png" }
 ];
 
 /** The catalogue's own spelling of a brand ("Felicity", "FELICITY SOLAR"), most products first. */
