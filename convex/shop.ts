@@ -178,9 +178,9 @@ export const catalogue = query({
         warrantyMonths: product.warrantyMonths ?? null,
         priority: isPriorityProduct(product),
         // Battery energy and power in Wh/kWh and W/kW, e.g. "5,120 Wh (5.12 kWh)", for the card.
-        ratings: ratingRows(batteryRatings({ ...product, categoryKey: category.key })).map((r) => r.value),
+        ratings: ratingRows(batteryRatings({ ...product, categoryKey: category.key, categoryName: category.name })).map((r) => r.value),
         // Saved sizes with their units and the battery ratings, so search finds "5kwh" or "48v".
-        specText: specSearchText({ ...product, categoryKey: category.key }, category.specFields.filter((f) => !f.retired))
+        specText: specSearchText({ ...product, categoryKey: category.key, categoryName: category.name }, category.specFields.filter((f) => !f.retired))
       });
     }
     const settings = await ctx.db
@@ -269,7 +269,7 @@ export const productPage = query({
       });
     }
     // Every battery shows its energy in Wh and kWh (and discharge power in W and kW).
-    for (const row of ratingRows(batteryRatings({ ...product, categoryKey: category.key }))) {
+    for (const row of ratingRows(batteryRatings({ ...product, categoryKey: category.key, categoryName: category.name }))) {
       if (!specs.some((s) => s.label === row.label)) specs.push({ ...row, unit: null });
     }
     return {

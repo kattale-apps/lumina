@@ -400,7 +400,7 @@ export const searchCatalogue = query({
       .filter((p) => !args.categoryId || p.categoryId === args.categoryId)
       .filter((p) => {
         const c = categoryOf.get(p.categoryId);
-        const sizes = c ? specSearchText({ ...p, categoryKey: c.key }, c.specFields.filter((f) => !f.retired)) : "";
+        const sizes = c ? specSearchText({ ...p, categoryKey: c.key, categoryName: c.name }, c.specFields.filter((f) => !f.retired)) : "";
         return matchesWords(`${p.name} ${p.brand} ${p.model} ${p.sku} ${categoryName.get(p.categoryId)} ${p.description ?? ""} ${sizes}`, words);
       })
       .sort((a, b) => a.name.localeCompare(b.name) || a.brand.localeCompare(b.brand));

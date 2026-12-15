@@ -36,6 +36,8 @@ export function SearchSuggest({
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  // Whether the arrow keys moved onto a suggestion: only then does Enter pick it.
+  const [moved, setMoved] = useState(false);
   const listId = useId();
   const shown = useMemo(() => suggestionsFor(value, suggestions), [value, suggestions]);
   const visible = open && shown.length > 0;
@@ -44,14 +46,18 @@ export function SearchSuggest({
     onPick(s);
     setOpen(false);
     setActive(0);
+    setMoved(false);
   }
 
   function onKey(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === "Escape") return setOpen(false);
+    // Enter (or "Go" on a phone) searches for what was typed, e.g. every "5kwh" battery, instead
+    // of narrowing to the first suggested product name.
+    if (e.key === "Enter" && !(visible && moved)) { e.preventDefault(); setOpen(false); e.currentTarget.blur(); return; }
     if (!shown.length) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, shown.length - 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-    else if (e.key === "Enter" && visible) { e.preventDefault(); pick(shown[active]); }
+    if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setMoved(true); setActive((a) => (moved ? Math.min(a + 1, shown.length - 1) : 0)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setMoved(true); setActive((a) => Math.max(a - 1, 0)); }
+    else if (e.key === "Enter") { e.preventDefault(); pick(shown[active]); }
   }
 
   return (
@@ -70,7 +76,7 @@ export function SearchSuggest({
         autoFocus={autoFocus}
         placeholder={placeholder}
         value={value}
-        onChange={(e) => { onChange(e.target.value); setOpen(true); setActive(0); }}
+        onChange={(e) => { onChange(e.target.value); setOpen(true); setActive(0); setMoved(false); }}
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={onKey}
@@ -82,8 +88,8 @@ export function SearchSuggest({
               key={`${s.kind}:${s.value}`}
               id={`${listId}-${i}`}
               role="option"
-              aria-selected={i === active}
-              className={i === active ? "combo-active" : ""}
+              aria-selected={moved && i === active}
+              className={moved && i === active ? "combo-active" : ""}
               onMouseDown={(e) => { e.preventDefault(); pick(s); }}
               onMouseEnter={() => setActive(i)}
             >

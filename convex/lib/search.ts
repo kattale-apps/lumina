@@ -79,6 +79,22 @@ export function sizeMatches(typed: Size, found: Size, widen = 1) {
   return Math.abs(found.value - typed.value) <= typed.value * tolerance + 1e-9;
 }
 
+/**
+ * How far a text's sizes are from the typed sizes (0 = exact), so the closest come first:
+ * "5kwh" lists 5 kWh, then 5.12 kWh, then 4.8 kWh. 0 when nothing was typed as a size.
+ */
+export function sizeDistance(text: string, words: ReturnType<typeof searchWords>) {
+  let total = 0;
+  let sizes: Size[] | null = null;
+  for (const w of words) {
+    if (!w.size) continue;
+    sizes ??= sizesIn(text);
+    const gaps = sizes.filter((f) => ALSO[w.size!.dim].includes(f.dim)).map((f) => Math.abs(f.value - w.size!.value) / w.size!.value);
+    total += gaps.length ? Math.min(...gaps) : 1;
+  }
+  return total;
+}
+
 /** Whether any typed word is a size, so a search may fall back to the nearest sizes. */
 export const hasSize = (words: ReturnType<typeof searchWords>) => words.some((w) => w.size);
 

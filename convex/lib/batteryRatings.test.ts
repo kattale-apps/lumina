@@ -31,4 +31,12 @@ describe("battery ratings", () => {
     }
     expect(matchesWords(text, searchWords("10kwh"))).toBe(false);
   });
+
+  test("voltage and capacity written only in the name or description still give the energy", () => {
+    const product = { categoryKey: "battery", name: "Lithium battery 48V 100Ah", specValues: {} };
+    expect(batteryRatings(product).energyWh).toBe(4800);
+    const fromText = batteryRatings({ categoryKey: "lithium", categoryName: "Lithium batteries", name: "Wall battery", description: "Nominal voltage: 25.6 V, Capacity: 200 Ah", specValues: {} });
+    expect(fromText.energyWh).toBe(5120);
+    expect(matchesWords(`Lithium battery 48V 100Ah ${specSearchText(product)}`, searchWords("5kwh"))).toBe(true);
+  });
 });

@@ -180,7 +180,7 @@ async function productView(
     discontinued: product.discontinued ? { at: product.discontinued.at, byName: product.discontinued.byName } : null,
     specValues: product.specValues as SpecValues,
     // Battery energy in Wh and kWh (and discharge power in W and kW), shown with the specs.
-    ratings: ratingRows(batteryRatings({ ...product, categoryKey: category.key })),
+    ratings: ratingRows(batteryRatings({ ...product, categoryKey: category.key, categoryName: category.name })),
     specSchemaVersion: product.specSchemaVersion,
     addedAt: product.createdAt,
     // Spec definition has moved on since these values were entered.
@@ -283,7 +283,7 @@ export const productIndex = query({
         model: product.model,
         sku: product.sku,
         // Description, saved sizes with units and battery ratings, for the search box.
-        searchText: `${product.description ?? ""} ${specSearchText({ ...product, categoryKey: category!.key }, category!.specFields.filter((f) => !f.retired))}`,
+        searchText: `${product.description ?? ""} ${specSearchText({ ...product, categoryKey: category!.key, categoryName: category!.name }, category!.specFields.filter((f) => !f.retired))}`,
         status: product.status,
         discontinued: Boolean(product.discontinued),
         addedAt: product.createdAt,

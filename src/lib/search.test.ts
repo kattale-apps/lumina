@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { countInto, matchesWords, searchWords, suggestionsFor } from "./search";
+import { countInto, matchesWords, searchWords, sizeDistance, suggestionsFor } from "./search";
 
 const has = (text: string, term: string) => matchesWords(text, searchWords(term));
 
@@ -58,5 +58,11 @@ describe("catalogue search", () => {
   test("widening the tolerance finds the nearest sizes", () => {
     expect(has("Solar panel 580W", "550w")).toBe(false);
     expect(matchesWords("Solar panel 580W", searchWords("550w"), 3)).toBe(true);
+  });
+
+  test("the closest size comes first", () => {
+    const w = searchWords("5kwh");
+    expect(sizeDistance("Battery 5kWh", w)).toBe(0);
+    expect(sizeDistance("Battery 5.12kWh", w) < sizeDistance("Battery 4800 Wh", w)).toBe(true);
   });
 });

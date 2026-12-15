@@ -21,7 +21,7 @@ import { useTrack } from "@/components/VisitorTracker";
 import { Pager, pageFor } from "@/components/Pager";
 import { SearchSuggest } from "@/components/SearchSuggest";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
-import { NEAREST_STEPS, countInto, hasSize, matchesWords, searchWords, type Suggestion } from "@/lib/search";
+import { NEAREST_STEPS, countInto, hasSize, matchesWords, searchWords, sizeDistance, type Suggestion } from "@/lib/search";
 import { byPartOrder } from "../../../convex/lib/shopParts";
 import { forgetReferral, pendingReferral } from "@/lib/referral";
 
@@ -264,6 +264,11 @@ function Shop() {
     for (const widen of NEAREST_STEPS) {
       if (found.length || !hasSize(words)) break;
       found = inFilters.filter((p) => matchesWords(textOf(p), words, widen));
+    }
+    // Typed a size: the closest sizes first ("5kwh": 5 kWh, then 5.12 kWh, then 4.8 kWh).
+    if (hasSize(words)) {
+      const gap = new Map(found.map((p) => [p.id, sizeDistance(textOf(p), words)]));
+      found = [...found].sort((a, b) => gap.get(a.id)! - gap.get(b.id)!);
     }
     const map = new Map<string, Map<string, typeof data.products>>();
     for (const p of found) {

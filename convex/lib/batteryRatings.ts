@@ -32,15 +32,20 @@ const positive = (v: unknown) => {
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
 };
 
-/** The first energy written in a text, in Wh: "5.12kWh", "5 kWh", "5,120 Wh". */
-export function energyInText(text: string | undefined) {
+/** The first figure with one of these units written in a text, scaled: "5.12kWh" → 5120 (Wh). */
+function figureInText(text: string | undefined, units: Record<string, number>) {
   if (!text) return null;
-  const m = /(?<![0-9.])(\d+(?:,\d{3})*(?:\.\d+)?)\s*(mwh|kwh|wh)(?![a-z])/i.exec(text);
+  const re = new RegExp(`(?<![0-9.])(\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(${Object.keys(units).join("|")})(?![a-z])`, "i");
+  const m = re.exec(text);
   if (!m) return null;
   const n = Number(m[1].replace(/,/g, ""));
-  const unit = m[2].toLowerCase();
-  return n > 0 ? n * (unit === "mwh" ? 1_000_000 : unit === "kwh" ? 1000 : 1) : null;
+  return n > 0 ? n * units[m[2].toLowerCase()] : null;
 }
+
+/** The first energy written in a text, in Wh: "5.12kWh", "5 kWh", "5,120 Wh". */
+export const energyInText = (text: string | undefined) => figureInText(text, { mwh: 1_000_000, kwh: 1000, wh: 1 });
+const voltsInText = (text: string | undefined) => figureInText(text, { v: 1, volts: 1, volt: 1 });
+const ahInText = (text: string | undefined) => figureInText(text, { ah: 1, mah: 0.001 });
 
 /**
  * The ratings for one product. `categoryKey` decides whether it is a battery at all, so a solar
@@ -48,22 +53,29 @@ export function energyInText(text: string | undefined) {
  */
 export function batteryRatings(product: {
   categoryKey?: string;
+  /** The category's name, for categories an administrator added ("Lithium batteries"). */
+  categoryName?: string;
   specValues?: SpecValues;
   name?: string;
   description?: string;
 }): BatteryRatings {
   const s = product.specValues ?? {};
-  const key = product.categoryKey ?? "";
-  const isBattery = key === "battery" || key.includes("batter");
-  const isStation = key === "portable_power";
+  const key = `${product.categoryKey ?? ""} ${product.categoryName ?? ""}`.toLowerCase();
+  const isBattery = key.includes("batter") && !key.includes("charger");
+  const isStation = key.includes("portable_power") || key.includes("power station");
   if (!isBattery && !isStation) return NONE;
 
-  const volts = positive(s.nominal_voltage) ?? positive(s.battery_voltage);
-  const ah = positive(s.capacity_ah);
+  // Saved specs first; where a brand only wrote them in the name or description ("48V 100Ah"), from there.
+  const volts = positive(s.nominal_voltage) ?? positive(s.battery_voltage) ?? (isBattery ? voltsInText(product.name) ?? voltsInText(product.description) : null);
+  const ah = positive(s.capacity_ah) ?? (isBattery ? ahInText(product.name) ?? ahInText(product.description) : null);
   const amps = positive(s.max_discharge_current);
   const dischargePowerW = isBattery && volts && amps ? Math.round(volts * amps) : null;
 
-  if (isBattery && volts && ah) return { energyWh: Math.round(volts * ah), energyFrom: "voltage_ah", dischargePowerW };
+  // A figure written as energy in the name wins over V × Ah worked out from text.
+  const savedVA = positive(s.nominal_voltage) && positive(s.capacity_ah);
+  if (isBattery && volts && ah && (savedVA || !energyInText(product.name))) {
+    return { energyWh: Math.round(volts * ah), energyFrom: "voltage_ah", dischargePowerW };
+  }
   const saved = positive(s.battery_energy) ?? (positive(s.capacity_kwh) ? positive(s.capacity_kwh)! * 1000 : null);
   if (saved) return { energyWh: Math.round(saved), energyFrom: "saved", dischargePowerW };
   const written = energyInText(product.name) ?? energyInText(product.description);
@@ -100,7 +112,7 @@ type Field = { key: string; unit?: string; retired?: boolean };
  * finds 5,120 Wh and "48v" finds 48 V, wherever the figure is saved.
  */
 export function specSearchText(
-  product: { categoryKey?: string; specValues?: SpecValues; name?: string; description?: string },
+  product: { categoryKey?: string; categoryName?: string; specValues?: SpecValues; name?: string; description?: string },
   fields: Field[] = []
 ) {
   const parts: string[] = [];
