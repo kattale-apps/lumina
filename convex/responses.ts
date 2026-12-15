@@ -18,6 +18,7 @@ import { computeLoad, scheduledHours } from "./lib/load";
 import { currencyExponent, toMinorUnits } from "./lib/money";
 import { productPrice } from "./lib/pricing";
 import { matchesWords, searchWords } from "./lib/search";
+import { specSearchText } from "./lib/batteryRatings";
 import { LEAD_MANAGERS, LEAD_VIEWERS } from "./leads";
 import { designOptions } from "./estimator";
 
@@ -387,6 +388,7 @@ export const searchCatalogue = query({
       await ctx.db.query("productCategories").withIndex("by_tenant", (q) => q.eq("tenantId", lead.tenantId)).collect()
     ).filter((c) => c.status === "active");
     const categoryName = new Map(categories.map((c) => [c._id, c.name]));
+    const categoryOf = new Map(categories.map((c) => [c._id, c]));
 
     const words = searchWords(args.term);
     const products = await filterForViewer(ctx, lead.tenantId, await ctx.db
@@ -396,7 +398,11 @@ export const searchCatalogue = query({
     const matches = products
       .filter((p) => p.status === "active" && categoryName.has(p.categoryId))
       .filter((p) => !args.categoryId || p.categoryId === args.categoryId)
-      .filter((p) => matchesWords(`${p.name} ${p.brand} ${p.model} ${p.sku} ${categoryName.get(p.categoryId)}`, words))
+      .filter((p) => {
+        const c = categoryOf.get(p.categoryId);
+        const sizes = c ? specSearchText({ ...p, categoryKey: c.key }, c.specFields.filter((f) => !f.retired)) : "";
+        return matchesWords(`${p.name} ${p.brand} ${p.model} ${p.sku} ${categoryName.get(p.categoryId)} ${p.description ?? ""} ${sizes}`, words);
+      })
       .sort((a, b) => a.name.localeCompare(b.name) || a.brand.localeCompare(b.brand));
 
     const results = [];

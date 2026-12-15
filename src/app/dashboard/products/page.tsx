@@ -401,7 +401,8 @@ function ProductCard({
       const value = product.specValues[f.key];
       const shown = typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
       return { key: f.key, label: f.label, shown: f.unit ? `${shown} ${f.unit}` : shown };
-    });
+    })
+    .concat(product.ratings.map((r) => ({ key: r.label, label: r.label, shown: r.value })));
 
   async function toggleArchive() {
     setError("");
@@ -619,7 +620,7 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
       if (filter && p.categoryId !== filter) return false;
       if (brand && p.brand !== brand) return false;
       if (supplier && p.supplier !== supplier) return false;
-      if (words.length && !matchesWords(`${p.name} ${p.brand} ${p.model} ${p.sku} ${p.categoryName} ${p.supplier}`, words)) return false;
+      if (words.length && !matchesWords(`${p.name} ${p.brand} ${p.model} ${p.sku} ${p.categoryName} ${p.supplier} ${p.searchText}`, words)) return false;
       if (from !== null && p.addedAt < from) return false;
       if (to !== null && p.addedAt > to) return false;
       const since = p.pricing?.cost?.since ?? null;

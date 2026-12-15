@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { batteryRatings, ratingRows, specSearchText } from "./lib/batteryRatings";
 import { isPriorityProduct } from "./lib/priority";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -175,7 +176,11 @@ export const catalogue = query({
         model: product.model,
         description: product.description ?? "",
         warrantyMonths: product.warrantyMonths ?? null,
-        priority: isPriorityProduct(product)
+        priority: isPriorityProduct(product),
+        // Battery energy and power in Wh/kWh and W/kW, e.g. "5,120 Wh (5.12 kWh)", for the card.
+        ratings: ratingRows(batteryRatings({ ...product, categoryKey: category.key })).map((r) => r.value),
+        // Saved sizes with their units and the battery ratings, so search finds "5kwh" or "48v".
+        specText: specSearchText({ ...product, categoryKey: category.key }, category.specFields.filter((f) => !f.retired))
       });
     }
     const settings = await ctx.db
@@ -262,6 +267,10 @@ export const productPage = query({
         value: typeof value === "boolean" ? (value ? "Yes" : "No") : String(value),
         unit: typeof value === "number" ? field.unit ?? null : null
       });
+    }
+    // Every battery shows its energy in Wh and kWh (and discharge power in W and kW).
+    for (const row of ratingRows(batteryRatings({ ...product, categoryKey: category.key }))) {
+      if (!specs.some((s) => s.label === row.label)) specs.push({ ...row, unit: null });
     }
     return {
       id: product._id,

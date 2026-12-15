@@ -30,4 +30,33 @@ describe("catalogue search", () => {
     expect(shown[2].count).toBe(2);
     expect(suggestionsFor("", all)).toEqual([]);
   });
+
+  test("finds sizes by value, whatever the unit or spacing", () => {
+    expect(has("Lithium battery 51.2V 100Ah 5.12kWh", "5kwh")).toBe(true);
+    expect(has("Lithium battery 51.2V 100Ah 5.12kWh", "5 kWh")).toBe(true);
+    expect(has("Nominal energy: 5,120 Wh", "5kwh")).toBe(true);
+    expect(has("Lithium battery 5 kWh", "5120wh")).toBe(true);
+    expect(has("Lithium battery 51.2V 100Ah 5.12kWh", "5,120 wh battery")).toBe(true);
+    expect(has("Lithium battery 51.2V 100Ah 5.12kWh", "lithium 48v")).toBe(true);
+    expect(has("Lithium battery 12.8V 200Ah", "12v 200ah")).toBe(true);
+    expect(has("Power bank 20000mAh", "20ah")).toBe(true);
+  });
+
+  test("does not match a different size or another kind of figure", () => {
+    expect(has("Lithium battery 51.2V 100Ah 2.56kWh", "5kwh")).toBe(false);
+    expect(has("Lithium battery 17.15kWh", "15kwh")).toBe(false);
+    expect(has("Lithium battery 25.6V 100Ah 2.56kWh", "3kwh")).toBe(false);
+    expect(has("Inverter 148V", "48v")).toBe(false);
+    // Energy is not power: a 5 kW inverter is not a 5 kWh battery.
+    expect(has("Hybrid inverter 5kW 48V", "5kwh")).toBe(false);
+  });
+
+  test("a typed power also finds a battery of that energy", () => {
+    expect(has("Lithium battery 51.2V 100Ah 5.12kWh", "5kw battery")).toBe(true);
+  });
+
+  test("widening the tolerance finds the nearest sizes", () => {
+    expect(has("Solar panel 580W", "550w")).toBe(false);
+    expect(matchesWords("Solar panel 580W", searchWords("550w"), 3)).toBe(true);
+  });
 });

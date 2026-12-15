@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { watchPrices } from "./lib/priceHistory";
+import { batteryRatings, ratingRows, specSearchText } from "./lib/batteryRatings";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
@@ -178,6 +179,8 @@ async function productView(
     // Deleted by a brand manager (admins only see these).
     discontinued: product.discontinued ? { at: product.discontinued.at, byName: product.discontinued.byName } : null,
     specValues: product.specValues as SpecValues,
+    // Battery energy in Wh and kWh (and discharge power in W and kW), shown with the specs.
+    ratings: ratingRows(batteryRatings({ ...product, categoryKey: category.key })),
     specSchemaVersion: product.specSchemaVersion,
     addedAt: product.createdAt,
     // Spec definition has moved on since these values were entered.
@@ -279,6 +282,8 @@ export const productIndex = query({
         supplier: admin ? (product.supplier ?? "") : "",
         model: product.model,
         sku: product.sku,
+        // Description, saved sizes with units and battery ratings, for the search box.
+        searchText: `${product.description ?? ""} ${specSearchText({ ...product, categoryKey: category!.key }, category!.specFields.filter((f) => !f.retired))}`,
         status: product.status,
         discontinued: Boolean(product.discontinued),
         addedAt: product.createdAt,

@@ -21,7 +21,7 @@ import { useTrack } from "@/components/VisitorTracker";
 import { Pager, pageFor } from "@/components/Pager";
 import { SearchSuggest } from "@/components/SearchSuggest";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
-import { countInto, matchesWords, searchWords, type Suggestion } from "@/lib/search";
+import { NEAREST_STEPS, countInto, hasSize, matchesWords, searchWords, type Suggestion } from "@/lib/search";
 import { byPartOrder } from "../../../convex/lib/shopParts";
 import { forgetReferral, pendingReferral } from "@/lib/referral";
 
@@ -256,11 +256,17 @@ function Shop() {
   const grouped = useMemo(() => {
     if (!data) return [];
     const words = searchWords(search);
+    const products = data.products;
+    const inFilters = products.filter((p) => (!part || p.type === part) && (!brand || p.brand === brand));
+    const textOf = (p: (typeof products)[number]) => `${p.name} ${p.brand} ${p.model} ${p.description} ${p.category} ${p.type} ${p.specText}`;
+    let found = words.length ? inFilters.filter((p) => matchesWords(textOf(p), words)) : inFilters;
+    // A size nobody sells (e.g. "550w panel"): show the nearest sizes instead of nothing.
+    for (const widen of NEAREST_STEPS) {
+      if (found.length || !hasSize(words)) break;
+      found = inFilters.filter((p) => matchesWords(textOf(p), words, widen));
+    }
     const map = new Map<string, Map<string, typeof data.products>>();
-    for (const p of data.products) {
-      if (part && p.type !== part) continue;
-      if (brand && p.brand !== brand) continue;
-      if (words.length && !matchesWords(`${p.name} ${p.brand} ${p.model} ${p.description} ${p.category} ${p.type}`, words)) continue;
+    for (const p of found) {
       const cards = map.get(p.type) ?? new Map<string, typeof data.products>();
       const key = p.name.trim().toLowerCase();
       cards.set(key, [...(cards.get(key) ?? []), p]);
@@ -460,6 +466,7 @@ function Shop() {
                     </button>
                   ) : null}
                   <h3>{first.name}</h3>
+                  {variants.length === 1 && first.ratings.length ? <p className="muted">{first.ratings.join(" · ")}</p> : null}
                   {variants.length === 1 && first.description ? <SpecText text={first.description} /> : null}
                   {variants.length > 1 ? <p className="muted">{t("shop.brandOptions", { count: variants.length })}</p> : null}
                   <ul className="shop-variants">
@@ -473,6 +480,7 @@ function Shop() {
                             {" "}{p.model}
                             {p.warrantyMonths ? t("shop.warranty", { months: p.warrantyMonths }) : ""}
                           </span>
+                          {variants.length > 1 && p.ratings.length ? <div className="muted">{p.ratings.join(" · ")}</div> : null}
                           {variants.length > 1 && p.description ? <div className="shop-variant-note"><SpecText text={p.description} first={3} /></div> : null}
                           <button type="button" className="link-button" onClick={() => setDetailId(p.id)}>{t("shop.details")}</button>
                           <p className="stat-value">
