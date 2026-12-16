@@ -993,7 +993,7 @@ export const en = {
   "academy.preparingPdf": "Preparing PDF…",
   "academy.downloadCertificate": "Download certificate (PDF)",
   "academy.loading": "Loading the Academy…",
-  "academy.intro": "Four short modules that prepare you to find leads, assess what a customer needs and sell honestly. Read the lessons, then pass the quiz at the end of each module.",
+  "academy.intro": "Five short modules that prepare you to find leads, assess what a customer needs, sell honestly and protect customer data. Read the lessons, then pass the quiz at the end of each module.",
   "academy.progress": "{passed} of {count} modules passed",
   "academy.moduleN": "Module {number}",
   "academy.passed": "Passed · {percent}%",

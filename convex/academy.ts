@@ -1,7 +1,7 @@
 /**
  * Solar Switch Sales Academy: an in-app course for staff.
  *
- * Four modules, each with lessons and a quiz. A member of staff who has passed
+ * Five modules, each with lessons and a quiz. A member of staff who has passed
  * every module's quiz is issued a numbered certificate. The certificate is a
  * record of training only. Its number (the holder's initials and three digits)
  * is also the holder's referral code for sign-up links (convex/lib/referral.ts);
@@ -41,7 +41,7 @@ const MAX_ATTEMPTS_PER_DAY = 10;
 
 type LoadedModule = ModuleContent & { version: number; edited: boolean; updatedAt: number | null };
 
-/** The company's four modules in order: its edited copy where one exists, else the built-in text. */
+/** The company's five modules in order: its edited copy where one exists, else the built-in text. */
 async function loadModules(ctx: Ctx, tenantId: Id<"tenants">): Promise<LoadedModule[]> {
   const rows = new Map<string, Doc<"academyModules">>();
   for (const key of MODULE_KEYS) {
@@ -126,7 +126,7 @@ const presentCertificate = (c: Doc<"academyCertificates">, holder: Doc<"userProf
 
 // ------------------------------------------------------------------ learners
 
-/** The course as one member of staff sees it: the four modules and their own progress. */
+/** The course as one member of staff sees it: the five modules and their own progress. */
 export const overview = query({
   args: { tenantId: v.id("tenants"), lang: v.optional(v.string()) },
   handler: async (ctx, args) => {

@@ -53,16 +53,16 @@ const take = (who: Ctx["agent"], c: Ctx, key: string, answers = right(key), vers
   who.mutation(api.academy.submitQuiz, { tenantId: c.tenantId, key, version, answers });
 
 describe("taking the course", () => {
-  test("every member of staff sees the four modules, and nobody else does", async () => {
+  test("every member of staff sees the five modules, and nobody else does", async () => {
     const c = await setup();
     const o = await c.agent.query(api.academy.overview, { tenantId: c.tenantId });
     expect(o.academyName).toBe("Solar Switch Sales Academy");
-    expect(o.modules.map((m) => m.key)).toEqual(["m1", "m2", "m3", "m4"]);
+    expect(o.modules.map((m) => m.key)).toEqual(["m1", "m2", "m3", "m4", "m5"]);
     expect(o.modules.every((m) => !m.passed && m.attempts === 0 && m.lessons === 4 && m.questions === 6)).toBe(true);
     expect(o.certificate).toBeNull();
     expect(o.canEdit).toBe(false);
     // Stock staff may train too: the course is for everyone on the team.
-    expect((await c.stock.query(api.academy.overview, { tenantId: c.tenantId })).modules).toHaveLength(4);
+    expect((await c.stock.query(api.academy.overview, { tenantId: c.tenantId })).modules).toHaveLength(5);
     await expect(c.outsider.query(api.academy.overview, { tenantId: c.tenantId })).rejects.toThrow();
   });
 
@@ -91,31 +91,31 @@ describe("taking the course", () => {
     await expect(take(c.agent, c, "m1", right("m1").slice(1))).rejects.toThrow(/Answer every question/);
   });
 
-  test("passing all four modules issues one numbered certificate", async () => {
+  test("passing all five modules issues one numbered certificate", async () => {
     const c = await setup();
-    for (const key of ["m1", "m2", "m3"]) {
+    for (const key of ["m1", "m2", "m3", "m4"]) {
       const r = await take(c.agent, c, key);
       expect(r.passed).toBe(true);
       expect(r.scorePercent).toBe(100);
       expect(r.results[0].explanation).toBeTruthy();
       expect(r.certificateNumber).toBeNull();
     }
-    const last = await take(c.agent, c, "m4");
+    const last = await take(c.agent, c, "m5");
     // The holder's initials ("agent" → A) and three digits; the same text is their referral code.
     const number = last.certificateNumber!;
     expect(number).toMatch(/^A\d{3}$/);
 
     const o = await c.agent.query(api.academy.overview, { tenantId: c.tenantId });
-    expect(o.passedCount).toBe(4);
+    expect(o.passedCount).toBe(5);
     expect(o.certificate?.number).toBe(number);
     expect(o.certificate?.holderName).toBe("agent");
     expect(o.certificate?.companyName).toBe("Acme Solar");
-    expect(o.certificate?.modules.map((m) => m.scorePercent)).toEqual([100, 100, 100, 100]);
+    expect(o.certificate?.modules.map((m) => m.scorePercent)).toEqual([100, 100, 100, 100, 100]);
 
     // Passing again does not issue a second certificate; the next person gets the next number.
-    expect((await take(c.agent, c, "m4")).certificateNumber).toBeNull();
-    for (const key of ["m1", "m2", "m3"]) await take(c.mgr, c, key);
-    const second = (await take(c.mgr, c, "m4")).certificateNumber;
+    expect((await take(c.agent, c, "m5")).certificateNumber).toBeNull();
+    for (const key of ["m1", "m2", "m3", "m4"]) await take(c.mgr, c, key);
+    const second = (await take(c.mgr, c, "m5")).certificateNumber;
     expect(second).toMatch(/^[A-Z]{1,3}\d{3}$/);
     expect(second).not.toBe(number);
     expect(await c.t.query(api.referrals.lookup, { code: number.toLowerCase() })).toEqual({ code: number });
@@ -139,14 +139,14 @@ describe("taking the course", () => {
 describe("team progress", () => {
   test("managers see who is certified; agents do not", async () => {
     const c = await setup();
-    for (const key of ["m1", "m2", "m3", "m4"]) await take(c.agent, c, key);
+    for (const key of ["m1", "m2", "m3", "m4", "m5"]) await take(c.agent, c, key);
     await take(c.stock, c, "m1");
     const team = await c.mgr.query(api.academy.teamProgress, { tenantId: c.tenantId });
     expect(team.certified).toBe(1);
     const agent = team.people.find((p) => p.name === "agent")!;
-    expect(agent.passed).toEqual([true, true, true, true]);
+    expect(agent.passed).toEqual([true, true, true, true, true]);
     expect(agent.certificateNumber).toMatch(/^A\d{3}$/);
-    expect(team.people.find((p) => p.name === "stock")!.passed).toEqual([true, false, false, false]);
+    expect(team.people.find((p) => p.name === "stock")!.passed).toEqual([true, false, false, false, false]);
     await expect(c.agent.query(api.academy.teamProgress, { tenantId: c.tenantId })).rejects.toThrow();
   });
 });

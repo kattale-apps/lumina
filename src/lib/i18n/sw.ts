@@ -601,7 +601,7 @@ export const sw: Bundle = {
   "academy.preparingPdf": "PDF inaandaliwa…",
   "academy.downloadCertificate": "Pakua cheti (PDF)",
   "academy.loading": "Academy inapakia…",
-  "academy.intro": "Moduli nne fupi zinazokuandaa kutafuta wateja watarajiwa, kutathmini mahitaji ya mteja na kuuza kwa uaminifu. Soma masomo, kisha ufaulu jaribio lililo mwishoni mwa kila moduli.",
+  "academy.intro": "Moduli tano fupi zinazokuandaa kutafuta wateja watarajiwa, kutathmini mahitaji ya mteja, kuuza kwa uaminifu na kulinda taarifa za wateja. Soma masomo, kisha ufaulu jaribio lililo mwishoni mwa kila moduli.",
   "academy.progress": "Umefaulu moduli {passed} kati ya {count}",
   "academy.moduleN": "Moduli {number}",
   "academy.passed": "Umefaulu · {percent}%",

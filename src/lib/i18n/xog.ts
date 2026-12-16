@@ -601,7 +601,7 @@ export const xog: Bundle = {
   "academy.preparingPdf": "PDF eri kutegekebwa…",
   "academy.downloadCertificate": "Funa satifikeeti (PDF)",
   "academy.loading": "Academy eri kwidha…",
-  "academy.intro": "Ebitundu bina ebimpi ebikutegeka okunoonia abayinza okugula, okwekeneenha kasitoma ky'ayetaaga n'okutunda mu mazima. Soma amasomo, kaisi obite ekigezo ekiri ku nkomerero ya buli kitundu.",
+  "academy.intro": "Ebitundu bitaano ebimpi ebikutegeka okunoonia abayinza okugula, okwekeneenha kasitoma ky'ayetaaga, okutunda mu mazima n'okukuuma ebikwata ku bakasitoma. Soma amasomo, kaisi obite ekigezo ekiri ku nkomerero ya buli kitundu.",
   "academy.progress": "Ebitundu {passed} ku {count} obibise",
   "academy.moduleN": "Ekitundu {number}",
   "academy.passed": "Obise · {percent}%",

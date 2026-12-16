@@ -601,7 +601,7 @@ export const lg: Bundle = {
   "academy.preparingPdf": "PDF etegekebwa…",
   "academy.downloadCertificate": "Wanula satifikeeti (PDF)",
   "academy.loading": "Academy ereetebwa…",
-  "academy.intro": "Ebitundu bina ebimpi ebikuteekateeka okuzuula abayinza okugula, okwekenneenya kasitoma bye yeetaaga n'okutunda mu bwesimbu. Soma amasomo, oluvannyuma oyite ekigezo ku nkomerero ya buli kitundu.",
+  "academy.intro": "Ebitundu bitaano ebimpi ebikuteekateeka okuzuula abayinza okugula, okwekenneenya kasitoma bye yeetaaga n'okutunda mu bwesimbu, n'okukuuma ebikwata ku bakasitoma. Soma amasomo, oluvannyuma oyite ekigezo ku nkomerero ya buli kitundu.",
   "academy.progress": "Oyise ebitundu {passed} ku {count}",
   "academy.moduleN": "Ekitundu {number}",
   "academy.passed": "Oyise · {percent}%",

@@ -601,7 +601,7 @@ export const teo: Bundle = {
   "academy.preparingPdf": "Itemokino PDF…",
   "academy.downloadCertificate": "Download esatifiketi (PDF)",
   "academy.loading": "Itemokino Academy…",
-  "academy.intro": "Atutubeta iwongon nu euriaka nu itemokinete ijo amoun ikasitomae, aanyun nu ekoto ekasitoma ka agwelar ka abeit. Kisiom isomon, kosodi kolanya atam na ejai kesial lo ngin atutubet.",
+  "academy.intro": "Atutubeta ikany nu euriaka nu itemokinete ijo amoun ikasitomae, aanyun nu ekoto ekasitoma, agwelar ka abeit kede aidar iboro ka ikasitomae. Kisiom isomon, kosodi kolanya atam na ejai kesial lo ngin atutubet.",
   "academy.progress": "Atutubeta {passed} kotoma {count} elanyaritai",
   "academy.moduleN": "Atutubet {number}",
   "academy.passed": "Ilanyarit · {percent}%",

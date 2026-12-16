@@ -3,10 +3,10 @@
 An in-app course for staff at `/dashboard/academy`.
 
 ## How it works
-- Four modules in a fixed order: solar and power basics; finding and qualifying leads; assessing needs with Solar Switch; presenting, closing and selling ethically.
+- Five modules in a fixed order: solar and power basics; finding and qualifying leads; assessing needs with Solar Switch; presenting, closing and selling ethically; protecting customer data (the data protection training the company's data protection policy requires before a role is granted).
 - Each module has lessons (text, with an optional video link per lesson) and a quiz. Answers are shown in a new order on every attempt.
 - A learner passes a module by reaching its pass mark (80% by default). Retakes are allowed, up to 10 attempts per module per day.
-- When a member of staff has passed all four modules the app issues one numbered certificate (`SSA-<year>-<sequence>`), which they can download as a PDF.
+- When a member of staff has passed all five modules the app issues one numbered certificate (`SSA-<year>-<sequence>`), which they can download as a PDF.
 - The certificate records sales training only. It does not unlock or block anything else in the app, and it is not an electrical qualification.
 
 ## Who can do what

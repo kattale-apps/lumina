@@ -601,7 +601,7 @@ export const ach: Bundle = {
   "academy.preparingPdf": "Tye ka yubo PDF…",
   "academy.downloadCertificate": "Download waraga me caden (PDF)",
   "academy.loading": "Tye ka yabo Academy…",
-  "academy.intro": "Dul angwen macek ma yubi me nongo luwil manyen, ngiyo gin ma lawil mito ki cato ki ada. Kwan pwony, ci ikat peny ma tye i agiki me dul acel acel.",
+  "academy.intro": "Dul abic macek ma yubi me nongo luwil manyen, ngiyo gin ma lawil mito, cato ki ada ki gwoko lok pa luwil. Kwan pwony, ci ikat peny ma tye i agiki me dul acel acel.",
   "academy.progress": "Ikato dul {passed} i kin {count}",
   "academy.moduleN": "Dul {number}",
   "academy.passed": "Ikato · {percent}%",

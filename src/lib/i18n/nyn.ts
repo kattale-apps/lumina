@@ -601,7 +601,7 @@ export const nyn: Bundle = {
   "academy.preparingPdf": "PDF neetebeekanisibwa…",
   "academy.downloadCertificate": "Iha satifikeeti (PDF)",
   "academy.loading": "Academy neeija…",
-  "academy.intro": "Ebicweka bina bigufu ebirikukutebeekanisa kushanga abarikubaasa kuba abakiriya (leads), kushwijuma eki omukiriya arikwetenga n'okuguza omu mazima. Shoma amashomo, reero orabe ekigyezo ekiri aha muheru gwa buri kicweka.",
+  "academy.intro": "Ebicweka bitaano bigufu ebirikukutebeekanisa kushanga abarikubaasa kuba abakiriya (leads), kushwijuma eki omukiriya arikwetenga, okuguza omu mazima n'okurinda ebirikukwata aha bakiriya. Shoma amashomo, reero orabe ekigyezo ekiri aha muheru gwa buri kicweka.",
   "academy.progress": "Ebicweka {passed} ahari {count} biraabirwe",
   "academy.moduleN": "Ekicweka {number}",
   "academy.passed": "Orabire · {percent}%",
