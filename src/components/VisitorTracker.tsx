@@ -5,11 +5,16 @@ import { usePathname } from "next/navigation";
 import { useConvexAuth, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { deviceLabel } from "@/lib/device";
+import { readConsent, useConsent } from "@/lib/consent";
 
 const KEY = "solar-switch-visitor";
 
-/** This browser's random visitor id, made on the first visit. */
+/**
+ * This browser's random visitor id, made on the first visit after the visitor accepts tracking.
+ * Null until then (or if they decline), so nothing is recorded or linked.
+ */
 export function visitorId() {
+  if (readConsent() !== "accepted") return null;
   try {
     let id = localStorage.getItem(KEY);
     if (!id) {
@@ -46,16 +51,17 @@ export function VisitorTracker() {
   const track = useTrack();
   const { isAuthenticated } = useConvexAuth();
   const link = useMutation(api.visits.link);
+  const consent = useConsent();
 
   useEffect(() => {
-    if (path && PUBLIC.test(path)) track("page");
-  }, [path, track]);
+    if (consent === "accepted" && path && PUBLIC.test(path)) track("page");
+  }, [path, track, consent]);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || consent !== "accepted") return;
     const id = visitorId();
     if (id) void link({ visitorId: id, device: deviceLabel() }).catch(() => undefined);
-  }, [isAuthenticated, link]);
+  }, [isAuthenticated, link, consent]);
 
   return null;
 }

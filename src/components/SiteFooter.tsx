@@ -8,12 +8,15 @@ export const OWNERS = "KATTALE GROUP and BAAKTECH UG";
 export const ADDRESS = ["Aryan Hostel, Nkinzi Road", "Wandegeya, Kampala", "Uganda"];
 export const COPYRIGHT_YEAR = 2026;
 
-/** Footer of the public pages: the About us link and the copyright line. */
+/** Footer of the public pages: the About us and privacy notice links and the copyright line. */
 export function SiteFooter({ showAbout = true }: { showAbout?: boolean }) {
   const t = useT();
   return (
     <footer className="site-footer">
-      {showAbout ? <Link href="/about">{t("footer.about")}</Link> : null}
+      <nav className="site-footer-links">
+        {showAbout ? <Link href="/about">{t("footer.about")}</Link> : null}
+        <Link href="/privacy">{t("footer.privacy")}</Link>
+      </nav>
       <p>
         © {COPYRIGHT_YEAR} {OWNERS}. {t("footer.rights")}
       </p>

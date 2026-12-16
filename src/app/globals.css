@@ -2443,3 +2443,34 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .source-card { display: grid; grid-template-rows: auto 1fr; gap: 10px; align-content: start; }
 .source-photo { width: 100%; height: 160px; object-fit: contain; background: white; border-radius: 10px; }
 .source-prices { margin: 8px 0; }
+
+/* Tracking consent: a card at the bottom of the screen until the visitor chooses. */
+.consent-banner {
+  align-self: stretch;
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 8px 28px rgba(16, 37, 31, .18);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.consent-banner p { margin: 0; }
+.consent-banner a { color: var(--green); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.consent-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+
+/* Privacy notice */
+.privacy-page { display: grid; flex: 1; align-content: start; gap: 14px; max-width: 760px; padding: 28px 0 40px; line-height: 1.6; font-size: 16px; }
+.privacy-page h1 { margin: 0; color: #000; font-size: clamp(30px, 8vw, 48px); font-weight: 900; line-height: 1.08; letter-spacing: -.03em; }
+.privacy-page h2 { margin: 18px 0 0; font-size: 20px; }
+.privacy-page p, .privacy-page ul { margin: 0; }
+.privacy-page ul { padding-left: 20px; display: grid; gap: 6px; }
+.privacy-page a { color: var(--green); font-weight: 700; }
+.privacy-updated { color: var(--muted); font-size: 14px; }
+.privacy-box { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.privacy-box .consent-actions { justify-content: flex-start; }
+.site-footer-links { display: flex; flex-wrap: wrap; gap: 8px 18px; }
