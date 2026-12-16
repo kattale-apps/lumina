@@ -634,5 +634,100 @@ Omukiriya omwe owaagambiirwe amazima kandi akatunga ekyamuraganisiibwe naareeta 
         explanation: "Ebizibu by'oburinzi nibigambwa omu mazima kandi bitwarirwa omufundi."
       }
     ]
+  },
+  {
+    "key": "m5",
+    "title": "Okurinda ebirikukwata aha bakiriya",
+    "summary": "Ebi Eiteeka ry'okurinda ebirikukwata aha bantu n'ebyaama, 2019 rikwetenga: kwegyesa ebirikwetengyesa okuguza byonka, kubirinda buri izooba, kutiina obugabe bw'abakiriya n'okureeta ebizibu ahonaaho.",
+    "lessons": [
+      {
+        "key": "m5-l1",
+        "title": "Ebirikukwata aha muntu n'eiteeka",
+        "body": "Buri mukiriya naakwesiga n'eizina rye, enamba ye ya simu, eka ye n'okukoresa kwe kw'amashanyarazi. Eiteeka rya Uganda ry'okurinda ebirikukwata aha bantu n'ebyaama, 2019 nirifoora okurinda ebyo omugyengyere gw'eiteeka, ti kirungi kyonka.\n\n## Ebirikukwata aha muntu niki\nKyona ekirikworeka omuntu nari ekirikubaasa kumukwataho: eizina, simu, email, aha ari, GPS, ebishushani, enamba za ndagamuntu, ebi yaguzire n'ebi arikubanzibwa. Orutonde rw'abakiriya b'ekyaro kimwe ni ebirikukwata aha bantu n'obu haakuba hatariho mazina, kakuba omutaahi naabaasa kumanya ngu ogu niwe ogu.\n\n## Nooha orikubaririzibwa\nKampuni niyo erikucwamu oku ebirikukwata aha bantu birikukozesibwa, n'ahabw'ekyo kampuni niyo erikubaririzibwa. Iwe okora ahabwa kampuni, n'ahabw'ekyo eki orikukora n'ebirikukwata aha bantu nikibarwa nk'ekya kampuni. Solar Switch eine Omukuru w'okurinda ebirikukwata aha bantu (DPO) orikukora aha kushaba, okwetongana n'okushoka kw'ebirikukwata aha bantu. Oku orikubaasa kumuhikaho kuri aha solarswitchapp.com/privacy.\n\n## Nooha orikukyebera\nOfiisi y'okurinda ebirikukwata aha bantu (PDPO) neehandiika kampuni ezirikukora aha birikukwata aha bantu, neetunga okwetongana kw'abantu kandi neebaasa kukyebera. Okukoresa kubi ebirikukwata aha bantu nikubaasa kuretera ebihano, kandi omu mbeera mbi, okuhanwa kw'abakikozire.\n\n## Omu bugufu\n- Yegyesa ebirikwetengyesa okuguza byonka.\n- Bikoreese omu kuguza okwo n'obuheereza bwakuheza byonka.\n- Bibiikire omunda ya Solar Switch.\n- Manyisa DPO ahonaaho ekintu kyagenda kubi."
+      },
+      {
+        "key": "m5-l2",
+        "title": "Yegyesa ebi orikwetenga byonka, kandi oshoboorore ahabw'enki",
+        "body": "Obusheemeerere obukirayo bw'okurinda ni ebirikukwata aha bantu ebi otaayegyeise. Otakabuurize kintu, weebuuze yaaba quotation, okutwara nari waranti nibikyetenga.\n\n## Okuguza nikwetenga ki\n- Eizina n'omuhanda gumwe gw'okuhika aha mukiriya.\n- Ebyoma, eshaaha ez'okukoresa n'embeera y'amashanyarazi kubara obukuru.\n- Aha barikuta ebintu baamara kugura.\n- Ebishushani by'ebipande aha byoma, ti eby'abantu nari eby'omunda y'enju.\n\n## Ebi kitarikwetenga\n- Kopi za ndagamuntu nari paasipooti, kureka kampuni yaazishaba ahabw'eibanja nari endagaano.\n- Ebirikukwata aha ka, esente ezi arikutunga, ediini, oruganda nari amagara. Ebi tibiri kicweka ky'okuguza solar.\n- Ebishushani by'omukiriya, abaana be nari empapura ze.\n\n## GPS yaaba aikiriize\nApp neebiika GPS yaaba omukiriya aikiriize byonka. Buuza omu bwerere: \"Nimbaasa kubiika ahu oriho kyonyini fundi akushange?\" Yaayanga, aha ari nikimara.\n\n## Bashoboororere ahabw'enki\nGamba eki orikwegyesa n'eki oraakikoreesa: \"Ninyetenga enamba yaawe ya simu kukwohereza quotation n'okutebeekanisa okuta.\" Bayoreke ebirikukwata aha byaama omu app baaba nibenda kumanya ebindi. Otaregyesa ebirikukwata aha bantu omu kyaama, kandi otaata omukiriya aha rutonde oru ataikiriize."
+      },
+      {
+        "key": "m5-l3",
+        "title": "Okurinda ebirikukwata aha bantu buri izooba",
+        "body": "Okushoka kwingi tikurikuruga aha bashuma ba kompyuta. Nikuruga aha kigambo ky'ekyaama ekigabirwe, ekishushani kya sikriini omu kibiina kya WhatsApp nari simu etakingirwe erekirwe aha meeza.\n\n## Akaunti yaawe\n- Ekigambo kyawe ky'ekyaama ni kyawe wenka. Otakigaba, n'obu yaakuba maneja waawe.\n- Kinga simu yaawe na PIN nari engaro, kandi oshohe aha kyoma kyona eki orikugabana nari eki waheirwe.\n- Simu yaawe yaabura nari yaaibwa, manyisa DPO na maneja waawe eizooba eryo nyenka, okukozesa kwawe kwihweho.\n\n## Biikira ebirikukwata aha bakiriya omunda ya Solar Switch\n- Otakoporora entonde z'abakiriya omu bitabo, spreadsheet nari simu yaawe kubaguza aha nyima.\n- Otaata ebirikukwata aha bakiriya, quotation nari ebishushani omu bibiina bya WhatsApp nari aha mikura y'okuhurizangana.\n- Yohereza quotation ahari omukiriya orikukozesa okugabana nari PDF y'app, ahari omukiriya ogwo wenka.\n- Waaba nooyohereza order ahari maneja wa brand, omugabi nari fundi, kikore orikurabira omu app, erikubooreka ebi order erikwetenga byonka.\n\n## Reeba ebi omurimo gwawe gurikwetenga byonka\nApp nekwoleka abakiriya baawe na brand ezi waheirwe. Otashaba mugenzi waawe kukuserurira omukiriya w'ondiijo, kandi otakoresa app kuseruura abantu ahabw'enshonga zaawe: abataahi, ab'eka nari omuhakanizi.\n\n## Waaruga aha murimo\nOkukozesa kwawe nikuhwaho waareka kukora na Solar Switch. Ebirikukwata aha bakiriya ebi wamanyire orikukora nibiguma biri eby'ekyaama n'obu waakuba waagyenda."
+      },
+      {
+        "key": "m5-l4",
+        "title": "Obugabe bw'abakiriya n'ebintu byagenda kubi",
+        "body": "Abakiriya baine obugabe aha birikubakwataho, kandi kampuni neetegyekwa kubagarukamu omu buhandiike omu biro 30. Omurimo gwawe n'okwohereza buri kushaba ahonaaho, ti kukukora wenka.\n\n## Obugabe bw'abakiriya\nOmukiriya nabaasa kushaba:\n- kureeba ebi tumubiikiire n'okutunga kopi;\n- kuhabura ebitari by'amazima;\n- ebirikumukwataho kusangurwaho twaba tutakibyetenga;\n- kurekyeraho kutunga ebirango, nari kwemereza enkoresa y'ebirikumukwataho ei arikuhakanisa;\n- kwetongana ahariitwe nari ahari PDPO.\n\n## Omukiriya yaashaba\nMwebaze, handiika eki ashabire n'oku orikubaasa kumuhikaho, oyohereze DPO eizooba eryo aha email nari orikurabira omu buheereza bw'abakiriya. Otaanga, otahakana kandi otaraganisa eki kiraaruga wenka. Yaaba naayenda kuhabura enamba ye ya simu nari eizina, nabaasa kukikora aha rupapura rwe rwa profile.\n\n## Ekintu kyagenda kubi\nOkushoka kw'ebirikukwata aha bantu n'obu ebirikukwata aha muntu byabura, byareebwa nari byahindurwa omuntu otarikushemerera. Eby'okureeberaho:\n- simu erimu akaunti yaawe ya Solar Switch yabura nari yaaibwa;\n- wayohereza quotation ahari omukiriya otari we;\n- ondiijo yamanya ekigambo kyawe ky'ekyaama;\n- noreeba ebirikukwata aha bakiriya biteirwe ahu bitashemereire.\n\nKimanyise DPO omu shaaha 24, n'obu waakuba otaine bwakaka ngu nikikuru, kandi n'obu kyakuba ensobi yaawe. Okureeta ahonaaho kandi omu mazima nikiha kampuni kugaitsa obusiisi n'okumanyisa PDPO n'omukiriya nk'oku eiteeka ririkwenda. Okushereka okushoka n'ekibi munonga kukira ensobi eyakureetsire."
+      }
+    ],
+    "questions": [
+      {
+        "key": "m5-q1",
+        "prompt": "Niki aha bi quotation ya solar erikukira kwetenga?",
+        "options": [
+          "Kopi ya ndagamuntu y'omukiriya",
+          "Ebyoma by'omukiriya, eshaaha ez'okukoresa n'omuhanda gumwe gw'okumuhikaho",
+          "Esente ezi omukiriya arikutunga buri kwezi n'ediini ye",
+          "Ebishushani by'eka y'omukiriya"
+        ],
+        "explanation": "Yegyesa ebi okuguza kurikwetenga byonka: ebi arikukoresa, ha bwire ki, n'oku orikumuhikaho."
+      },
+      {
+        "key": "m5-q2",
+        "prompt": "Omukiriya tarikwenda ahu ari kyonyini ha GPS kubiikwa. Nookora ki?",
+        "options": [
+          "Kibiike n'obu; fundi naakyetenga",
+          "Yanga kugumizamu n'okuguza",
+          "Reka GPS okozese aha ari",
+          "Buuza omutaahi ahu atuura"
+        ],
+        "explanation": "GPS neebiikwa omukiriya yaaikiriize byonka. Aha ari nikimara kugumizamu."
+      },
+      {
+        "key": "m5-q3",
+        "prompt": "Omukuru wa tiimu yaawe naakushaba ekigambo kyawe ky'ekyaama kya Solar Switch kureeba ekintu aha akaunti yaawe. Niki ekihikire?",
+        "options": [
+          "Kimuhe, ahabw'okuba n'omukuru wa tiimu",
+          "Kimuhe, reero okihindure nyenkya",
+          "Otakimuha; akozese okukoresa kwe nari ashabe admin",
+          "Kimuhandiikire aha rupapura"
+        ],
+        "explanation": "Ekigambo kyawe ky'ekyaama ni kyawe wenka. Okukoresa nikuruga aha akaunti n'omurimo gw'omuntu nyenyini."
+      },
+      {
+        "key": "m5-q4",
+        "prompt": "Noyenda kugabana abakiriya barungi n'ekibiina kya WhatsApp ky'abaguzi. Niki ekirikwikirizibwa?",
+        "options": [
+          "Ta amazina n'enamba za simu z'abakiriya omu kibiina",
+          "Ta ebishushani bya sikriini bya quotation",
+          "Reka ebirikukwata aha bakiriya omu app kandi orabye order omu app",
+          "Banza okoporore orutonde omu simu yaawe"
+        ],
+        "explanation": "Ebirikukwata aha bakiriya nibiguma omunda ya Solar Switch, bigabwa abo order erikwetenga byonka."
+      },
+      {
+        "key": "m5-q5",
+        "prompt": "Omukiriya naabuuza ebi Solar Switch emubiikiire kandi naayenda bisangurweho. Nookora ki?",
+        "options": [
+          "Mugambire ngu tikibaasika",
+          "Sangura ebirikumukwataho iwe nyenyini",
+          "Handiika okushaba okyohereze Omukuru w'okurinda ebirikukwata aha bantu eizooba eryo",
+          "Kireke okuhikya obu araabuuza omurundi ogwakabiri"
+        ],
+        "explanation": "Abakiriya baine obugabe obu. DPO naagarukamu omu buhandiike omu biro 30; iwe noyohereza ahonaaho."
+      },
+      {
+        "key": "m5-q6",
+        "prompt": "Omu nsobi wayohereza quotation erimu aha omukiriya ari ahari omuntu otari we. Oshemereire kukireeta ryari?",
+        "options": [
+          "Omukiriya yaayetongana byonka",
+          "Ahari DPO omu shaaha 24",
+          "Aha muheru gw'okwezi",
+          "Tihakiri; ekaba eri ensobi y'obutamanya"
+        ],
+        "explanation": "Buri kushoka okurikubaasa kubaho nikwoherezibwa ahari DPO omu shaaha 24 kugaitswe kandi kureetwe nk'oku eiteeka ririkwenda."
+      }
+    ]
   }
 ];
