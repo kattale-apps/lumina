@@ -6,6 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, ROLE_LABELS, errorMessage } from "../workspace";
+import { ContactNumber } from "@/components/ContactReveal";
 
 type Listing = FunctionReturnType<typeof api.shop.listOrders>;
 type AdminOrder = Extract<Listing, { admin: true }>["orders"][number];
@@ -223,7 +224,7 @@ function AdminOrders({ tenantId, orders }: { tenantId: Id<"tenants">; orders: Ad
               <div className="record-card order-card">
                 <div>
                   <span className="record-title">
-                    {o.number} · {o.originator.name} · <a href={`tel:${o.originator.phone}`}>{o.originator.phone}</a>{" "}
+                    {o.number} · {o.originator.name} · <ContactNumber contactRef={o.originator.contactRef} masked={o.originator.phone} />{" "}
                     <span className={o.status === "new" ? "pill pill-warn" : "pill pill-info"}>{STATUS_LABEL[o.status]}</span>
                     {o.source ? <span className="pill pill-info"> Reseller</span> : null}
                     {o.source ? <span className={o.source.paid ? "pill pill-ok" : "pill pill-warn"}> {o.source.paid ? "Paid" : "Awaiting payment"}</span> : null}

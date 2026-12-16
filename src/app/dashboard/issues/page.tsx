@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
+import { ContactNumber } from "@/components/ContactReveal";
 
 type Status = "open" | "in_progress" | "resolved";
 const STATUS_LABEL: Record<Status, string> = { open: "Open", in_progress: "Being handled", resolved: "Resolved" };
@@ -44,7 +45,7 @@ function IssueRow({ tenantId, issue }: {
           </span>
           <span className="record-meta">
             {issue.customer.name}
-            {issue.customer.phone ? <> · <a href={`tel:${issue.customer.phone}`}>{issue.customer.phone}</a></> : null}
+            {issue.customer.phone ? <> · <ContactNumber contactRef={issue.customer.contactRef} masked={issue.customer.phone} whatsapp /></> : null}
             {issue.sentTo ? ` · sent on WhatsApp to ${issue.sentTo.name}` : ""}
           </span>
           <p className="issue-text">{issue.description}</p>
@@ -58,9 +59,6 @@ function IssueRow({ tenantId, issue }: {
               {s === "in_progress" ? "Handling it" : s === "resolved" ? "Resolved" : "Reopen"}
             </button>
           ))}
-          {issue.customer.phone ? (
-            <a className="button button-small button-secondary" href={`https://wa.me/${issue.customer.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">WhatsApp customer</a>
-          ) : null}
         </div>
       </div>
     </li>

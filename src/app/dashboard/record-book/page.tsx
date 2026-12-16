@@ -77,28 +77,29 @@ function StaffBook({ tenantId }: { tenantId: Id<"tenants"> }) {
 function CustomerBook({ tenantId }: { tenantId: Id<"tenants"> }) {
   const customers = useQuery(api.salesLog.customerIndex, { tenantId });
   const [search, setSearch] = useState("");
-  const [phone, setPhone] = useState<string | null>(null);
-  const book = useQuery(api.salesLog.customerBook, phone ? { tenantId, phone } : "skip");
+  // A typed number, or a customer picked from the list (by reference: their number stays masked).
+  const [open, setOpen] = useState<{ phone: string } | { ref: string } | null>(null);
+  const book = useQuery(api.salesLog.customerBook, open ? { tenantId, ...open } : "skip");
   const term = search.trim().toLowerCase();
   const matches = (customers ?? []).filter((c) => !term || `${c.name} ${c.phone}`.toLowerCase().includes(term)).slice(0, 30);
   return (
     <>
       <div className="filter-row">
         <label htmlFor="cust-search">Find a customer</label>
-        <input id="cust-search" type="search" placeholder="Name or phone" value={search} onChange={(e) => { setSearch(e.target.value); setPhone(null); }} />
-        {search.replace(/\D/g, "").length >= 9 ? <button type="button" className="button button-small" onClick={() => setPhone(search)}>Open this number</button> : null}
+        <input id="cust-search" type="search" placeholder="Name or phone" value={search} onChange={(e) => { setSearch(e.target.value); setOpen(null); }} />
+        {search.replace(/\D/g, "").length >= 9 ? <button type="button" className="button button-small" onClick={() => setOpen({ phone: search })}>Open this number</button> : null}
       </div>
-      {phone && book ? (
+      {open && book ? (
         <>
           <h2>{book.name || "Customer"} · {book.phone}</h2>
-          <button type="button" className="button button-small button-secondary" onClick={() => setPhone(null)}>← All customers</button>
+          <button type="button" className="button button-small button-secondary" onClick={() => setOpen(null)}>← All customers</button>
           <Timeline entries={book.entries} />
         </>
-      ) : phone ? <p className="muted">Loading…</p> : (
+      ) : open ? <p className="muted">Loading…</p> : (
         <ul className="record-list">
           {matches.map((c) => (
-            <li key={c.phone} className="record-card">
-              <button type="button" className="link-button book-customer" onClick={() => setPhone(c.phone)}>
+            <li key={c.ref} className="record-card">
+              <button type="button" className="link-button book-customer" onClick={() => setOpen({ ref: c.ref })}>
                 <span className="record-title">{c.name}</span>
                 <span className="record-meta">{c.phone} · {c.count} record(s) · last {new Date(c.last).toLocaleDateString("en-GB", { dateStyle: "medium" })}</span>
               </button>

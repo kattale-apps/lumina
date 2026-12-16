@@ -2474,3 +2474,7 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .privacy-box { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
 .privacy-box .consent-actions { justify-content: flex-start; }
 .site-footer-links { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+
+/* Customer contact, masked until "Show" (data loss prevention) */
+.contact-number { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.contact-number .link-button { font-weight: 700; }

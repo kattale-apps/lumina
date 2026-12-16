@@ -8,15 +8,17 @@ import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../../workspace";
 import { CUSTOMER_TYPES, GRID_LABELS, type CustomerType, type GridAvailability } from "../../crm";
+import { useContact, type Contact } from "@/components/ContactReveal";
 
 type Detail = NonNullable<ReturnType<typeof useQuery<typeof api.customers.getCustomer>>>;
 
-function EditCustomer({ detail }: { detail: Detail }) {
+/** The edit form, with the full phone and email opened (and logged) for this customer. */
+function EditCustomer({ detail, contact }: { detail: Detail; contact: Contact }) {
   const update = useMutation(api.customers.updateCustomer);
   const { customer } = detail;
   const [name, setName] = useState(customer.name);
-  const [phone, setPhone] = useState(customer.phone);
-  const [email, setEmail] = useState(customer.email);
+  const [phone, setPhone] = useState(contact.phone ?? "");
+  const [email, setEmail] = useState(contact.email ?? "");
   const [type, setType] = useState<CustomerType>(customer.type);
   const [notes, setNotes] = useState(customer.notes);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -224,11 +226,21 @@ function Sites({ detail }: { detail: Detail }) {
 
 function CustomerDetail({ customerId }: { customerId: Id<"customers"> }) {
   const detail = useQuery(api.customers.getCustomer, { customerId });
+  // Opening a customer opens their contact details too; each opening is logged.
+  const { contact, error } = useContact(detail?.customer.contactRef, true);
   if (!detail) return <p className="muted">Loading customer…</p>;
   return (
     <>
       <p><Link href="/dashboard/customers">← All customers</Link></p>
-      <EditCustomer key={detail.customer.status + detail.customer.name} detail={detail} />
+      {contact ? (
+        <EditCustomer key={detail.customer.status + detail.customer.name} detail={detail} contact={contact} />
+      ) : (
+        <section className="panel-form">
+          <h2>Customer details</h2>
+          <p>{detail.customer.name} · {detail.customer.phone}</p>
+          {error ? <p className="auth-message" role="status">{error}</p> : <p className="muted">Opening contact details…</p>}
+        </section>
+      )}
       <Sites detail={detail} />
     </>
   );

@@ -10,6 +10,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
+import { contactRef, maskPhone } from "./lib/contacts";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
 import { inScope, scopeForMembership } from "./lib/brandAccess";
 import { requireText } from "./lib/validation";
@@ -19,7 +20,7 @@ const MAX_TECHNICIANS = 20;
 const MAX_ISSUES_PER_DAY = 10;
 const DAY = 24 * 60 * 60 * 1000;
 /** Staff who see customers' product problems: each for their own brands (admins for all). */
-const ISSUE_VIEWERS = ["super_admin", "brand_manager", "sales_manager", "sales_agent", "technician"] as const;
+export const ISSUE_VIEWERS = ["super_admin", "brand_manager", "sales_manager", "sales_agent", "technician"] as const;
 
 const reference = (id: string) => id.slice(-6).toUpperCase();
 
@@ -360,7 +361,8 @@ export const listIssues = query({
         model: r.model,
         description: r.description,
         status: r.status,
-        customer: { name: account?.name ?? "Customer", phone: account?.phone ?? null },
+        // Masked: the full number comes from contacts.reveal, which is logged.
+        customer: { name: account?.name ?? "Customer", phone: account?.phone ? maskPhone(account.phone) : null, contactRef: contactRef("issue", r._id) },
         sentTo: r.sentTo ? { name: r.sentTo.name, number: r.sentTo.number } : null,
         staffNote: r.staffNote ?? null,
         createdAt: r.createdAt,

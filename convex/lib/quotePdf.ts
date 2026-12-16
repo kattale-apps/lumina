@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { formatMinorUnits } from "./money";
+import { stampTrace, traceText } from "./pdfTrace";
 
 export const ILLUSTRATIVE_BANNER = "UNVERIFIED - FOR ILLUSTRATION ONLY";
 
@@ -18,6 +19,8 @@ export type QuotePdfData = {
   totalMinor: number;
   validUntil?: number;
   notes: string[];
+  /** Who prepared it, for the traceability line on every page. */
+  preparedBy?: string;
 };
 
 /** Standard PDF fonts only cover Latin-1; anything else is replaced rather than crashing. */
@@ -110,5 +113,7 @@ export async function buildQuotePdf(data: QuotePdfData): Promise<Uint8Array> {
   pages.forEach((p, i) => {
     p.drawText(safe(`Page ${i + 1} of ${pages.length}`), { x: PAGE.w - 110, y: 24, size: 8, font, color: rgb(0.4, 0.4, 0.4) });
   });
+  const reference = data.officialNumber ? `${data.officialNumber} rev ${data.revision}` : `draft rev ${data.revision}`;
+  stampTrace(doc, font, traceText({ customer: data.customerName, preparedBy: data.preparedBy ?? null, reference, at: Date.now() }), MARGIN);
   return await doc.save({ useObjectStreams: false });
 }

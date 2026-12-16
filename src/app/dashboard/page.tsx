@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import {
   ROLE_LABELS,
   SignOutButton,
@@ -114,6 +115,7 @@ function Workspace() {
       <main className="workspace">
         <p className="eyebrow">WORKSPACE</p>
         <h1>Welcome, {viewer.profile.displayName}</h1>
+        {viewer.companies[0]?.role === "super_admin" ? <ContactAlerts tenantId={viewer.companies[0].tenantId} /> : null}
 
         <section aria-labelledby="companies-heading" className="workspace-section">
           <h2 id="companies-heading">Your company access</h2>
@@ -234,6 +236,26 @@ function Workspace() {
         </section>
       </main>
     </div>
+  );
+}
+
+/**
+ * Super admin: someone opened many customers' contact details in an hour, or was stopped
+ * (data loss prevention, convex/lib/contacts.ts). Shown for 7 days.
+ */
+function ContactAlerts({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const alerts = useQuery(api.contacts.alerts, { tenantId });
+  if (!alerts || alerts.length === 0) return null;
+  return (
+    <section className="delete-confirm" role="alert" aria-label="Customer data alerts">
+      <strong>Customer data alerts</strong>
+      {alerts.map((a) => (
+        <span key={a.id}>
+          {new Date(a.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}: {a.summary}
+        </span>
+      ))}
+      <Link href="/dashboard/activity">Open the activity log (Customer contacts opened)</Link>
+    </section>
   );
 }
 

@@ -16,6 +16,8 @@ describe("activity categories", () => {
     expect(categoryOf("support.issue_status")).toBe("sales");
     expect(categoryOf("membership.role_changed")).toBe("staff");
     expect(categoryOf("academy.certified")).toBe("academy");
+    expect(categoryOf("contact.revealed")).toBe("contacts");
+    expect(categoryOf("contact.bulk_reveal_alert")).toBe("contacts");
     expect(categoryOf("something.new")).toBe("other");
     expect(ACTIVITY_CATEGORIES.map((c) => c.key)).toContain("other");
   });

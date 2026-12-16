@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { stampTrace, traceText } from "../../../../../convex/lib/pdfTrace";
 
 /** One option as the technician has written it. */
 export type PdfOption = {
@@ -156,5 +157,6 @@ export async function buildRecommendationPdf(data: RecommendationPdfData): Promi
       { x: M, y: 22, size: 7.5, font, color: muted }
     );
   }
+  stampTrace(pdf, font, traceText({ customer: data.customerName, preparedBy: data.preparedBy, reference: data.reference, at: Date.now() }), M);
   return await pdf.save();
 }

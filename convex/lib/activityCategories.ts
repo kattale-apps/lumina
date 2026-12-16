@@ -10,6 +10,7 @@ export const ACTIVITY_CATEGORIES = [
   { key: "stock", label: "Stock" },
   { key: "sales", label: "Sales & orders" },
   { key: "staff", label: "Staff & access" },
+  { key: "contacts", label: "Customer contacts opened" },
   { key: "settings", label: "Catalogue & settings" },
   { key: "academy", label: "Academy" },
   { key: "other", label: "Other" }
@@ -18,6 +19,7 @@ export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number]["key"];
 
 const RULES: [string, ActivityCategory][] = [
   ["auth.", "signins"],
+  ["contact.", "contacts"],
   ["whatsapp.agents_set", "settings"],
   ["support.number", "settings"],
   ["support.issue", "sales"],

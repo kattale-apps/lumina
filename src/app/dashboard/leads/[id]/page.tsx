@@ -18,9 +18,13 @@ import { AppUpdateNeeded, savePdf } from "@/lib/savePdf";
 import { sharePdf } from "@/lib/sharePdf";
 import { whatsappDigits } from "@/lib/whatsapp";
 import { requestReference } from "@/components/WhatsAppSend";
+import { useContact } from "@/components/ContactReveal";
 import type { PdfOption } from "./recommendationPdf";
 
 type Lead = FunctionReturnType<typeof api.responses.getLead>;
+
+/** True while the phone is still the masked copy (its full number could not be opened). */
+const isMasked = (phone: string) => phone.includes("•");
 type EditOption = {
   key: string;
   title: string;
@@ -195,11 +199,11 @@ function Specs({ lead }: { lead: Lead }) {
       <section className="lead-block lead-contact">
         <h2>{lead.name}</h2>
         <p className="muted">{lead.location} · sent {new Date(lead.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} · reference <strong>{requestReference(lead.id)}</strong></p>
-        <div className="lead-contact-actions">
+        {isMasked(lead.phone) ? <p className="muted">Phone {lead.phone}</p> : <div className="lead-contact-actions">
           <a className="button button-small" href={`tel:${phoneDigits}`}>📞 Call {lead.phone}</a>
           <a className="button button-small button-secondary" href={`https://wa.me/${whatsapp}`} target="_blank" rel="noreferrer" onClick={() => { if (!lead.whatsapp.repliedAt) recordReply({ quoteRequestId: lead.id }); }}>WhatsApp</a>
           {lead.email ? <a className="button button-small button-secondary" href={`mailto:${lead.email}`}>Email</a> : null}
-        </div>
+        </div>}
         <WhatsappFollowUp tracking={lead.whatsapp} quoteRequestId={lead.id} />
         <p className={lead.hasAccount ? "lead-reach lead-reach-ok" : "lead-reach"}>
           {lead.hasAccount
@@ -619,7 +623,7 @@ function ResponseEditor({ lead }: { lead: Lead }) {
 function ShareRecommendation({ lead, message, options, preparedBy }: { lead: Lead; message: string; options: PdfOption[]; preparedBy: string | null }) {
   const [busy, setBusy] = useState<"pdf" | "share" | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
-  const customerWhatsapp = whatsappDigits(lead.phone);
+  const customerWhatsapp = isMasked(lead.phone) ? null : whatsappDigits(lead.phone);
   const reference = requestReference(lead.id);
   const filename = `solar-recommendation-${lead.name.split(" ")[0].toLowerCase().replace(/[^a-z0-9]+/g, "") || "customer"}-${reference}.pdf`;
 
@@ -744,10 +748,14 @@ function LeadPhotos({ lead }: { lead: Lead }) {
 }
 
 function LeadDetail({ leadId }: { leadId: Id<"quoteRequests"> }) {
-  const lead = useQuery(api.responses.getLead, { leadId });
-  if (lead === undefined) return <p className="muted">Loading request…</p>;
+  const masked = useQuery(api.responses.getLead, { leadId });
+  // Opening a request opens the customer's contact details too; each opening is logged.
+  const { contact, error } = useContact(masked?.contactRef, true);
+  if (masked === undefined || (!contact && !error)) return <p className="muted">Loading request…</p>;
+  const lead: Lead = contact ? { ...masked, phone: contact.phone ?? masked.phone, email: contact.email ?? masked.email } : masked;
   return (
     <div className="lead-detail">
+      {error ? <p className="auth-message" role="status">{error}</p> : null}
       <Specs lead={lead} />
       <LeadPhotos lead={lead} />
       {lead.canRespond ? <ResponseEditor key={lead.id} lead={lead} /> : <ReadOnlyResponse lead={lead} />}

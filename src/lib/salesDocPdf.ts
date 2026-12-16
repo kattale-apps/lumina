@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { stampTrace, traceText } from "../../convex/lib/pdfTrace";
 
 /** A proforma invoice or receipt as stored (see convex/salesDocuments.ts). */
 export type SalesDocPdfData = {
@@ -178,5 +179,6 @@ export async function buildSalesDocPdf(d: SalesDocPdfData): Promise<Uint8Array> 
   }
   y -= 6;
   text(`Prepared by ${d.preparedBy}`, M, 9, font, MUTED);
+  stampTrace(pdf, font, traceText({ customer: d.buyer.name, preparedBy: d.preparedBy, reference: d.number, at: d.createdAt }), M);
   return await pdf.save();
 }

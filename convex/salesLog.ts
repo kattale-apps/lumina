@@ -17,6 +17,7 @@ import { ownerScope } from "./lib/crm";
 import { currencyExponent } from "./lib/money";
 import { LEAD_VIEWERS } from "./leads";
 import { phoneKey } from "./salesDocuments";
+import { contactRef, maskPhone, maskPhonesIn } from "./lib/contacts";
 
 const ADMINS = ["super_admin"] as const;
 const RECENT = 500;
@@ -56,7 +57,8 @@ async function inquiryRow(ctx: QueryCtx, names: Names, r: Doc<"quoteRequests">) 
     link: `/dashboard/leads/${r._id}`,
     createdAt: r.createdAt,
     name: r.name,
-    phone: r.phone,
+    phone: maskPhone(r.phone),
+    contactRef: contactRef("lead", r._id),
     location: r.location,
     summary: r.budget
       ? `Budget ${r.budget.amountMinor.toLocaleString("en-US")} · ${r.optionTitle}`
@@ -80,7 +82,8 @@ async function itemRow(ctx: QueryCtx, names: Names, r: Doc<"itemRequests">) {
     link: "/dashboard/item-requests",
     createdAt: r.createdAt,
     name: r.name,
-    phone: r.phone,
+    phone: maskPhone(r.phone),
+    contactRef: contactRef("item", r._id),
     location: r.location,
     summary: r.items.map((i) => `${i.quantity} × ${i.productName ?? i.description ?? i.type}`).join(", ").slice(0, 160),
     routedTo: r.whatsappTo?.name ?? null,
@@ -256,37 +259,64 @@ export const staffBook = query({
         entries.push({ at: p.paidAt ?? p.createdAt, type: "Payment", title: `Payment proof on ${d.number} (${d.buyer.name})`, detail: p.amountMinor !== undefined ? money(p.amountMinor, d.currency) : "Amount not given", link: `/dashboard/invoices?doc=${d._id}` });
       }
     }
-    return { name: person?.displayName ?? "", entries: entries.sort((a, b) => b.at - a.at) };
+    // Phone numbers inside the lines are masked, like every list (convex/lib/contacts.ts).
+    return { name: person?.displayName ?? "", entries: entries.map((e) => ({ ...e, detail: maskPhonesIn(e.detail) })).sort((a, b) => b.at - a.at) };
   }
 });
 
-/** People who have contacted the company, for finding a customer's record book. */
+/**
+ * People who have contacted the company, for finding a customer's record book. Numbers are
+ * masked (convex/lib/contacts.ts); each row's ref opens the book without showing the number.
+ */
 export const customerIndex = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
     await requireTenantMembership(ctx, args.tenantId, LEAD_VIEWERS);
-    const byKey = new Map<string, { phone: string; name: string; last: number; count: number }>();
-    const add = (name: string, phone: string, at: number) => {
+    const byKey = new Map<string, { ref: string; phone: string; name: string; last: number; count: number }>();
+    const add = (name: string, phone: string, at: number, ref: string) => {
       const key = phoneKey(phone);
       if (!key) return;
-      const row = byKey.get(key) ?? { phone, name, last: 0, count: 0 };
+      const row = byKey.get(key) ?? { ref, phone: maskPhone(phone), name, last: 0, count: 0 };
       row.count += 1;
-      if (at > row.last) Object.assign(row, { last: at, name, phone });
+      if (at > row.last) Object.assign(row, { last: at, name, phone: maskPhone(phone), ref });
       byKey.set(key, row);
     };
-    for (const r of await ctx.db.query("quoteRequests").withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId)).order("desc").take(2000)) add(r.name, r.phone, r.createdAt);
-    for (const r of await ctx.db.query("itemRequests").withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId)).order("desc").take(2000)) add(r.name, r.phone, r.createdAt);
-    for (const d of await ctx.db.query("salesDocuments").withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId)).order("desc").take(2000)) add(d.buyer.name, d.buyer.contact, d.createdAt);
+    for (const r of await ctx.db.query("quoteRequests").withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId)).order("desc").take(2000)) add(r.name, r.phone, r.createdAt, `lead:${r._id}`);
+    for (const r of await ctx.db.query("itemRequests").withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId)).order("desc").take(2000)) add(r.name, r.phone, r.createdAt, `item:${r._id}`);
+    for (const d of await ctx.db.query("salesDocuments").withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId)).order("desc").take(2000)) add(d.buyer.name, d.buyer.contact, d.createdAt, `doc:${d._id}`);
     return [...byKey.values()].sort((a, b) => b.last - a.last).slice(0, 1000);
   }
 });
 
+/** The phone number behind a record book ref ("lead:…", "item:…" or "doc:…") of this company. */
+async function phoneOfRef(ctx: QueryCtx, tenantId: Id<"tenants">, ref: string) {
+  const [kind, id = ""] = ref.split(":");
+  let found: { tenantId: Id<"tenants">; phone: string } | null = null;
+  if (kind === "lead") {
+    const docId = ctx.db.normalizeId("quoteRequests", id);
+    const r = docId ? await ctx.db.get(docId) : null;
+    if (r) found = { tenantId: r.tenantId, phone: r.phone };
+  } else if (kind === "item") {
+    const docId = ctx.db.normalizeId("itemRequests", id);
+    const r = docId ? await ctx.db.get(docId) : null;
+    if (r) found = { tenantId: r.tenantId, phone: r.phone };
+  } else if (kind === "doc") {
+    const docId = ctx.db.normalizeId("salesDocuments", id);
+    const d = docId ? await ctx.db.get(docId) : null;
+    if (d) found = { tenantId: d.tenantId, phone: d.buyer.contact };
+  }
+  if (!found || found.tenantId !== tenantId) throw new ConvexError("That customer was not found.");
+  return found.phone;
+}
+
 /** One customer's record book, by phone number: inquiries, responses, invoices, receipts and payments. */
 export const customerBook = query({
-  args: { tenantId: v.id("tenants"), phone: v.string() },
+  // A typed number, or a ref from customerIndex (then the number stays masked).
+  args: { tenantId: v.id("tenants"), phone: v.optional(v.string()), ref: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { membership, profile, tenant } = await requireTenantMembership(ctx, args.tenantId, LEAD_VIEWERS);
-    const key = phoneKey(args.phone);
+    const phone = args.ref ? await phoneOfRef(ctx, args.tenantId, args.ref) : args.phone ?? "";
+    const key = phoneKey(phone);
     if (key.length < 7) throw new ConvexError("Enter the customer's phone number.");
     const names: Names = new Map();
     const exp = currencyExponent(tenant.defaultCurrency);
@@ -318,6 +348,6 @@ export const customerBook = query({
         entries.push({ at: p.paidAt ?? p.createdAt, type: "Payment", title: `Payment on ${d.number}${p.amountMinor !== undefined ? `: ${money(p.amountMinor, d.currency)}` : ""}`, detail: p.note ?? "Payment proof attached", link: `/dashboard/invoices?doc=${d._id}`, by: await nameOf(ctx, names, p.addedByUserId) });
       }
     }
-    return { name, phone: args.phone.trim(), entries: entries.sort((a, b) => b.at - a.at) };
+    return { name, phone: args.ref ? maskPhone(phone) : phone.trim(), entries: entries.sort((a, b) => b.at - a.at) };
   }
 });

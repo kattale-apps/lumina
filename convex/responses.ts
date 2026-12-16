@@ -11,6 +11,7 @@ import {
   type QueryCtx
 } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
+import { contactRef, maskEmail, maskPhone } from "./lib/contacts";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
 import { filterForViewer } from "./lib/brandAccess";
 import { MAX_IMAGE_BYTES, sniffFile } from "./lib/files";
@@ -125,8 +126,10 @@ export const getLead = query({
       createdAt: lead.createdAt,
       status: lead.status,
       name: lead.name,
-      phone: lead.phone,
-      email: lead.email ?? null,
+      // Masked: the page asks contacts.reveal for the full details, which is logged.
+      phone: maskPhone(lead.phone),
+      email: lead.email ? maskEmail(lead.email) : null,
+      contactRef: contactRef("lead", lead._id),
       location: lead.location,
       category: lead.category ?? null,
       gridAvailability: lead.gridAvailability,
