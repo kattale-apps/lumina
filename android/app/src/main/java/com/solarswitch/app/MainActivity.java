@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(InboxPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
+        registerPlugin(ScreenSecurityPlugin.class);
         super.onCreate(savedInstanceState);
         // Android's saved-login popup lands on top of the box being typed in inside the
         // web view, so keep autofill out of the app; logins are saved by the app itself.

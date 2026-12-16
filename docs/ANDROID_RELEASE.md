@@ -18,6 +18,7 @@ The project in `android/` is a Capacitor shell that opens the production web app
 5. Upload the `.aab` to a Google Play **internal testing** track first, then promote.
 
 ## Device checks before each release
+- From 1.8: open any staff screen (Workspace, Customers, Quote requests) and try a screenshot: it is refused or comes out black, and the app's preview in recent apps is blank. On a customer screen (Shop, My orders) screenshots still work.
 - Sign in, open **Field work** while online, switch to airplane mode, relaunch the app: the screen opens and drafts are editable.
 - Save a draft offline, reconnect: the banner shows the change sent; the draft appears under Assessments.
 - Edit the same draft on the website while the phone is offline, then reconnect the phone: the phone shows "held for review" and the choice appears online.
