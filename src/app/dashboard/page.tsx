@@ -116,6 +116,7 @@ function Workspace() {
         <p className="eyebrow">WORKSPACE</p>
         <h1>Welcome, {viewer.profile.displayName}</h1>
         {viewer.companies[0]?.role === "super_admin" ? <ContactAlerts tenantId={viewer.companies[0].tenantId} /> : null}
+        {viewer.companies[0]?.role === "super_admin" ? <ReviewDue tenantId={viewer.companies[0].tenantId} /> : null}
 
         <section aria-labelledby="companies-heading" className="workspace-section">
           <h2 id="companies-heading">Your company access</h2>
@@ -210,6 +211,12 @@ function Workspace() {
                   </Link>
                 </li>
                 <li>
+                  <Link className="module-card module-link" href="/dashboard/security">
+                    <h3>Security review</h3>
+                    <span className="module-state">Quarterly check of access, contacts and training</span>
+                  </Link>
+                </li>
+                <li>
                   <Link className="module-card module-link" href="/dashboard/settings">
                     <h3>Company settings</h3>
                     <span className="module-state">Name, currencies, energy check and WhatsApp</span>
@@ -256,6 +263,18 @@ function ContactAlerts({ tenantId }: { tenantId: Id<"tenants"> }) {
       ))}
       <Link href="/dashboard/activity">Open the activity log (Customer contacts opened)</Link>
     </section>
+  );
+}
+
+/** Super admin: the quarterly security review is due (or has never been done). */
+function ReviewDue({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const due = useQuery(api.securityReview.due, { tenantId });
+  if (!due?.overdue) return null;
+  return (
+    <p className="auth-message" role="status">
+      {due.lastAt ? "The quarterly security review is due." : "No security review has been recorded yet."}{" "}
+      <Link href="/dashboard/security">Open the security review</Link>
+    </p>
   );
 }
 

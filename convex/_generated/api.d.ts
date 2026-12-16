@@ -105,6 +105,7 @@ import type * as requestPhotos from "../requestPhotos.js";
 import type * as responses from "../responses.js";
 import type * as salesDocuments from "../salesDocuments.js";
 import type * as salesLog from "../salesLog.js";
+import type * as securityReview from "../securityReview.js";
 import type * as settings from "../settings.js";
 import type * as shop from "../shop.js";
 import type * as shopBrands from "../shopBrands.js";
@@ -226,6 +227,7 @@ declare const fullApi: ApiFromModules<{
   responses: typeof responses;
   salesDocuments: typeof salesDocuments;
   salesLog: typeof salesLog;
+  securityReview: typeof securityReview;
   settings: typeof settings;
   shop: typeof shop;
   shopBrands: typeof shopBrands;

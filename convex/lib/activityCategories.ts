@@ -50,6 +50,7 @@ const RULES: [string, ActivityCategory][] = [
   ["upgrade.", "sales"],
   ["sizing.", "sales"],
   ["membership.", "staff"],
+  ["security.", "staff"],
   ["category.", "settings"],
   ["appliance.", "settings"],
   ["tenant.", "settings"],
