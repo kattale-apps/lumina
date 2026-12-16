@@ -2,11 +2,14 @@
  * One-time codes: confirming a new account's email or phone number, and resetting a forgotten
  * password.
  *
- * Emails go out through Resend, SMS to Ugandan numbers through Africa's Talking. Set on the
- * Convex deployment:
+ * Emails go out through Resend. SMS to Ugandan numbers (MTN and Airtel alike: eSMS picks the
+ * route from the number) go through eSMS Africa when ESMS_API_KEY is set, otherwise through
+ * Africa's Talking. Set on the Convex deployment:
  *   AUTH_RESEND_KEY            Resend API key
  *   AUTH_EMAIL_FROM            e.g. "Solar Switch <no-reply@solarswitchapp.com>" (a domain verified in Resend)
- *   AFRICASTALKING_USERNAME    the app's username ("sandbox" for the test sandbox)
+ *   ESMS_API_KEY               eSMS Africa key (esms_live_… or, for tests that send nothing, esms_test_…)
+ *   ESMS_SENDER_ID             optional: a sender name approved in the eSMS dashboard
+ *   AFRICASTALKING_USERNAME    fallback: the app's username ("sandbox" for the test sandbox)
  *   AFRICASTALKING_API_KEY     its API key
  *   AFRICASTALKING_SENDER_ID   optional: an approved sender name or short code
  * For local development only, OTP_LOG_CODES=true writes codes to the Convex logs instead.
@@ -41,9 +44,13 @@ export const MIN_GAP_MS = 30 * 1000;
 /** Until an SMS sender is set up, new accounts are made with an email address only. */
 export const PHONE_SIGN_UP_LATER = "For now, please sign up with your email address. Signing up with a phone number is coming soon.";
 
-/** Whether codes can go out by SMS (Africa's Talking is set up), so phone numbers can sign up. */
+/** Whether codes can go out by SMS (eSMS or Africa's Talking is set up), so phone numbers can sign up. */
 export function smsReady(env: Record<string, string | undefined> = process.env) {
-  return Boolean(env.AFRICASTALKING_USERNAME && env.AFRICASTALKING_API_KEY) || env.OTP_LOG_CODES === "true";
+  return (
+    Boolean(env.ESMS_API_KEY) ||
+    Boolean(env.AFRICASTALKING_USERNAME && env.AFRICASTALKING_API_KEY) ||
+    env.OTP_LOG_CODES === "true"
+  );
 }
 
 type Fetch = typeof fetch;
@@ -79,6 +86,7 @@ export async function sendOtp(
     return;
   }
   if (id.kind === "email") await sendEmail(id.value, code, purpose, env, fetcher);
+  else if (env.ESMS_API_KEY) await sendSmsByEsms(id.value, code, purpose, env, fetcher);
   else await sendSms(id.value, code, purpose, env, fetcher);
 }
 
@@ -153,6 +161,62 @@ async function sendSms(to: string, code: string, purpose: OtpPurpose, env: Env, 
   for (const r of recipients) {
     console.log(`SMS code to ${maskPhone(to)}: ${r.status ?? "?"} (status ${r.statusCode ?? "?"}), id ${r.messageId ?? "?"}, cost ${r.cost ?? "?"}`);
   }
+}
+
+export const ESMS_SEND_URL = "https://sms.esmsafrica.io/v1/messages/send";
+
+/**
+ * One SMS through eSMS Africa (POST /v1/messages/send, Bearer key). eSMS works out the route
+ * (MTN Uganda, Airtel Uganda, …) from the number, so there is nothing per network to set here.
+ * The code is only worth delivering while it is valid, so the network may drop it after
+ * OTP_MINUTES instead of delivering it late.
+ */
+async function sendSmsByEsms(to: string, code: string, purpose: OtpPurpose, env: Env, fetcher: Fetch) {
+  const body: Record<string, unknown> = { to, text: wording(purpose, code).sms, validity_period: OTP_MINUTES };
+  if (env.ESMS_SENDER_ID) body.sender_id = env.ESMS_SENDER_ID;
+  let response: Response;
+  try {
+    response = await fetcher(ESMS_SEND_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.ESMS_API_KEY}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        // eSMS returns the first result for a repeated key, so a retried request cannot send twice.
+        "Idempotency-Key": randomKey()
+      },
+      body: JSON.stringify(body)
+    });
+  } catch (error) {
+    console.error("eSMS request failed", error);
+    throw new ConvexError(SEND_FAILED_SMS);
+  }
+  const raw = await response.text().catch(() => "");
+  let result: EsmsMessage = {};
+  try {
+    result = (JSON.parse(raw) as EsmsMessage) ?? {};
+  } catch {
+    result = {};
+  }
+  if (!response.ok || result.status === "failed") {
+    // Neither the whole number nor the code goes into the logs.
+    const shown = raw.split(to).join(maskPhone(to)).split(code).join("******");
+    console.error(`eSMS refused the SMS to ${maskPhone(to)} (${response.status}): ${shown}`);
+    // 401 bad key, 402 no balance, 403 sender not approved or key lacks the send scope: our set-up,
+    // not the person's number, so they are told to contact customer care rather than to retype it.
+    if ([401, 402, 403].includes(response.status)) throw new ConvexError(SENDING_NOT_SET_UP);
+    throw new ConvexError(SEND_FAILED_SMS);
+  }
+  const cost = result.cost != null ? `${result.cost}${result.cost_currency ? ` ${result.cost_currency}` : ""}` : "?";
+  console.log(`SMS code to ${maskPhone(to)} via eSMS: ${result.status ?? "?"}, id ${result.id ?? "?"}, cost ${cost}`);
+}
+
+type EsmsMessage = { id?: string; status?: string; cost?: number | string; cost_currency?: string };
+
+function randomKey() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 type SmsRecipient = { statusCode?: number; status?: string; messageId?: string; cost?: string };

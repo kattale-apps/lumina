@@ -6,7 +6,7 @@ import type { Id } from "./_generated/dataModel";
 import { saveAccountProfile } from "./lib/accountSetup";
 import { PHONE_NEEDED, requesterAccount } from "./lib/requester";
 import { displayLoginId, normaliseLoginId } from "./lib/identifier";
-import { MAX_CODES_PER_HOUR, SENDING_NOT_SET_UP, SEND_FAILED_SMS, TOO_MANY_CODES, generateOtp, maskPhone, sendOtp } from "./lib/otp";
+import { ESMS_SEND_URL, MAX_CODES_PER_HOUR, SENDING_NOT_SET_UP, SEND_FAILED_SMS, TOO_MANY_CODES, generateOtp, maskPhone, sendOtp, smsReady } from "./lib/otp";
 import { describeDeliveryReport } from "./smsReports";
 import schema from "./schema";
 import { PENDING_SIGN_UP_MS } from "./verification";
@@ -79,6 +79,78 @@ describe("sign-up codes", () => {
     } finally {
       log.mockRestore();
     }
+  });
+});
+
+describe("SMS codes through eSMS Africa", () => {
+  const env = { ESMS_API_KEY: "esms_test_k", AFRICASTALKING_USERNAME: "u", AFRICASTALKING_API_KEY: "k" };
+  const sent = { id: "msg_1", status: "submitted", cost: 30, cost_currency: "UGX" };
+
+  test("with an eSMS key, MTN and Airtel numbers both go to eSMS, not Africa's Talking", async () => {
+    for (const phone of ["+256772123456", "+256701234567"]) {
+      const fetcher = vi.fn(async (..._: unknown[]) => new Response(JSON.stringify(sent), { status: 200 }));
+      await sendOtp(phone, "654321", { purpose: "reset", env, fetcher: fetcher as never });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      const [url, init] = fetcher.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(ESMS_SEND_URL);
+      const headers = init.headers as Record<string, string>;
+      expect(headers.Authorization).toBe("Bearer esms_test_k");
+      expect(headers["Idempotency-Key"]).toMatch(/^[0-9a-f]{32}$/);
+      const body = JSON.parse(String(init.body));
+      expect(body.to).toBe(phone);
+      expect(body.text).toContain("654321");
+      expect(body.text).toContain("password reset");
+      expect(body.validity_period).toBe(10);
+      expect(body.sender_id).toBeUndefined();
+    }
+  });
+
+  test("an approved sender name is used when set", async () => {
+    const fetcher = vi.fn(async (..._: unknown[]) => new Response(JSON.stringify(sent), { status: 200 }));
+    await sendOtp("+256772123456", "111222", { env: { ...env, ESMS_SENDER_ID: "SolarSwitch" }, fetcher: fetcher as never });
+    const [, init] = fetcher.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).sender_id).toBe("SolarSwitch");
+  });
+
+  test("a bad number is the person's to fix; no balance or a bad key is ours", async () => {
+    const answer = (status: number, body: object) => vi.fn(async (..._: unknown[]) => new Response(JSON.stringify(body), { status }));
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(sendOtp("+256772123456", "1", { env, fetcher: answer(400, { error: "invalid_phone" }) as never })).rejects.toThrow(SEND_FAILED_SMS);
+      await expect(sendOtp("+256772123456", "1", { env, fetcher: answer(402, { error: "insufficient_balance" }) as never })).rejects.toThrow(SENDING_NOT_SET_UP);
+      await expect(sendOtp("+256772123456", "1", { env, fetcher: answer(401, { error: "unauthorized" }) as never })).rejects.toThrow(SENDING_NOT_SET_UP);
+      await expect(sendOtp("+256772123456", "1", { env, fetcher: answer(200, { id: "m", status: "failed" }) as never })).rejects.toThrow(SEND_FAILED_SMS);
+      const failing = vi.fn(async () => { throw new Error("offline"); });
+      await expect(sendOtp("+256772123456", "1", { env, fetcher: failing as never })).rejects.toThrow(SEND_FAILED_SMS);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("logs carry the message id and cost, never the whole number or the code", async () => {
+    const echo = { id: "msg_9", status: "submitted", to: "+256772123456", text: "Your Solar Switch code is 987654" };
+    const ok = vi.fn(async (..._: unknown[]) => new Response(JSON.stringify({ ...sent, id: "msg_9" }), { status: 200 }));
+    const refused = vi.fn(async (..._: unknown[]) => new Response(JSON.stringify({ ...echo, status: "failed" }), { status: 200 }));
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await sendOtp("+256772123456", "987654", { env, fetcher: ok as never });
+      await expect(sendOtp("+256772123456", "987654", { env, fetcher: refused as never })).rejects.toThrow(SEND_FAILED_SMS);
+      const lines = [...log.mock.calls, ...error.mock.calls].map((c) => String(c[0])).join(" | ");
+      expect(lines).toContain("msg_9");
+      expect(lines).toContain("30 UGX");
+      expect(lines).toContain(maskPhone("+256772123456"));
+      expect(lines).not.toContain("+256772123456");
+      expect(lines).not.toContain("987654");
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
+
+  test("an eSMS key alone opens phone sign-up", () => {
+    expect(smsReady({ ESMS_API_KEY: "esms_live_x" })).toBe(true);
+    expect(smsReady({})).toBe(false);
   });
 });
 
