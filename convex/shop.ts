@@ -4,7 +4,7 @@ import { isPriorityProduct } from "./lib/priority";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
-import { contactRef, maskPhone } from "./lib/contacts";
+import { contactRef, maskEmail, maskPhone } from "./lib/contacts";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
 import { brandKey, filterForViewer } from "./lib/brandAccess";
 import { validatePhone } from "./lib/crm";
@@ -627,7 +627,7 @@ export const listOrders = query({
           // Masked: the full number comes from contacts.reveal, which is logged.
           phone: maskPhone(o.customerPhone),
           contactRef: contactRef("order", o._id),
-          email: accountProfile?.email ?? null,
+          email: accountProfile?.email ? maskEmail(accountProfile.email) : null,
           staffName: byStaff && placedBy ? placedBy.displayName || placedBy.email || "Staff" : null
         },
         deliveryLocation: o.deliveryLocation,

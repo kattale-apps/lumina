@@ -101,6 +101,8 @@ export function PrivacyNotice() {
             <li>Access is limited by role: staff and partners see only the customers, brands and orders their role allows, and these rules are checked on our servers.</li>
             <li>Actions by staff are recorded in an audit log, and repeated code requests are limited.</li>
             <li>Verification codes and full phone numbers are kept out of our system logs.</li>
+            <li>Staff see customers&apos; phone numbers and emails hidden in lists, and open them one customer at a time. Every opening is recorded, unusual numbers of openings alert our management and are stopped, and customer lists cannot be exported.</li>
+            <li>Every quotation, invoice, receipt and recommendation we send is marked with the customer&apos;s name, the staff member who prepared it and the date, so a copy cannot be passed on without trace.</li>
           </ul>
 
           <h2>How long we keep it</h2>
