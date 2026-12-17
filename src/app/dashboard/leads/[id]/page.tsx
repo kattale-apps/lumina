@@ -20,6 +20,7 @@ import { whatsappDigits } from "@/lib/whatsapp";
 import { requestReference } from "@/components/WhatsAppSend";
 import { useContact } from "@/components/ContactReveal";
 import type { PdfOption } from "./recommendationPdf";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Lead = FunctionReturnType<typeof api.responses.getLead>;
 
@@ -313,7 +314,7 @@ function UpgradeSpecs({ lead }: { lead: Lead }) {
     <>
       <section className="lead-block">
         <h2>Their existing system</h2>
-        {study === undefined ? <p className="muted">Loading…</p> : null}
+        {study === undefined ? <LogoLoader variant="inline" /> : null}
         {study ? (
           <ul className="upgrade-summary">
             {[...describeSystem(study.system), ...describeNeeds(study.needs)].map((line) => <li key={line}>{line}</li>)}

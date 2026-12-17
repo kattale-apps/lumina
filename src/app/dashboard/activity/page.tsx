@@ -5,6 +5,7 @@ import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly } from "../workspace";
+import { LogoLoader } from "@/components/LogoLoader";
 
 const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super admin", sales_manager: "Sales manager", sales_agent: "Sales agent", technician: "Technician",
@@ -139,7 +140,7 @@ function ActivityLog({ tenantId }: { tenantId: Id<"tenants"> }) {
           {visitor ? <> Showing one visitor. <button type="button" className="link-button" onClick={() => setVisitor("")}>Show all visitors</button></> : null}
         </p>
       ) : null}
-      {status === "LoadingFirstPage" ? <p className="muted">Loading…</p> : null}
+      {status === "LoadingFirstPage" ? <LogoLoader variant="inline" message="Loading the activity…" /> : null}
       {days.map((d) => (
         <section key={d.day} className="activity-day">
           <h3>{d.day}</h3>

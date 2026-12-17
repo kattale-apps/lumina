@@ -19,6 +19,7 @@ import {
 import { AssessmentForm } from "../assessments/AssessmentForm";
 import { errorMessage, StatusCard, WorkspaceHeader } from "../workspace";
 import { CUSTOMER_TYPES, GRID_LABELS, type GridAvailability } from "../crm";
+import { LoadingScreen } from "@/components/LogoLoader";
 
 const WRITERS = ["super_admin", "sales_manager", "sales_agent"];
 
@@ -272,7 +273,7 @@ function Field() {
       </StatusCard>
     );
   }
-  if (!state || !store) return <StatusCard eyebrow="OFFLINE WORK" title="Loading…"><p>Opening this device&apos;s saved data.</p></StatusCard>;
+  if (!state || !store) return <LoadingScreen message="Opening this device's saved data…" />;
   if (!session) {
     return (
       <StatusCard eyebrow="OFFLINE WORK" title={online ? "Getting ready…" : "Not ready for offline use"}>

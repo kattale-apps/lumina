@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Row = { name: string; number: string; userId: string; active: boolean };
 
@@ -26,7 +27,7 @@ function SupportNumbers({ tenantId, ownerUserId }: { tenantId: Id<"tenants">; ow
     }
   }, [support, rows]);
 
-  if (!support || rows === null) return <p className="muted">Loading…</p>;
+  if (!support || rows === null) return <LogoLoader variant="inline" />;
   const admin = support.canActivate;
   const update = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   // What the saved list says about a number, so its status can be shown before saving again.
@@ -110,7 +111,7 @@ function AdminSupport({ tenantId }: { tenantId: Id<"tenants"> }) {
   const setActive = useMutation(api.support.setNumberActive);
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState("");
-  if (!overview) return <p className="muted">Loading…</p>;
+  if (!overview) return <LogoLoader message="Loading customer care…" />;
   if (overview.length === 0) {
     return <p className="hint">No brand managers yet. Give someone the brand manager role on the Staff page first. Until then, customers&apos; problems go to the customer care number in Settings.</p>;
   }

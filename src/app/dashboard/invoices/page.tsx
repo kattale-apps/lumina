@@ -11,6 +11,7 @@ import { ItemPicker, type PickerProduct } from "./ItemPicker";
 import { savePdf } from "../../../lib/savePdf";
 import { shrinkImage } from "../../../lib/shrinkImage";
 import { buildSalesDocPdf, formatMoney } from "../../../lib/salesDocPdf";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Kind = "proforma" | "receipt";
 type Setup = FunctionReturnType<typeof api.salesDocuments.formSetup>;
@@ -352,7 +353,7 @@ function Invoices({ tenantId }: { tenantId: Id<"tenants"> }) {
     if (id && docs) setTimeout(() => document.getElementById(`doc-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
   }, [params, docs]);
 
-  if (!setup || !docs) return <p className="muted">Loading…</p>;
+  if (!setup || !docs) return <LogoLoader message="Loading invoices and receipts…" />;
   const term = search.trim().toLowerCase();
   const shown = docs.filter((d) => !term || `${d.number} ${d.buyer.name} ${d.buyer.contact}`.toLowerCase().includes(term));
   return (
@@ -379,7 +380,7 @@ export default function InvoicesPage() {
     <ConfiguredOnly>
       <CompanyPage title="Invoices & receipts" allowedRoles={["super_admin", "sales_manager", "sales_agent"]}>
         {(company) => (
-          <Suspense fallback={<p className="muted">Loading…</p>}>
+          <Suspense fallback={<LogoLoader variant="inline" />}>
             <Invoices tenantId={company.tenantId} />
           </Suspense>
         )}

@@ -24,6 +24,7 @@ import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
 import { NEAREST_STEPS, countInto, hasSize, matchesWords, searchWords, sizeDistance, type Suggestion } from "@/lib/search";
 import { byPartOrder } from "../../../convex/lib/shopParts";
 import { forgetReferral, pendingReferral } from "@/lib/referral";
+import { LogoLoader } from "@/components/LogoLoader";
 
 const CARDS_PER_PAGE = 12;
 type Detail = { id: string; imageUrl: string | null; priceMinor: number | null; currency: string | null };
@@ -59,7 +60,7 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf
     <div className="product-sheet-backdrop" onClick={onClose}>
       <section className="product-sheet" role="dialog" aria-modal="true" aria-label={page?.name ?? t("shop.details")} onClick={(e) => e.stopPropagation()}>
         <button type="button" className="shop-cart-close product-sheet-close" aria-label={t("common.close")} onClick={onClose}>×</button>
-        {page === undefined ? <p className="muted">{t("shop.loading")}</p> : null}
+        {page === undefined ? <LogoLoader variant="inline" message={t("shop.loading")} /> : null}
         {page === null ? <p className="muted">{t("shop.notAvailable")}</p> : null}
         {page ? (
           <>
@@ -300,7 +301,7 @@ function Shop() {
     setKnown((k) => ({ ...k, ...Object.fromEntries(details.map((d) => [d.id as string, d])) }));
   }
 
-  if (data === undefined) return <p className="muted">{t("shop.loading")}</p>;
+  if (data === undefined) return <LogoLoader message={t("shop.loading")} />;
 
   const byId = new Map(data.products.map((p) => [p.id as string, p]));
   const lines = Object.entries(cart)
@@ -653,7 +654,7 @@ function Gate() {
     if (ready && !readPendingCart() && (hasPendingRequests() || readPendingEstimate())) router.replace("/my-requests");
   }, [ready, router]);
 
-  if (isLoading || (isAuthenticated && (me === undefined || access === undefined))) return <Page><p className="muted">{t("common.loading")}</p></Page>;
+  if (isLoading || (isAuthenticated && (me === undefined || access === undefined))) return <Page><LogoLoader /></Page>;
   return <Page signedIn={Boolean(me?.signedIn)}><Shop /></Page>;
 }
 

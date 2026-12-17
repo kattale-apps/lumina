@@ -11,6 +11,7 @@ import { CompanyPage, ConfiguredOnly, errorMessage } from "../../workspace";
 import { LessonBody, LessonVideo } from "../content";
 import { isModuleKey } from "../../../../../convex/lib/academy";
 import { DraftNotice, LanguagePicker, Rich, useLanguage } from "@/lib/i18n";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Module = FunctionReturnType<typeof api.academy.getModule>;
 type Result = FunctionReturnType<typeof api.academy.submitQuiz>;
@@ -165,7 +166,7 @@ function ModuleView({ tenantId }: { tenantId: Id<"tenants"> }) {
       </>
     );
   }
-  if (!m) return <p className="muted">{t("academy.loadingModule")}</p>;
+  if (!m) return <LogoLoader message={t("academy.loadingModule")} />;
 
   return (
     <article className="academy-module">

@@ -8,6 +8,7 @@ import { api } from "../../../convex/_generated/api";
 
 import { CustomerShell } from "@/components/CustomerShell";
 import { useT, type MessageKey } from "@/lib/i18n";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Order = FunctionReturnType<typeof api.shop.myOrders>[number];
 type Item = Order["items"][number];
@@ -152,7 +153,7 @@ function MyOrders() {
   const ready = Boolean(me?.signedIn && me.account);
   const orders = useQuery(api.shop.myOrders, ready ? {} : "skip");
 
-  if (me === undefined) return <Page><p className="muted">{t("common.loading")}</p></Page>;
+  if (me === undefined) return <Page><LogoLoader /></Page>;
   if (!me.signedIn) {
     return (
       <Page>
@@ -166,7 +167,7 @@ function MyOrders() {
     <Page signedIn>
       <h1>{t("orders.title")}</h1>
       <p className="muted">{t("orders.intro")}</p>
-      {orders === undefined && ready ? <p className="muted">{t("common.loading")}</p> : null}
+      {orders === undefined && ready ? <LogoLoader variant="inline" /> : null}
       {!ready || (orders && orders.length === 0) ? (
         <>
           <p className="muted">{t("orders.none")}</p>

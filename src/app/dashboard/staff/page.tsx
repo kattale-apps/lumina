@@ -13,6 +13,7 @@ import {
   errorMessage,
   type Role
 } from "../workspace";
+import { LogoLoader } from "@/components/LogoLoader";
 
 function RoleSelect({
   id,
@@ -437,7 +438,7 @@ type TeamContext = FunctionReturnType<typeof api.staff.teamContext>;
 
 function StaffScreens({ tenantId }: { tenantId: Id<"tenants"> }) {
   const context = useQuery(api.staff.teamContext, { tenantId });
-  if (!context) return <p className="muted">Loading…</p>;
+  if (!context) return <LogoLoader message="Loading staff…" />;
   return (
     <>
       {context.isAdmin ? (

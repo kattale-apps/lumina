@@ -6,6 +6,7 @@ import { useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly } from "../workspace";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Entry = { at: number; type: string; title: string; detail: string; link: string | null; by?: string | null };
 
@@ -69,7 +70,7 @@ function StaffBook({ tenantId }: { tenantId: Id<"tenants"> }) {
           <p className="muted">{book.name}: {book.entries.length} entries — inquiries, responses, WhatsApp replies, quotations, invoices, receipts and payments.</p>
           <Timeline entries={book.entries} />
         </>
-      ) : <p className="muted">Loading…</p>}
+      ) : <LogoLoader variant="inline" message="Loading the record book…" />}
     </>
   );
 }
@@ -95,7 +96,7 @@ function CustomerBook({ tenantId }: { tenantId: Id<"tenants"> }) {
           <button type="button" className="button button-small button-secondary" onClick={() => setOpen(null)}>← All customers</button>
           <Timeline entries={book.entries} />
         </>
-      ) : open ? <p className="muted">Loading…</p> : (
+      ) : open ? <LogoLoader variant="inline" message="Loading the record book…" /> : (
         <ul className="record-list">
           {matches.map((c) => (
             <li key={c.ref} className="record-card">

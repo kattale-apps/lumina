@@ -15,6 +15,7 @@ import { OfflineStore, pendingCount } from "../../lib/offline/store";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { TwoStepGate } from "@/components/TwoStepGate";
+import { LoadingScreen } from "@/components/LogoLoader";
 
 export const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super administrator",
@@ -314,9 +315,7 @@ export function CompanyPage({
 
   if (!settled || !company) {
     return (
-      <StatusCard eyebrow="SOLAR SWITCH WORKSPACE" title="Loading…">
-        <p>Checking your account and company access.</p>
-      </StatusCard>
+      <LoadingScreen message="Checking your account and company access…" />
     );
   }
 

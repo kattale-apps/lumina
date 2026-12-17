@@ -10,6 +10,7 @@ import { describeItem } from "../../request-item/describeItem";
 import { requestReference } from "@/components/WhatsAppSend";
 import { whatsappDigits, whatsappLink } from "@/lib/whatsapp";
 import { useContact } from "@/components/ContactReveal";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Status = "new" | "contacted" | "closed";
 const STATUS_LABEL: Record<Status, string> = { new: "New", contacted: "Contacted", closed: "Closed" };
@@ -44,7 +45,7 @@ function ItemRequests({ tenantId, companyName }: { tenantId: Id<"tenants">; comp
         ))}
       </div>
       {error ? <p className="auth-message" role="alert">{error}</p> : null}
-      {rows === undefined ? <p className="muted">Loading…</p> : rows.length === 0 ? <p className="muted">No requests here.</p> : null}
+      {rows === undefined ? <LogoLoader variant="inline" message="Loading requests…" /> : rows.length === 0 ? <p className="muted">No requests here.</p> : null}
       <ul className="record-list">
         {(rows ?? []).map((r) => {
           const reference = requestReference(r.id);

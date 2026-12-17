@@ -13,6 +13,7 @@ import {
   StatusCard,
   WorkspaceHeader
 } from "./workspace";
+import { LoadingScreen } from "@/components/LogoLoader";
 
 type Role = string | undefined;
 const SALES = ["super_admin", "sales_manager", "sales_agent"];
@@ -62,9 +63,7 @@ function Workspace() {
 
   if (isLoading || !isAuthenticated || viewer === undefined) {
     return (
-      <StatusCard eyebrow="SOLAR SWITCH WORKSPACE" title="Loading your workspace…">
-        <p>Checking your account and company access.</p>
-      </StatusCard>
+      <LoadingScreen message="Loading your workspace…" />
     );
   }
 

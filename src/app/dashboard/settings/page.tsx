@@ -6,6 +6,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
 import { WhatsappAgents } from "./WhatsappAgents";
+import { LogoLoader } from "@/components/LogoLoader";
 
 function SettingsForm({ tenantId }: { tenantId: Id<"tenants"> }) {
   const company = useQuery(api.settings.getCompany, { tenantId });
@@ -114,7 +115,7 @@ function EstimatorForm({ tenantId }: { tenantId: Id<"tenants"> }) {
     setPublicSignUp(settings.publicSignUp);
   }, [settings]);
 
-  if (!settings) return null;
+  if (!settings) return <LogoLoader message="Loading settings…" />;
 
   async function submit(event: FormEvent) {
     event.preventDefault();

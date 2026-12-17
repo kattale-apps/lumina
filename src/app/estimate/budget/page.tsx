@@ -16,6 +16,7 @@ import { en } from "@/lib/i18n/en";
 import { StepButtons, StepProgress, useGoBack } from "@/components/StepNav";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
 import { PublicShell } from "@/components/PublicShell";
+import { LogoLoader } from "@/components/LogoLoader";
 
 const STEPS = 3;
 type Grid = "none" | "unreliable" | "reliable";
@@ -76,7 +77,7 @@ function BudgetCheck() {
   const account = signedIn ? customer.account : null;
   const budget = Number(amount.replace(/[^\d]/g, "")) || 0;
 
-  if (config === undefined) return <p className="muted">{t("common.loading")}</p>;
+  if (config === undefined) return <LogoLoader />;
   if (!config.enabled) {
     return (
       <>

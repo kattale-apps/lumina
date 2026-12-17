@@ -9,6 +9,7 @@ import { Pager, pageFor } from "../../../components/Pager";
 import { SearchSuggest } from "../../../components/SearchSuggest";
 import { countInto, matchesWords, searchWords, type Suggestion } from "@/lib/search";
 import { ProductFiles } from "./ProductFiles";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Categories = NonNullable<ReturnType<typeof useQuery<typeof api.catalogue.listCategories>>>;
 type Category = Categories["categories"][number];
@@ -352,7 +353,7 @@ function PriceHistory({ productId }: { productId: Id<"products"> }) {
 
 function PriceHistoryRows({ productId }: { productId: Id<"products"> }) {
   const rows = useQuery(api.products.priceHistory, { productId });
-  if (!rows) return <p className="muted">Loading…</p>;
+  if (!rows) return <LogoLoader message="Loading products…" />;
   if (rows.length === 0) return <p className="muted">No changes recorded yet. Changes are recorded from 9 December 2026.</p>;
   return (
     <div className="table-scroll">

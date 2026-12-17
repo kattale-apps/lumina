@@ -8,6 +8,7 @@ import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../../../workspace";
 import { formatEnergy } from "../../../crm";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type View = NonNullable<ReturnType<typeof useQuery<typeof api.sizing.getSizing>>>;
 type Run = NonNullable<View["run"]>;
@@ -232,7 +233,7 @@ function RunView({ view }: { view: View }) {
 function Sizing({ assessmentId }: { assessmentId: Id<"assessments"> }) {
   const [runId, setRunId] = useState<Id<"sizingRuns"> | undefined>();
   const view = useQuery(api.sizing.getSizing, { assessmentId, runId });
-  if (!view) return <p className="muted">Loading…</p>;
+  if (!view) return <LogoLoader message="Loading the design…" />;
 
   return (
     <>

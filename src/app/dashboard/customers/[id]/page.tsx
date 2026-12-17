@@ -9,6 +9,7 @@ import type { Id } from "../../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../../workspace";
 import { CUSTOMER_TYPES, GRID_LABELS, type CustomerType, type GridAvailability } from "../../crm";
 import { useContact, type Contact } from "@/components/ContactReveal";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Detail = NonNullable<ReturnType<typeof useQuery<typeof api.customers.getCustomer>>>;
 
@@ -238,7 +239,7 @@ function CustomerDetail({ customerId }: { customerId: Id<"customers"> }) {
         <section className="panel-form">
           <h2>Customer details</h2>
           <p>{detail.customer.name} · {detail.customer.phone}</p>
-          {error ? <p className="auth-message" role="status">{error}</p> : <p className="muted">Opening contact details…</p>}
+          {error ? <p className="auth-message" role="status">{error}</p> : <LogoLoader variant="inline" message="Opening contact details…" />}
         </section>
       )}
       <Sites detail={detail} />

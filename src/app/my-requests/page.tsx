@@ -13,6 +13,7 @@ import { useMarkSeen } from "@/lib/appInbox";
 import { Rich, useT, type MessageKey } from "@/lib/i18n";
 import { en } from "@/lib/i18n/en";
 import { clearPendingEstimate, readPendingEstimate, type PendingEstimate } from "@/lib/pendingEstimate";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Mine = NonNullable<FunctionReturnType<typeof api.responses.myRequests>>;
 
@@ -151,7 +152,7 @@ function SavedCheck() {
     <section className="saved-check" aria-labelledby="saved-check-title">
       <h2 id="saved-check-title">{t("requests.savedTitle")}</h2>
       {failed ? <p className="muted">{t("requests.savedFailed")}</p> : null}
-      {!failed && !result ? <p className="muted">{t("common.loading")}</p> : null}
+      {!failed && !result ? <LogoLoader variant="inline" /> : null}
       {result ? (
         <>
           <p className="muted">{t("requests.savedIntro", { kwh: result.summary.dailyKwh })}</p>
@@ -215,7 +216,7 @@ function Mine() {
   const signUp = useQuery(api.access.signUpStatus, {});
   const contactPhone = config?.enabled ? config.contactPhone ?? null : null;
 
-  if (me === undefined) return <Page><p className="muted">{t("common.loading")}</p></Page>;
+  if (me === undefined) return <Page><LogoLoader /></Page>;
   if (!me.signedIn) {
     return (
       <Page>
@@ -245,7 +246,7 @@ function Mine() {
         <Link className="button button-secondary" href="/estimate/upgrade">🔧 {t("requests.checkSystem")}</Link>
       </div>
       <SavedCheck />
-      {mine === undefined ? <p className="muted">{t("common.loading")}</p> : null}
+      {mine === undefined ? <LogoLoader variant="inline" /> : null}
       {mine && mine.requests.length === 0 ? <p className="muted">{t("requests.none")}</p> : null}
       {mine?.requests.map((r) => <Request key={r.id} r={r} mine={mine} contactPhone={contactPhone} />)}
     </Page>

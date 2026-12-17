@@ -6,6 +6,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
 import { ContactNumber } from "@/components/ContactReveal";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Status = "open" | "in_progress" | "resolved";
 const STATUS_LABEL: Record<Status, string> = { open: "Open", in_progress: "Being handled", resolved: "Resolved" };
@@ -68,7 +69,7 @@ function IssueRow({ tenantId, issue }: {
 function Issues({ tenantId }: { tenantId: Id<"tenants"> }) {
   const issues = useQuery(api.support.listIssues, { tenantId });
   const [showResolved, setShowResolved] = useState(false);
-  if (!issues) return <p className="muted">Loading…</p>;
+  if (!issues) return <LogoLoader message="Loading product problems…" />;
   const shown = issues.filter((i) => showResolved || i.status !== "resolved");
   return (
     <section className="workspace-section">

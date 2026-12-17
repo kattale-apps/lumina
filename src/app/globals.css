@@ -2479,3 +2479,36 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .contact-number { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
 .contact-number .link-button { font-weight: 700; }
 .security-check ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* Loading: the animated logo (src/components/LogoLoader.tsx). Fades in after a short delay so
+   quick loads do not flash it. */
+.logo-loader { opacity: 0; animation: logo-loader-in .25s ease-out .3s forwards; color: var(--muted); }
+.logo-loader-page {
+  display: grid; justify-items: center; align-content: center; gap: 4px;
+  width: 100%; min-height: 55vh; padding: 32px 16px; text-align: center;
+}
+.logo-loader-page .logo-anim { margin-bottom: 10px; }
+.logo-loader-name {
+  margin: 0; color: #002D63; font-family: ui-monospace, "Courier New", Consolas, monospace;
+  font-size: 22px; font-weight: 700; letter-spacing: .02em;
+}
+.logo-loader-tagline { margin: 0; color: #C27A00; font-family: Georgia, "Times New Roman", serif; font-size: 13px; font-style: italic; }
+.logo-loader-message { margin: 14px 0 0; font-size: 15px; }
+.logo-loader-inline { display: flex; align-items: center; gap: 10px; padding: 10px 0; font-size: 15px; }
+.logo-anim { display: block; flex: none; overflow: visible; }
+.logo-anim-glow { transform-box: fill-box; transform-origin: center; animation: logo-glow 2.4s ease-in-out infinite alternate; }
+.logo-anim-rays { transform-box: view-box; transform-origin: 256px 256px; animation: logo-rays 2.4s ease-in-out infinite alternate; }
+.logo-anim-rays ellipse { animation: logo-ray 1.6s ease-in-out infinite alternate; }
+.logo-anim-rays ellipse:nth-child(2), .logo-anim-rays ellipse:nth-child(5) { animation-delay: -.4s; }
+.logo-anim-rays ellipse:nth-child(3), .logo-anim-rays ellipse:nth-child(6) { animation-delay: -.8s; }
+.logo-anim-rays ellipse:nth-child(4), .logo-anim-rays ellipse:nth-child(7) { animation-delay: -1.2s; }
+.logo-anim-shine { animation: logo-shine 2.6s ease-in-out infinite; }
+@keyframes logo-loader-in { to { opacity: 1; } }
+@keyframes logo-glow { from { opacity: .65; transform: scale(.9); } to { opacity: 1; transform: scale(1.06); } }
+@keyframes logo-rays { from { transform: scale(.97); } to { transform: scale(1.04); } }
+@keyframes logo-ray { from { opacity: .6; } to { opacity: 1; } }
+@keyframes logo-shine { 0% { transform: translateX(0); } 70%, 100% { transform: translateX(760px); } }
+@media (prefers-reduced-motion: reduce) {
+  .logo-anim-glow, .logo-anim-rays, .logo-anim-rays ellipse, .logo-anim-shine { animation: none; }
+  .logo-anim-shine { display: none; }
+}
