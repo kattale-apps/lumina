@@ -951,7 +951,7 @@ export const xog: Bundle = {
   "photos.need.controller": "Ekifaananyi kiteekwa okulaga bulungi amps (A), okugeza 60 A.",
   "photos.add": "Gattaku ekifaananyi kya kapapula (si kya buwaze)",
   "photos.addAnother": "Gattaku ekifaananyi ekindi",
-  "photos.hint": "Ekifaananyi kya kapapula akaliku model n'amaani kiyamba omukozi waiffe. Kikube oba kironde mu bifaananyi byo.",
+  "photos.hint": "Ekifaananyi kya kapapula akaliku model n'amaani kiyamba omukozi waiffe. Kikube oba kironde mu bifaananyi byo. Kuba kapapula kwokka: ti bantu, biwandiiko oba enhumba.",
   "photos.uploading": "Kiteekebwaku…",
   "photos.failed": "Tekigherezeibwa. Kiggyeku oddemu ogezeeku.",
   "photos.remove": "Ggyaku ekifaananyi",

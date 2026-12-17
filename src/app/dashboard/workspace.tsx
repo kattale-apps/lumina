@@ -14,6 +14,7 @@ import { idbAvailable, idbBackend } from "../../lib/offline/idb";
 import { OfflineStore, pendingCount } from "../../lib/offline/store";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { TwoStepGate } from "@/components/TwoStepGate";
 
 export const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super administrator",
@@ -317,6 +318,9 @@ export function CompanyPage({
       </StatusCard>
     );
   }
+
+  // Super admins and brand managers confirm a sign-in code first (convex/lib/twoStep.ts).
+  if (viewer?.state === "active" && viewer.twoStep) return <TwoStepGate to={viewer.twoStep.to} />;
 
   if (allowedRoles && !allowedRoles.includes(company.role)) {
     return (

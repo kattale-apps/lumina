@@ -508,7 +508,7 @@ export const en = {
   "photos.need.controller": "The photo must clearly show the amps (A), e.g. 60 A.",
   "photos.add": "Add a nameplate photo (optional)",
   "photos.addAnother": "Add another photo",
-  "photos.hint": "A photo of the label with the model and ratings helps our technician. Take one or choose from your gallery.",
+  "photos.hint": "A photo of the label with the model and ratings helps our technician. Take one or choose from your gallery. Photograph the label only: no people, documents or rooms.",
   "photos.uploading": "Uploading…",
   "photos.failed": "Not sent. Remove and try again.",
   "photos.remove": "Remove photo",

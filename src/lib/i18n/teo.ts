@@ -951,7 +951,7 @@ export const teo: Bundle = {
   "photos.need.controller": "Ekisisianakinet ekotokina akinyunyikin amps (A), ikamaka 60 A.",
   "photos.add": "Kiyatak ekisisianakinet ka elabel (mam ekotokina)",
   "photos.addAnother": "Kiyatak ekisisianakinet ace",
-  "photos.hint": "Ekisisianakinet ka elabel na ejai ka model kede apedor inyikokini eswaman ka isio. Kicap diope arai koseu kama ikisisianakineta kon.",
+  "photos.hint": "Ekisisianakinet ka elabel na ejai ka model kede apedor inyikokini eswaman ka isio. Kicap diope arai koseu kama ikisisianakineta kon. Kicap elabel bon: mam itunga, ikaratasin arai kotoma ekal.",
   "photos.uploading": "Iyatakere…",
   "photos.failed": "Mam ajukarit. Kilemar kosodi kotam bobo.",
   "photos.remove": "Kilemar ekisisianakinet",

@@ -6,6 +6,7 @@ import { loadAssessment } from "./assessments";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
 import { CRM_READERS, CRM_WRITERS, ownedRows, ownerScope } from "./lib/crm";
+import { maskPhone } from "./lib/contacts";
 import { computeLoad, type LoadLine } from "./lib/load";
 
 const MAX_OPERATIONS = 50;
@@ -272,7 +273,9 @@ export const snapshot = query({
         defaultCurrency: tenant.defaultCurrency,
         role: membership.role
       },
-      customers: visible.map((c) => ({ id: c._id, name: c.name, phone: c.phone, type: c.type })),
+      // Masked like every list: an offline copy on a phone must not hold the customer list's
+      // full numbers (convex/lib/contacts.ts). The full number is opened online, and logged.
+      customers: visible.map((c) => ({ id: c._id, name: c.name, phone: maskPhone(c.phone), type: c.type })),
       sites: sites.map((s) => ({
         id: s._id,
         customerId: s.customerId,

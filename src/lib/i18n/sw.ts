@@ -951,7 +951,7 @@ export const sw: Bundle = {
   "photos.need.controller": "Picha lazima ionyeshe wazi amps (A), mfano 60 A.",
   "photos.add": "Ongeza picha ya lebo (si lazima)",
   "photos.addAnother": "Ongeza picha nyingine",
-  "photos.hint": "Picha ya lebo yenye modeli na viwango humsaidia fundi wetu. Piga moja au chagua kutoka kwenye picha zako.",
+  "photos.hint": "Picha ya lebo yenye modeli na viwango humsaidia fundi wetu. Piga moja au chagua kutoka kwenye picha zako. Piga lebo pekee: si watu, nyaraka wala vyumba.",
   "photos.uploading": "Inapakiwa…",
   "photos.failed": "Haijatumwa. Iondoe ujaribu tena.",
   "photos.remove": "Ondoa picha",

@@ -3,6 +3,8 @@ import { query } from "./_generated/server";
 import { findViewerProfile, listActiveMemberships, requireTenantMembership } from "./lib/auth";
 import { catalogueEditScope } from "./lib/brandAccess";
 import { profileComplete } from "./profile";
+import { maskEmail, maskPhone } from "./lib/contacts";
+import { roleNeedsTwoStep, sessionNeedsTwoStep } from "./lib/twoStep";
 
 /**
  * What the signed-in user may see. Never throws for the ordinary
@@ -33,8 +35,14 @@ export const viewerContext = query({
       });
     }
 
+    // A super admin or brand manager whose session has not confirmed its sign-in code yet.
+    const twoStepRole = memberships.find(({ membership }) => roleNeedsTwoStep(membership.role))?.membership.role;
+    const twoStepNeeded = twoStepRole ? await sessionNeedsTwoStep(ctx, twoStepRole) : false;
+    const login = twoStepNeeded ? (await ctx.db.get(viewer.authUserId))?.email ?? "" : "";
+
     return {
       state: memberships.length > 0 ? ("active" as const) : ("awaiting_access" as const),
+      twoStep: twoStepNeeded ? { to: login.includes("@") ? maskEmail(login) : maskPhone(login) } : null,
       profile: {
         id: profile._id,
         displayName: profile.displayName,

@@ -951,7 +951,7 @@ export const lg: Bundle = {
   "photos.need.controller": "Ekifaananyi kiteekwa okulaga bulungi amps (A), okugeza 60 A.",
   "photos.add": "Gattako ekifaananyi kya kapapula (si kya buwaze)",
   "photos.addAnother": "Gattako ekifaananyi ekirala",
-  "photos.hint": "Ekifaananyi kya kapapula akaliko model n'amaanyi kiyamba omukozi waffe. Kikube oba kironde mu bifaananyi byo.",
+  "photos.hint": "Ekifaananyi kya kapapula akaliko model n'amaanyi kiyamba omukozi waffe. Kikube oba kironde mu bifaananyi byo. Kuba kapapula kokka: si bantu, biwandiiko oba ennyumba.",
   "photos.uploading": "Kiteekebwako…",
   "photos.failed": "Tekiweerezeddwa. Kiggyeko oddemu ogezeeko.",
   "photos.remove": "Ggyako ekifaananyi",

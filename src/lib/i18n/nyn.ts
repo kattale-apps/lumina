@@ -952,7 +952,7 @@ export const nyn: Bundle = {
   "photos.need.controller": "Ekishushani kiteekwa kworeka gye amps (A), nka 60 A.",
   "photos.add": "Yongyeraho ekishushani ky'akapapura (ti ky'obugyemu)",
   "photos.addAnother": "Yongyeraho ekishushani ekindi",
-  "photos.hint": "Ekishushani ky'akapapura akariho model n'amaani nikiyamba omukozi waitu. Kikwate nari okitoorane omu bishushani byawe.",
+  "photos.hint": "Ekishushani ky'akapapura akariho model n'amaani nikiyamba omukozi waitu. Kikwate nari okitoorane omu bishushani byawe. Kwata akapapura konka: ti bantu, empapura nari omunda y'enju.",
   "photos.uploading": "Nikiteekwaho…",
   "photos.failed": "Tikyoherezibwa. Kiihemu ongye ogyezeho.",
   "photos.remove": "Ihaho ekishushani",

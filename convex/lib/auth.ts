@@ -1,6 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { sessionNeedsTwoStep, TWO_STEP_REQUIRED } from "./twoStep";
 
 export const APP_ROLES = [
   "super_admin",
@@ -105,6 +106,11 @@ export async function requireTenantMembership(
   const tenant = await ctx.db.get(tenantId);
   if (!tenant || tenant.status !== "active") {
     throw new AuthorizationError("This company account is not active.");
+  }
+
+  // Super admins and brand managers must confirm a sign-in code first (convex/lib/twoStep.ts).
+  if (await sessionNeedsTwoStep(ctx, membership.role)) {
+    throw new AuthorizationError(TWO_STEP_REQUIRED);
   }
 
   return { identity, profile, membership, tenant };

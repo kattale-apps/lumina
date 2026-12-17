@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
+import { TwoStepGate } from "@/components/TwoStepGate";
 import { useRouter } from "next/navigation";
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -108,6 +109,8 @@ function Workspace() {
       </StatusCard>
     );
   }
+
+  if (viewer.twoStep) return <TwoStepGate to={viewer.twoStep.to} />;
 
   return (
     <div className="shell">

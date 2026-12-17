@@ -951,7 +951,7 @@ export const ach: Bundle = {
   "photos.need.controller": "Cal myero onyut amps (A) maleng, calo 60 A.",
   "photos.add": "Med cal pa label (pe mite matek)",
   "photos.addAnother": "Med cal mukene",
-  "photos.hint": "Cal pa label ma tye ki model ki teko konyo latic wa. Mak acel nyo yer ki i cal mamegi.",
+  "photos.hint": "Cal pa label ma tye ki model ki teko konyo latic wa. Mak acel nyo yer ki i cal mamegi. Mak cal pa label keken: pe dano, karatac onyo i ot.",
   "photos.uploading": "Tye ka keto…",
   "photos.failed": "Pe kicwalo. Kwany ci item doki.",
   "photos.remove": "Kwany cal",
