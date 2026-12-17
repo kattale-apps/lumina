@@ -29,7 +29,8 @@ function salesModules(role: Role) {
     { href: "/dashboard/brand-catalogue", title: "My products, stock & costs", text: "Your warehouses and shops, stock, cost prices, photos, specs and spec sheets", show: supplier },
     { href: "/dashboard/supplier-prices", title: "Supplier prices", text: "Every supplier's cost, stock and location side by side; set the shop price", show: role === "super_admin" || role === "inventory_admin" },
     { href: "/dashboard/staff", title: "My team", text: "The sales managers, agents and technicians the super admin assigned to you", show: supplier },
-    { href: "/dashboard/support", title: "Support numbers", text: "Your technicians' WhatsApp numbers for customers' product problems", show: brand },
+    // Brand technician numbers no longer receive customers' problems (customer care does).
+    { href: "/dashboard/support", title: "Support numbers", text: "Your technicians' WhatsApp numbers for customers' product problems", show: false },
     { href: "/dashboard/leads", title: "Quote requests", text: "Energy and upgrade checks from customers", show: REQUEST_HANDLERS.includes(role ?? "") },
     { href: "/dashboard/item-requests", title: "Item price requests", text: "Parts people asked prices for", show: REQUEST_HANDLERS.includes(role ?? "") },
     { href: "/dashboard/orders", title: role === "super_admin" ? "Orders" : "My order items", text: role === "super_admin" ? "Shop orders: compare costs, choose suppliers and give each item to someone" : "Order items the super admin gave you to handle", show: role !== undefined },

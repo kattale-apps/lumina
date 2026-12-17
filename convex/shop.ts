@@ -17,7 +17,6 @@ import { STILL_SIGNING_IN } from "./lib/signup";
 import { requireText } from "./lib/validation";
 import { requesterAccount } from "./lib/requester";
 import { orderStatusChanged, recordReferral } from "./lib/referral";
-import { activeSupportFor } from "./support";
 import { hiddenShopBrands, shownInShop } from "./shopBrands";
 import { offerBook, type Offer } from "./suppliers";
 import { rankSourceOffers, type SourceTier } from "./lib/sourcing";
@@ -404,8 +403,8 @@ export const myOrders = query({
       .withIndex("by_customer_time", (q) => q.eq("customerAccountId", found.account._id))
       .order("desc")
       .take(50);
-    // Where a problem with each purchased item goes: the brand's technicians (once the super admin
-    // has activated their numbers), else customer care, else nowhere on WhatsApp.
+    // Where a problem with each purchased item goes: Solar Switch customer care on WhatsApp, if
+    // its number is set (never a brand's own technicians).
     const settings = await ctx.db
       .query("publicEstimatorSettings")
       .withIndex("by_tenant", (q) => q.eq("tenantId", found.account.tenantId))
@@ -415,8 +414,7 @@ export const myOrders = query({
     const supportFor = async (brand: string) => {
       const key = brandKey(brand);
       if (!supportByBrand.has(key)) {
-        const technicians = await activeSupportFor(ctx, found.account.tenantId, brand);
-        supportByBrand.set(key, technicians ? "technician" : care ? "care" : null);
+        supportByBrand.set(key, care ? "care" : null);
       }
       return supportByBrand.get(key)!;
     };

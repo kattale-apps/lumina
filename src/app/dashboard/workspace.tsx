@@ -138,7 +138,8 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     { group: "Team", href: "/dashboard/users", label: "Users", show: role === "super_admin" },
     { group: "Team", href: "/dashboard/activity", label: "Activity log", show: role === "super_admin" },
     { group: "Team", href: "/dashboard/staff", label: supplier ? "My team" : "Staff", show: role === "super_admin" || supplier },
-    { group: "Team", href: "/dashboard/support", label: "Support numbers", show: role === "super_admin" || role === "brand_manager" },
+    // Brand technician numbers no longer receive customers' problems (customer care does).
+    { group: "Team", href: "/dashboard/support", label: "Support numbers", show: false },
     { group: "Team", href: "/dashboard/translations", label: "Translations", show: role === "super_admin" },
     { group: "Team", href: "/dashboard/settings", label: "Settings", show: role === "super_admin" }
   ];
