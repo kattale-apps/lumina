@@ -23,7 +23,7 @@ import {
 } from "./lib/contacts";
 import { LEAD_VIEWERS } from "./leads";
 import { ORDER_ADMINS } from "./shop";
-import { ISSUE_VIEWERS } from "./support";
+import { CUSTOMER_ISSUE_HANDLERS } from "./support";
 
 type Found = { tenantId: Id<"tenants">; name: string; phone: string | null; email: string | null; entityType: string };
 
@@ -60,7 +60,7 @@ async function load(ctx: MutationCtx, kind: ContactKind, id: string): Promise<Fo
       const docId = ctx.db.normalizeId("productIssues", id);
       const r = docId ? await ctx.db.get(docId) : null;
       if (!r) throw new ConvexError(NOT_FOUND);
-      const { membership, profile } = await requireTenantMembership(ctx, r.tenantId, ISSUE_VIEWERS);
+      const { membership, profile } = await requireTenantMembership(ctx, r.tenantId, CUSTOMER_ISSUE_HANDLERS);
       if (!inScope(await scopeForMembership(ctx, membership), r)) throw new ConvexError(NOT_FOUND);
       const account = await ctx.db.get(r.customerAccountId);
       return { tenantId: r.tenantId, name: account?.name ?? "Customer", phone: account?.phone ?? null, email: null, entityType: "productIssue", profile };

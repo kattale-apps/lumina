@@ -55,7 +55,7 @@ function MyItems({ tenantId, orders }: { tenantId: Id<"tenants">; orders: MyOrde
               <span className="record-title">
                 Order {o.number} <span className={o.status === "cancelled" ? "pill pill-warn" : "pill pill-info"}>{STATUS_LABEL[o.status]}</span>
               </span>
-              <span className="record-meta">Deliver to {o.deliveryLocation} · {new Date(o.createdAt).toLocaleString()}</span>
+              <span className="record-meta">Deliver to Solar Switch · {new Date(o.createdAt).toLocaleString()}</span>
               <ul className="order-lines">
                 {o.items.map((i) => (
                   <li key={i.productId}>

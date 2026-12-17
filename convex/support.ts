@@ -21,6 +21,8 @@ const MAX_ISSUES_PER_DAY = 10;
 const DAY = 24 * 60 * 60 * 1000;
 /** Staff who see customers' product problems: each for their own brands (admins for all). */
 export const ISSUE_VIEWERS = ["super_admin", "brand_manager", "sales_manager", "sales_agent", "technician"] as const;
+/** Of those, Solar Switch's own staff, who may see and open the customer's details. */
+export const CUSTOMER_ISSUE_HANDLERS = ["super_admin", "sales_manager", "sales_agent", "technician"] as const;
 
 const reference = (id: string) => id.slice(-6).toUpperCase();
 
@@ -342,7 +344,10 @@ async function issueViewer(ctx: QueryCtx, tenantId: Id<"tenants">) {
 export const listIssues = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    const { scope } = await issueViewer(ctx, args.tenantId);
+    const { scope, membership } = await issueViewer(ctx, args.tenantId);
+    // Solar Switch staff handle customers; a brand manager (a partner business) sees the product
+    // and the fault, never who reported it.
+    const partner = !CUSTOMER_ISSUE_HANDLERS.includes(membership.role as (typeof CUSTOMER_ISSUE_HANDLERS)[number]);
     const rows = await ctx.db
       .query("productIssues")
       .withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId))
@@ -362,7 +367,9 @@ export const listIssues = query({
         description: r.description,
         status: r.status,
         // Masked: the full number comes from contacts.reveal, which is logged.
-        customer: { name: account?.name ?? "Customer", phone: account?.phone ? maskPhone(account.phone) : null, contactRef: contactRef("issue", r._id) },
+        customer: partner
+          ? { name: "Customer (details kept by Solar Switch)", phone: null, contactRef: contactRef("issue", r._id) }
+          : { name: account?.name ?? "Customer", phone: account?.phone ? maskPhone(account.phone) : null, contactRef: contactRef("issue", r._id) },
         sentTo: r.sentTo ? { name: r.sentTo.name, number: r.sentTo.number } : null,
         staffNote: r.staffNote ?? null,
         createdAt: r.createdAt,

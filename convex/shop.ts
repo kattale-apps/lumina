@@ -5,9 +5,6 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { contactRef, maskEmail, maskPhone } from "./lib/contacts";
-
-/** Partners stop seeing a closed order's delivery address this many days after it was placed. */
-export const PARTNER_ADDRESS_DAYS = 30;
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
 import { brandKey, filterForViewer } from "./lib/brandAccess";
 import { validatePhone } from "./lib/crm";
@@ -552,17 +549,13 @@ export const listOrders = query({
     for (const o of rows) {
       const items = o.items.filter((i) => i.handlerUserId === profile._id);
       if (items.length === 0) continue;
-      // Data protection impact assessment, action 6: once this partner's part is done (all their
-      // items delivered, or the order cancelled) and the order is over 30 days old, they no
-      // longer see where the customer lives.
-      const done = o.status === "cancelled" || items.every((i) => i.progress === "delivered");
-      const addressHidden = done && o.createdAt < Date.now() - PARTNER_ADDRESS_DAYS * 24 * 60 * 60 * 1000;
+      // Partners supply items to Solar Switch, which delivers to the customer, so the items given
+      // to them carry no customer details at all: no name, phone or delivery address.
       mine.push({
         id: o._id,
         number: orderNumber(o),
         createdAt: o.createdAt,
         status: o.status,
-        deliveryLocation: addressHidden ? "Hidden (order closed over 30 days ago)" : o.deliveryLocation,
         exponent: currencyExponent(o.currency),
         items: items.map(myItem)
       });
