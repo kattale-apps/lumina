@@ -37,7 +37,7 @@ export async function withoutMetadata(file: Blob): Promise<Blob> {
 }
 
 /** Null when the bytes are not a JPEG that can be walked safely. */
-export function stripJpegMetadata(bytes: Uint8Array): Uint8Array | null {
+export function stripJpegMetadata(bytes: Uint8Array): Uint8Array<ArrayBuffer> | null {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   const parts: Uint8Array[] = [bytes.subarray(0, 2)];
   let i = 2;
