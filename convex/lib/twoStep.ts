@@ -8,12 +8,18 @@ import { getAuthSessionId } from "@convex-dev/auth/server";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
+/**
+ * Two-step sign-in is OFF for everyone (turned off by the owner on 17 December 2026): signing in
+ * with a password is enough. Set this to true to turn it back on for the roles below; nothing else
+ * needs changing.
+ */
+export const TWO_STEP_ON = false;
 export const TWO_STEP_ROLES = ["super_admin", "brand_manager"] as const;
 export const TWO_STEP_REQUIRED = "Confirm the sign-in code sent to you to continue.";
 export const MAX_TWO_STEP_ATTEMPTS = 5;
 
 export function roleNeedsTwoStep(role: string) {
-  return (TWO_STEP_ROLES as readonly string[]).includes(role);
+  return TWO_STEP_ON && (TWO_STEP_ROLES as readonly string[]).includes(role);
 }
 
 /**

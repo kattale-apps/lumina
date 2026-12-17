@@ -3,7 +3,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
-import { codeHash, sha256Hex } from "./lib/twoStep";
+import { TWO_STEP_ON, codeHash, sha256Hex } from "./lib/twoStep";
 
 const modules = import.meta.glob("./**/*.*s");
 type T = ReturnType<typeof convexTest>;
@@ -23,7 +23,20 @@ describe("two-step sign-in", () => {
     expect(sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   });
 
-  test("a super admin's session needs the code before company data; a sales agent's does not", async () => {
+  test("while two-step is off, a super admin gets company data and is never asked for a code", async () => {
+    expect(TWO_STEP_ON).toBe(false);
+    const t = convexTest(schema, modules);
+    const owner = await signedIn(t, "owner@acme.ug");
+    const { tenantId } = await t.mutation(internal.admin.bootstrapTenant, { companyName: "Acme Solar", slug: "acme", adminEmail: "owner@acme.ug" });
+    const asOwner = t.withIdentity({ subject: owner.subject });
+    expect(await asOwner.query(api.securityReview.current, { tenantId })).toBeTruthy();
+    const viewer = await asOwner.query(api.users.viewerContext, {});
+    expect(viewer.state === "active" && viewer.twoStep).toBeNull();
+    expect(await asOwner.mutation(api.twoStep.start, {})).toEqual({ sent: false });
+  });
+
+  // These two run again once TWO_STEP_ON is set back to true.
+  test.skipIf(!TWO_STEP_ON)("a super admin's session needs the code before company data; a sales agent's does not", async () => {
     const t = convexTest(schema, modules);
     const owner = await signedIn(t, "owner@acme.ug");
     const { tenantId } = await t.mutation(internal.admin.bootstrapTenant, { companyName: "Acme Solar", slug: "acme", adminEmail: "owner@acme.ug" });
@@ -52,7 +65,7 @@ describe("two-step sign-in", () => {
     expect(after.state === "active" && after.twoStep).toBeNull();
   });
 
-  test("five wrong codes use the code up", async () => {
+  test.skipIf(!TWO_STEP_ON)("five wrong codes use the code up", async () => {
     const t = convexTest(schema, modules);
     const owner = await signedIn(t, "owner@acme.ug");
     await t.mutation(internal.admin.bootstrapTenant, { companyName: "Acme Solar", slug: "acme", adminEmail: "owner@acme.ug" });
