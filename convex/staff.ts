@@ -164,15 +164,22 @@ export const listStaff = query({
 export const grantAccess = mutation({
   args: {
     tenantId: v.id("tenants"),
-    email: v.string(),
+    // Who gets access: an email address, or (for accounts made with a phone number only) the
+    // account itself, as listed on the Users page.
+    email: v.optional(v.string()),
+    userId: v.optional(v.id("userProfiles")),
     role: appRole,
     managerUserId: v.optional(v.id("userProfiles"))
   },
   handler: async (ctx, args) => {
     const { profile: actor } = await requireSuperAdmin(ctx, args.tenantId);
 
-    const email = normaliseEmail(args.email);
-    if (!email) throw new ConvexError("Email is required.");
+    const byAccount = args.userId ? await ctx.db.get(args.userId) : null;
+    if (args.userId && !byAccount) throw new ConvexError("That account no longer exists.");
+    const email = byAccount ? (byAccount.email ?? "") : normaliseEmail(args.email ?? "");
+    if (!byAccount && !email) throw new ConvexError("Email is required.");
+    // How the person is named in the activity log and in messages.
+    const label = byAccount ? byAccount.email || byAccount.phone || byAccount.displayName : email;
 
     const managerUserId = args.managerUserId;
     if (managerUserId) {
@@ -180,10 +187,12 @@ export const grantAccess = mutation({
       await checkManager(ctx, args.tenantId, args.role, managerUserId);
     }
 
-    const matches = await ctx.db
-      .query("userProfiles")
-      .withIndex("by_email", (q) => q.eq("email", email))
-      .take(2);
+    const matches = byAccount
+      ? [byAccount]
+      : await ctx.db
+          .query("userProfiles")
+          .withIndex("by_email", (q) => q.eq("email", email))
+          .take(2);
     if (matches.length === 0) {
       // No account yet: invite the address. Signing up with it gives this access straight away.
       const pending = (
@@ -204,11 +213,11 @@ export const grantAccess = mutation({
       return { invited: true as const };
     }
     if (matches.length > 1) {
-      throw new ConvexError(`More than one account uses ${email}; contact support.`);
+      throw new ConvexError(`More than one account uses ${label}; contact support.`);
     }
     const person = matches[0];
     if (person.status !== "active") {
-      throw new ConvexError(`The account for ${email} is disabled.`);
+      throw new ConvexError(`The account for ${label} is disabled.`);
     }
 
     const existing = await ctx.db
@@ -217,7 +226,7 @@ export const grantAccess = mutation({
       .unique();
 
     if (existing?.status === "active") {
-      throw new ConvexError(`${email} already has access. Change their role from the staff list.`);
+      throw new ConvexError(`${label} already has access. Change their role from the staff list.`);
     }
 
     if (existing) {
@@ -228,7 +237,7 @@ export const grantAccess = mutation({
         action: "membership.reactivated",
         entityType: "memberships",
         entityId: existing._id,
-        summary: `${email} given access as ${args.role}.`,
+        summary: `${label} given access as ${args.role}.`,
         metadata: { before, after: { role: args.role, status: "active", managerUserId: managerUserId ?? null } }
       });
       return { membershipId: existing._id };
@@ -248,7 +257,7 @@ export const grantAccess = mutation({
       action: "membership.granted",
       entityType: "memberships",
       entityId: membershipId,
-      summary: `${email} granted ${args.role}.`,
+      summary: `${label} granted ${args.role}.`,
       metadata: { after: { userId: person._id, role: args.role, status: "active", managerUserId: managerUserId ?? null } }
     });
     return { membershipId };

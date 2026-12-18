@@ -19,7 +19,6 @@ function GrantAccess({ tenantId, person }: { tenantId: Id<"tenants">; person: Pe
   const [role, setRole] = useState<Role>("sales_agent");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  if (!person.email) return null;
   return (
     <div className="user-grant">
       <select aria-label={`Role for ${person.displayName}`} value={role} onChange={(e) => setRole(e.target.value as Role)}>
@@ -33,7 +32,8 @@ function GrantAccess({ tenantId, person }: { tenantId: Id<"tenants">; person: Pe
           setBusy(true);
           setError("");
           try {
-            await grant({ tenantId, email: person.email, role });
+            // By account, so people who signed up with a phone number only can be given access too.
+            await grant({ tenantId, userId: person.userId, role });
           } catch (e) {
             setError(errorMessage(e));
           } finally {

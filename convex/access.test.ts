@@ -44,6 +44,20 @@ describe("accounts are for invited staff only", () => {
     expect(await asOwner.query(api.access.listInvites, { tenantId })).toEqual([]);
   });
 
+  test("an account made with a phone number only can be given access from the Users page", async () => {
+    const { t, tenantId, asOwner } = await setup();
+    const profileId = await t.run((ctx) =>
+      ctx.db.insert("userProfiles", { authSubject: "user-phone", phone: "+256700000001", displayName: "Phone person", status: "active", createdAt: Date.now(), updatedAt: Date.now() })
+    );
+    const before = await asOwner.query(api.users.listAllUsers, { tenantId });
+    expect(before.find((p) => p.userId === profileId)).toMatchObject({ kind: "waiting", email: "" });
+
+    await asOwner.mutation(api.staff.grantAccess, { tenantId, userId: profileId, role: "reseller" });
+    const after = await asOwner.query(api.users.listAllUsers, { tenantId });
+    expect(after.find((p) => p.userId === profileId)).toMatchObject({ kind: "staff", role: "reseller" });
+    await expect(asOwner.mutation(api.staff.grantAccess, { tenantId, userId: profileId, role: "reseller" })).rejects.toThrow(/already has access/);
+  });
+
   test("a cancelled invitation no longer lets the email sign up", async () => {
     const { t, tenantId, asOwner } = await setup();
     await asOwner.mutation(api.staff.grantAccess, { tenantId, email: "temp@acme.ug", role: "sales_agent" });
