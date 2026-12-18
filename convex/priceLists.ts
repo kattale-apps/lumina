@@ -110,6 +110,8 @@ export const bundled = query({
       // For a list whose prices replace what is there: products in the catalogue whose company cost
       // or brand manager's price is not the list's yet.
       let pricesToUpdate = 0;
+      // Products in the catalogue whose brand is written differently from the list's ("Deye", "DEYE").
+      let brandToUpdate = 0;
       let present = 0;
       const bySku = new Map<string, Id<"products">>();
       for (const item of list.items) {
@@ -120,6 +122,7 @@ export const bundled = query({
         if (found) {
           present++;
           bySku.set(item.sku, found._id);
+          if (!found.discontinued && found.brand !== item.brand) brandToUpdate++;
           if (list.updatesDistribution && item.cost !== undefined && !found.discontinued) {
             const amountMinor = toMinorUnits(item.cost, tenant.defaultCurrency);
             const cost = await currentCost(ctx, found._id);
@@ -176,7 +179,8 @@ export const bundled = query({
         updatesDistribution: Boolean(list.updatesDistribution),
         // Brand products already in the shop under their own SKU that this list updates.
         matched: matches.size,
-        pricesToUpdate
+        pricesToUpdate,
+        brandToUpdate
       });
     }
     return out;

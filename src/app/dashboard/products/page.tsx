@@ -802,8 +802,8 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
   if (!lists || lists.length === 0) return null;
   // A list waits while some of its products are missing or (for a list whose prices replace the
   // brand's) while some prices in the catalogue are not the list's yet.
-  const waiting = lists.filter((l) => l.present < l.products || l.pricesToUpdate > 0);
-  const loaded = lists.filter((l) => l.present >= l.products && l.pricesToUpdate === 0);
+  const waiting = lists.filter((l) => l.present < l.products || l.pricesToUpdate > 0 || l.brandToUpdate > 0);
+  const loaded = lists.filter((l) => l.present >= l.products && l.pricesToUpdate === 0 && l.brandToUpdate === 0);
 
   async function run(l: NonNullable<typeof lists>[number], photosOnly: boolean) {
     setBusy(l.key);
@@ -871,7 +871,8 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
               {l.products} {l.brand} products with specs, {l.photos} photos{l.hasLogo ? ` and the ${l.brand} logo` : ""}
               {l.present ? ` · ${l.present} already in the catalogue` : ""}
               {l.matched ? ` (${l.matched} matched by model to ${l.brand} products already there, which are updated, not added again)` : ""}
-              {l.pricesToUpdate ? ` · ${l.pricesToUpdate} with a price to update` : ""}.{" "}
+              {l.pricesToUpdate ? ` · ${l.pricesToUpdate} with a price to update` : ""}
+              {l.brandToUpdate ? ` · ${l.brandToUpdate} to be saved under the brand name ${l.brand}` : ""}.{" "}
               {l.replacesBrand
                 ? `Replaces the ${l.brand} range: ${
                     l.toReplace
@@ -897,7 +898,7 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
                 : l.replacesBrand && l.toReplace
                   ? `Load and replace ${l.brand}`
                   : l.present >= l.products
-                    ? `Update ${l.brand} prices`
+                    ? l.pricesToUpdate ? `Update ${l.brand} prices` : `Update ${l.brand} products`
                     : `Load ${l.brand}`}
             </button>
           </div>
