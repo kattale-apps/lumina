@@ -1,7 +1,8 @@
 /**
  * DEYE hybrid inverters, lithium batteries and high-voltage battery parts from the Battery World dealer costing, December 2026 (UGX). The prices are the
  * brand's distribution price: loading the list updates them for the brand's brand managers, and they go in
- * as the company cost until a supplier gives their own. No photos came with the list.
+ * as the company cost until a supplier gives their own. Only the items on this list are valid: loading it
+ * takes every other DEYE product off sale. No photos came with the list.
  */
 import type { PriceList } from "./sako";
 
@@ -10,6 +11,7 @@ export const DEYE: PriceList = {
   "brand": "DEYE",
   "title": "DEYE price list (Battery World, Dec 2026)",
   "source": "Battery World dealer costing, December 2026, UGX",
+  "replacesBrand": true,
   "distribution": true,
   "updatesDistribution": true,
   "matchByModel": true,
