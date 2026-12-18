@@ -20,6 +20,7 @@ import { PhotoZoom } from "@/components/PhotoZoom";
 import { useTrack } from "@/components/VisitorTracker";
 import { Pager, pageFor } from "@/components/Pager";
 import { SearchSuggest } from "@/components/SearchSuggest";
+import { ConnectionDiag } from "@/components/ConnectionDiag";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
 import { NEAREST_STEPS, countInto, hasSize, searchItems, searchWords, sizeDistance, type Suggestion } from "@/lib/search";
 import { byPartOrder } from "../../../convex/lib/shopParts";
@@ -307,7 +308,13 @@ function Shop() {
     setKnown((k) => ({ ...k, ...Object.fromEntries(details.map((d) => [d.id as string, d])) }));
   }
 
-  if (data === undefined) return <LogoLoader message={t("shop.loading")} />;
+  if (data === undefined)
+    return (
+      <>
+        <LogoLoader message={t("shop.loading")} />
+        <ConnectionDiag waitingFor="catalogue" />
+      </>
+    );
 
   const byId = new Map(data.products.map((p) => [p.id as string, p]));
   const lines = Object.entries(cart)
