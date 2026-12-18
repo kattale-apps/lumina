@@ -115,15 +115,56 @@ export function searchWords(term: string): Word[] {
     .slice(0, 8);
 }
 
+/** Neighbouring words run together ("solar panel" -> "solarpanel"), so "solarpanels" is found. */
+function joined(words: string[]) {
+  const out: string[] = [];
+  for (let i = 0; i + 1 < words.length; i++) {
+    out.push(words[i] + words[i + 1]);
+    if (i + 2 < words.length) out.push(words[i] + words[i + 1] + words[i + 2]);
+  }
+  return out;
+}
+
+/** Edit distance with swapped neighbours counted as one change ("baterry" -> "battery" is 1). */
+function editDistance(a: string, b: string) {
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+/**
+ * A misspelt word close to a word of the text, or to its start for a word typed part-way:
+ * one letter wrong, missing, extra or swapped in 4 to 6 letters, two from 7 letters on. Words
+ * with digits (sizes, model codes) are never guessed.
+ */
+function closeTo(typed: string, word: string) {
+  if (typed.length < 4 || /\d/.test(typed)) return false;
+  const most = typed.length >= 7 ? 2 : 1;
+  if (word.length + most < typed.length) return false;
+  const whole = [word, word.slice(0, typed.length), word.slice(0, typed.length + 1), word.slice(0, typed.length - 1)];
+  return whole.some((w) => w.length >= 3 && Math.abs(w.length - typed.length) <= most && editDistance(typed, w) <= most);
+}
+
 /**
  * True when every typed word starts some word of the text (or the text contains it, for model
- * codes), and every typed size is written in the text (see the sizes note above).
+ * codes), and every typed size is written in the text (see the sizes note above). Words typed
+ * together are found too ("solarpanels" finds "Solar panels"). With `loose`, a misspelt word
+ * also counts when it is close to a word of the text ("baterry", "invertor", "solar pannel"):
+ * searches try that only when the exact words find nothing.
  */
-export function matchesWords(text: string, words: ReturnType<typeof searchWords>, widen = 1) {
+export function matchesWords(text: string, words: ReturnType<typeof searchWords>, widen = 1, loose = false) {
   if (words.length === 0) return true;
   const lower = text.toLowerCase();
   const textWords = wordsOf(text);
   const textStems = textWords.map(stem);
+  const runTogether = [...joined(textWords), ...joined(textStems)];
   let sizes: Size[] | null = null;
   return words.every((w) => {
     if (w.size) {
@@ -133,9 +174,21 @@ export function matchesWords(text: string, words: ReturnType<typeof searchWords>
     return (
       textWords.some((t) => t.startsWith(w.raw)) ||
       textStems.some((t) => t.startsWith(w.stem)) ||
-      (w.raw.length >= 3 && /\d/.test(w.raw) && containsCode(lower, w.raw))
+      (w.raw.length >= 5 && runTogether.some((t) => t.startsWith(w.raw) || t.startsWith(w.stem))) ||
+      (w.raw.length >= 3 && /\d/.test(w.raw) && containsCode(lower, w.raw)) ||
+      (loose && [...textWords, ...(w.raw.length >= 7 ? runTogether : [])].some((t) => closeTo(w.raw, t) || closeTo(w.stem, t)))
     );
   });
+}
+
+/**
+ * The items a search finds: by the exact words first, and only when they find nothing, with
+ * misspellings allowed (see matchesWords).
+ */
+export function searchItems<T>(items: T[], textOf: (item: T) => string, words: ReturnType<typeof searchWords>, widen = 1) {
+  if (words.length === 0) return items;
+  const exact = items.filter((i) => matchesWords(textOf(i), words, widen));
+  return exact.length ? exact : items.filter((i) => matchesWords(textOf(i), words, widen, true));
 }
 
 /** A typed code found inside the text, but a number never from the middle of another number. */
@@ -167,8 +220,7 @@ export function suggestionsFor(term: string, all: Suggestion[], limit = 8) {
   const words = searchWords(term);
   if (words.length === 0) return [];
   const first = words[0].raw;
-  return all
-    .filter((s) => matchesWords(s.label, words))
+  return searchItems(all, (s) => s.label, words)
     .sort(
       (a, b) =>
         KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||

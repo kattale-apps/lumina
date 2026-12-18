@@ -7,7 +7,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
 import { Pager, pageFor } from "../../../components/Pager";
 import { SearchSuggest } from "../../../components/SearchSuggest";
-import { countInto, matchesWords, searchWords, type Suggestion } from "@/lib/search";
+import { countInto, searchItems, searchWords, type Suggestion } from "@/lib/search";
 import { ProductFiles } from "./ProductFiles";
 import { LogoLoader } from "@/components/LogoLoader";
 
@@ -615,13 +615,14 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
   const from = dayBound(addedFrom);
   const to = dayBound(addedTo, true);
   const now = Date.now();
-  const shown = all
+  const textOf = (p: (typeof all)[number]) => `${p.name} ${p.brand} ${p.model} ${p.sku} ${p.categoryName} ${p.supplier} ${p.searchText}`;
+  // Exact words first; misspellings only when they find nothing.
+  const shown = searchItems(all, textOf, words)
     .filter((p) => {
       if ((show === "discontinued") !== Boolean(p.discontinued)) return false;
       if (filter && p.categoryId !== filter) return false;
       if (brand && p.brand !== brand) return false;
       if (supplier && p.supplier !== supplier) return false;
-      if (words.length && !matchesWords(`${p.name} ${p.brand} ${p.model} ${p.sku} ${p.categoryName} ${p.supplier} ${p.searchText}`, words)) return false;
       if (from !== null && p.addedAt < from) return false;
       if (to !== null && p.addedAt > to) return false;
       const since = p.pricing?.cost?.since ?? null;

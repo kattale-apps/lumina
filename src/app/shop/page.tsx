@@ -21,7 +21,7 @@ import { useTrack } from "@/components/VisitorTracker";
 import { Pager, pageFor } from "@/components/Pager";
 import { SearchSuggest } from "@/components/SearchSuggest";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
-import { NEAREST_STEPS, countInto, hasSize, matchesWords, searchWords, sizeDistance, type Suggestion } from "@/lib/search";
+import { NEAREST_STEPS, countInto, hasSize, searchItems, searchWords, sizeDistance, type Suggestion } from "@/lib/search";
 import { byPartOrder } from "../../../convex/lib/shopParts";
 import { forgetReferral, pendingReferral } from "@/lib/referral";
 import { LogoLoader } from "@/components/LogoLoader";
@@ -265,11 +265,12 @@ function Shop() {
     const products = data.products;
     const inFilters = products.filter((p) => (!part || p.type === part) && (!brand || looseBrandKey(p.brand) === looseBrandKey(brand)));
     const textOf = (p: (typeof products)[number]) => `${p.name} ${p.brand} ${p.model} ${p.description} ${p.category} ${p.type} ${p.specText}`;
-    let found = words.length ? inFilters.filter((p) => matchesWords(textOf(p), words)) : inFilters;
+    // Exact words first; misspellings ("baterry", "solarpannels") only when they find nothing.
+    let found = searchItems(inFilters, textOf, words);
     // A size nobody sells (e.g. "550w panel"): show the nearest sizes instead of nothing.
     for (const widen of NEAREST_STEPS) {
       if (found.length || !hasSize(words)) break;
-      found = inFilters.filter((p) => matchesWords(textOf(p), words, widen));
+      found = searchItems(inFilters, textOf, words, widen);
     }
     // Typed a size: the closest sizes first ("5kwh": 5 kWh, then 5.12 kWh, then 4.8 kWh).
     if (hasSize(words)) {
