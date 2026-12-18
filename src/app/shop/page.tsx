@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { CustomerShell } from "@/components/CustomerShell";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { brandColours, keyOf } from "@/lib/shopLook";
+import { brandColours, keyOf, looseBrandKey, oneSpellingPerBrand } from "@/lib/shopLook";
 import { PartIcon } from "@/components/PartIcon";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -162,7 +162,10 @@ const CART_KEY = "solar-switch-cart";
 
 function Shop() {
   const t = useT();
-  const data = useQuery(api.shop.catalogue, {});
+  const rawCatalogue = useQuery(api.shop.catalogue, {});
+  // A brand typed differently on some products ("Alltop", "ALLTOP") is one brand in the shop.
+  const unified = useMemo(() => (rawCatalogue ? oneSpellingPerBrand(rawCatalogue.products) : null), [rawCatalogue]);
+  const data = useMemo(() => (rawCatalogue && unified ? { ...rawCatalogue, products: unified.products } : rawCatalogue), [rawCatalogue, unified]);
   const orders = useQuery(api.shop.myOrders, {});
   const place = useMutation(api.shop.placeOrder);
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -227,7 +230,7 @@ function Shop() {
   const [linkedBrand] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("brand") ?? ""));
   useEffect(() => {
     if (!linkedBrand || !data) return;
-    const match = data.products.find((p) => p.brand.toLowerCase() === linkedBrand.toLowerCase());
+    const match = data.products.find((p) => looseBrandKey(p.brand) === looseBrandKey(linkedBrand));
     if (match) setBrand(match.brand);
   }, [linkedBrand, data]);
 
@@ -236,7 +239,9 @@ function Shop() {
   const brandColour = useMemo(() => brandColours((data?.products ?? []).map((p) => p.brand)), [data]);
   // Brand logos set by the super admin or the brand's manager.
   const logos = useQuery(api.brandLogos.shopLogos, {});
-  const logoOf = (b: string) => logos?.[keyOf(b)];
+  // The logo may be saved under any of the brand's spellings.
+  const logoOf = (b: string) =>
+    logos?.[keyOf(b)] ?? (unified?.spellings.get(looseBrandKey(b)) ?? []).map((n) => logos?.[keyOf(n)]).find(Boolean);
   // Brands follow the chosen part, so a brand chip never leads to an empty list.
   const brands = useMemo(
     () => [...new Set((data?.products ?? []).filter((p) => !part || p.type === part).map((p) => p.brand))].sort(),
@@ -258,7 +263,7 @@ function Shop() {
     if (!data) return [];
     const words = searchWords(search);
     const products = data.products;
-    const inFilters = products.filter((p) => (!part || p.type === part) && (!brand || p.brand === brand));
+    const inFilters = products.filter((p) => (!part || p.type === part) && (!brand || looseBrandKey(p.brand) === looseBrandKey(brand)));
     const textOf = (p: (typeof products)[number]) => `${p.name} ${p.brand} ${p.model} ${p.description} ${p.category} ${p.type} ${p.specText}`;
     let found = words.length ? inFilters.filter((p) => matchesWords(textOf(p), words)) : inFilters;
     // A size nobody sells (e.g. "550w panel"): show the nearest sizes instead of nothing.

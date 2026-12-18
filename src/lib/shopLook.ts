@@ -63,3 +63,36 @@ export function brandColours(allBrands: string[]) {
   const map = new Map(keys.map((k, i) => [k, i < BRAND_COLOURS.length ? BRAND_COLOURS[i] : hashed(k)]));
   return (brand: string) => map.get(keyOf(brand)) ?? hashed(keyOf(brand));
 }
+
+/** A brand with capitals, spaces and dashes ignored: "Alltop", "ALLTOP", "All Top" and "All-top" are one. */
+export const looseBrandKey = (brand: string) => brand.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/**
+ * One brand name per brand for the shop: products whose brand is typed differently ("Alltop" and
+ * "ALLTOP") all carry the spelling most of them use (on a tie, the first alphabetically), so the
+ * brand gets one button and one store. Also returns every spelling of each brand, for finding its logo.
+ */
+export function oneSpellingPerBrand<T extends { brand: string }>(products: T[]) {
+  const counts = new Map<string, Map<string, number>>();
+  for (const p of products) {
+    const name = p.brand.trim().replace(/\s+/g, " ");
+    const key = looseBrandKey(name);
+    const byName = counts.get(key) ?? new Map<string, number>();
+    byName.set(name, (byName.get(name) ?? 0) + 1);
+    counts.set(key, byName);
+  }
+  const chosen = new Map<string, string>();
+  const spellings = new Map<string, string[]>();
+  for (const [key, byName] of counts) {
+    const names = [...byName].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    chosen.set(key, names[0][0]);
+    spellings.set(key, names.map(([n]) => n));
+  }
+  return {
+    products: products.map((p) => {
+      const name = chosen.get(looseBrandKey(p.brand)) ?? p.brand;
+      return name === p.brand ? p : { ...p, brand: name };
+    }),
+    spellings
+  };
+}
