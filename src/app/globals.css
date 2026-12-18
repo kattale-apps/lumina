@@ -1867,8 +1867,17 @@ html { scroll-padding-top: 96px; }
 }
 .topbar::before { top: 0; bottom: 0; background: var(--canvas); box-shadow: 0 0 0 100vmax var(--canvas); }
 .topbar::after { bottom: 0; height: 1px; background: var(--line); box-shadow: 0 0 0 100vmax var(--line); }
-/* The open menu scrolls on its own when it is taller than the screen. */
-.topbar-float .workspace-menu { max-height: calc(100vh - 100px); overflow-y: auto; overscroll-behavior: contain; }
+/* The open menu scrolls on its own when it is taller than the screen. 100dvh is the height
+   actually visible (on iPhones 100vh also counts the space under Safari's toolbars, which hid the
+   last items such as Sign out); the menu also sets its height from the visible screen itself. */
+.topbar-float .workspace-menu {
+  max-height: calc(100vh - 100px);
+  max-height: calc(100dvh - 100px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
 /* Long product names in a dropdown must not push a form wider than the screen. */
 .panel-form { min-width: 0; max-width: 100%; }
 .panel-form select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
@@ -2011,7 +2020,7 @@ html { scroll-padding-top: 96px; }
   bottom: 88px;
   z-index: 59;
   width: min(390px, calc(100vw - 40px));
-  max-height: calc(100vh - 120px);
+  max-height: calc(100vh - 120px); max-height: calc(100dvh - 120px);
   overflow: auto;
   padding: 18px;
   border: 1px solid var(--line);
@@ -2024,7 +2033,7 @@ html { scroll-padding-top: 96px; }
 .shop-cart-close { width: 36px; height: 36px; border: 0; border-radius: 999px; background: #eef1f0; color: var(--ink); font-size: 24px; line-height: 1; cursor: pointer; }
 @media (max-width: 600px) {
   .shop-cart-float-button { right: 12px; bottom: 12px; }
-  .shop-cart-float { right: 12px; bottom: 76px; width: calc(100vw - 24px); max-height: calc(100vh - 96px); }
+  .shop-cart-float { right: 12px; bottom: 76px; width: calc(100vw - 24px); max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); }
 }
 
 /*
@@ -2101,7 +2110,7 @@ body:has(.care-float) { padding-bottom: 76px; }
   color: var(--green); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer;
 }
 .app-download-warning { margin: 6px 0 0; max-width: 520px; color: var(--muted); font-size: 13px; line-height: 1.5; }
-.app-update-reinstall { align-items: flex-start; max-height: calc(100vh - 96px); overflow-y: auto; }
+.app-update-reinstall { align-items: flex-start; max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); overflow-y: auto; }
 .app-update-steps { margin: 6px 0 0; padding-left: 20px; color: var(--ink); font-size: 13px; line-height: 1.45; }
 .app-update-steps li + li { margin-top: 4px; }
 
