@@ -7,14 +7,14 @@ describe("one spelling per brand in the shop", () => {
     expect(looseBrandKey("Deye")).not.toBe(looseBrandKey("Dyness"));
   });
 
-  test("every product carries the spelling most of the brand's products use", () => {
+  test("every product carries one spelling of its brand, in capitals", () => {
     const { products, spellings } = oneSpellingPerBrand([
       { id: 1, brand: "Alltop" },
       { id: 2, brand: "ALLTOP" },
       { id: 3, brand: "Alltop " },
-      { id: 4, brand: "Deye" }
+      { id: 4, brand: "LC Star" }
     ]);
-    expect(products.map((p) => p.brand)).toEqual(["Alltop", "Alltop", "Alltop", "Deye"]);
+    expect(products.map((p) => p.brand)).toEqual(["ALLTOP", "ALLTOP", "ALLTOP", "LC STAR"]);
     expect(new Set(products.map((p) => p.brand)).size).toBe(2);
     expect(spellings.get("alltop")).toEqual(["Alltop", "ALLTOP"]);
   });

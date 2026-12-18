@@ -70,7 +70,8 @@ export const looseBrandKey = (brand: string) => brand.toLowerCase().replace(/[^a
 /**
  * One brand name per brand for the shop: products whose brand is typed differently ("Alltop" and
  * "ALLTOP") all carry the spelling most of them use (on a tie, the first alphabetically), so the
- * brand gets one button and one store. Also returns every spelling of each brand, for finding its logo.
+ * brand gets one button and one store. The shop shows every brand in capitals ("LC STAR").
+ * Also returns every spelling of each brand, for finding its logo.
  */
 export function oneSpellingPerBrand<T extends { brand: string }>(products: T[]) {
   const counts = new Map<string, Map<string, number>>();
@@ -85,7 +86,7 @@ export function oneSpellingPerBrand<T extends { brand: string }>(products: T[]) 
   const spellings = new Map<string, string[]>();
   for (const [key, byName] of counts) {
     const names = [...byName].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    chosen.set(key, names[0][0]);
+    chosen.set(key, names[0][0].toUpperCase());
     spellings.set(key, names.map(([n]) => n));
   }
   return {
