@@ -70,7 +70,6 @@ export function ConnectionDiag({ waitingFor }: { waitingFor: string }) {
     <button type="button" onClick={removeWorker} style={{ position: "fixed", right: 8, top: 72, zIndex: 9999 }}>
       Remove service worker and reload
     </button>
-    (
     <pre
       aria-label="Connection status"
       style={{ position: "fixed", left: 8, right: 8, bottom: 8, zIndex: 9999, background: "#111", color: "#7CFC9A", fontSize: 11, padding: 8, whiteSpace: "pre-wrap", maxHeight: "45vh", overflow: "auto" }}
