@@ -65,7 +65,7 @@ export function brandColours(allBrands: string[]) {
 }
 
 /** A brand with capitals, spaces and dashes ignored: "Alltop", "ALLTOP", "All Top" and "All-top" are one. */
-export const looseBrandKey = (brand: string) => brand.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+export const looseBrandKey = (brand: string) => brand.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /**
  * One brand name per brand for the shop: products whose brand is typed differently ("Alltop" and
