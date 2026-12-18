@@ -803,8 +803,8 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
   if (!lists || lists.length === 0) return null;
   // A list waits while some of its products are missing or (for a list whose prices replace the
   // brand's) while some prices in the catalogue are not the list's yet.
-  const waiting = lists.filter((l) => l.present < l.products || l.pricesToUpdate > 0 || l.brandToUpdate > 0);
-  const loaded = lists.filter((l) => l.present >= l.products && l.pricesToUpdate === 0 && l.brandToUpdate === 0);
+  const waiting = lists.filter((l) => l.present < l.products || l.pricesToUpdate > 0 || l.brandToUpdate > 0 || (l.replacesBrand && l.toReplace > 0));
+  const loaded = lists.filter((l) => l.present >= l.products && l.pricesToUpdate === 0 && l.brandToUpdate === 0 && !(l.replacesBrand && l.toReplace > 0));
 
   async function run(l: NonNullable<typeof lists>[number], photosOnly: boolean) {
     setBusy(l.key);

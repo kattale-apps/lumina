@@ -11,6 +11,7 @@ export const HUAPU: PriceList = {
   "title": "HUAPU price list (SRNE Solar Uganda, Dec 2026)",
   "source": "SRNE Solar Uganda distributor price list, 10 December 2026 (UGX column, the USD distributor price converted)",
   "logo": "huapu-logo.png",
+  "replacesBrand": true,
   "distribution": true,
   "updatesDistribution": true,
   "matchByModel": true,

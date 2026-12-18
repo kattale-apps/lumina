@@ -2,7 +2,8 @@
  * SRNE inverters, all-in-one systems, lithium and gel batteries, high-voltage battery cabinets, MPPT
  * controllers, street lights, a 620 W panel and the Solarman WiFi kit, from SRNE Solar Uganda's distributor
  * price list of 10 December 2026. Prices are the UGX column (the USD distributor price converted): loading
- * the list updates the SRNE distribution price and adds what is missing. No photos came with the list.
+ * the list updates the SRNE distribution price, adds what is missing and takes every other SRNE product off
+ * sale: only the items on this list are valid. No photos came with the list.
  */
 import type { PriceList } from "./sako";
 
@@ -11,6 +12,7 @@ export const SRNE: PriceList = {
   "brand": "SRNE",
   "title": "SRNE price list (SRNE Solar Uganda, Dec 2026)",
   "source": "SRNE Solar Uganda distributor price list, 10 December 2026 (UGX column, the USD distributor price converted)",
+  "replacesBrand": true,
   "distribution": true,
   "updatesDistribution": true,
   "matchByModel": true,
