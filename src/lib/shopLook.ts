@@ -67,6 +67,10 @@ export function brandColours(allBrands: string[]) {
 /** A brand with capitals, spaces and dashes ignored: "Alltop", "ALLTOP", "All Top" and "All-top" are one. */
 export const looseBrandKey = (brand: string) => brand.toLowerCase().replace(/[^a-z0-9]/g, "");
 
+/** How the shop writes a brand: in capitals, or as set here for brands written their own way. */
+const SHOP_BRAND_NAMES: Record<string, string> = { lcstar: "LC-STAR" };
+export const shopBrandName = (brand: string) => SHOP_BRAND_NAMES[looseBrandKey(brand)] ?? brand.trim().replace(/\s+/g, " ").toUpperCase();
+
 /**
  * One brand name per brand for the shop: products whose brand is typed differently ("Alltop" and
  * "ALLTOP") all carry the spelling most of them use (on a tie, the first alphabetically), so the
@@ -86,7 +90,7 @@ export function oneSpellingPerBrand<T extends { brand: string }>(products: T[]) 
   const spellings = new Map<string, string[]>();
   for (const [key, byName] of counts) {
     const names = [...byName].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    chosen.set(key, names[0][0].toUpperCase());
+    chosen.set(key, shopBrandName(names[0][0]));
     spellings.set(key, names.map(([n]) => n));
   }
   return {

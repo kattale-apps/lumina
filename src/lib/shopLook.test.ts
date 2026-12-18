@@ -14,7 +14,7 @@ describe("one spelling per brand in the shop", () => {
       { id: 3, brand: "Alltop " },
       { id: 4, brand: "LC Star" }
     ]);
-    expect(products.map((p) => p.brand)).toEqual(["ALLTOP", "ALLTOP", "ALLTOP", "LC STAR"]);
+    expect(products.map((p) => p.brand)).toEqual(["ALLTOP", "ALLTOP", "ALLTOP", "LC-STAR"]);
     expect(new Set(products.map((p) => p.brand)).size).toBe(2);
     expect(spellings.get("alltop")).toEqual(["Alltop", "ALLTOP"]);
   });

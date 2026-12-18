@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { CustomerShell } from "@/components/CustomerShell";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { brandColours, keyOf, looseBrandKey, oneSpellingPerBrand } from "@/lib/shopLook";
+import { brandColours, keyOf, looseBrandKey, oneSpellingPerBrand, shopBrandName } from "@/lib/shopLook";
 import { PartIcon } from "@/components/PartIcon";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -84,7 +84,7 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf
                 ) : null}
               </div>
             ) : null}
-            <p className="eyebrow">{logoOf(page.brand) ? <img className="brand-logo-inline" src={logoOf(page.brand)} alt="" /> : null}<span className="brand-name" style={{ "--brand": brandColour(page.brand) } as CSSProperties}>{page.brand.toUpperCase()}</span> · <PartIcon part={page.type} /> {page.type}</p>
+            <p className="eyebrow">{logoOf(page.brand) ? <img className="brand-logo-inline" src={logoOf(page.brand)} alt="" /> : null}<span className="brand-name" style={{ "--brand": brandColour(page.brand) } as CSSProperties}>{shopBrandName(page.brand)}</span> · <PartIcon part={page.type} /> {page.type}</p>
             <h2>{page.name}</h2>
             <p className="muted">{page.model} · {page.sku}</p>
             <p className="stat-value">{page.priceMinor !== null && page.currency ? money(page.priceMinor, page.exponent, page.currency) : t("shop.priceOnRequest")}</p>
