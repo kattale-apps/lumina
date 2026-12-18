@@ -20,6 +20,8 @@ import { TTNERGY } from "./lib/priceLists/ttnergy";
 import { DEYE } from "./lib/priceLists/deye";
 import { DYNESS } from "./lib/priceLists/dyness";
 import { GOODWE } from "./lib/priceLists/goodwe";
+import { SRNE } from "./lib/priceLists/srne";
+import { HUAPU } from "./lib/priceLists/huapu";
 import { toMinorUnits } from "./lib/money";
 import { currentCost } from "./lib/pricing";
 
@@ -32,7 +34,9 @@ const LISTS: Record<string, PriceList> = {
   sumry: SUMRY,
   deye: DEYE,
   dyness: DYNESS,
-  goodwe: GOODWE
+  goodwe: GOODWE,
+  srne: SRNE,
+  huapu: HUAPU
 };
 
 /** A model code for matching: "SUN-5K-SG06LP1-EU" and "sun 5k sg06lp1 eu" are one. */

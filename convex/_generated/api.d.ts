@@ -69,6 +69,8 @@ import type * as lib_priceHistory from "../lib/priceHistory.js";
 import type * as lib_priceLists_deye from "../lib/priceLists/deye.js";
 import type * as lib_priceLists_dyness from "../lib/priceLists/dyness.js";
 import type * as lib_priceLists_goodwe from "../lib/priceLists/goodwe.js";
+import type * as lib_priceLists_huapu from "../lib/priceLists/huapu.js";
+import type * as lib_priceLists_srne from "../lib/priceLists/srne.js";
 import type * as lib_priceLists_genixgreen from "../lib/priceLists/genixgreen.js";
 import type * as lib_priceLists_luxwatt from "../lib/priceLists/luxwatt.js";
 import type * as lib_priceLists_sako from "../lib/priceLists/sako.js";
@@ -196,6 +198,8 @@ declare const fullApi: ApiFromModules<{
   "lib/priceLists/deye": typeof lib_priceLists_deye;
   "lib/priceLists/dyness": typeof lib_priceLists_dyness;
   "lib/priceLists/goodwe": typeof lib_priceLists_goodwe;
+  "lib/priceLists/huapu": typeof lib_priceLists_huapu;
+  "lib/priceLists/srne": typeof lib_priceLists_srne;
   "lib/priceLists/genixgreen": typeof lib_priceLists_genixgreen;
   "lib/priceLists/luxwatt": typeof lib_priceLists_luxwatt;
   "lib/priceLists/sako": typeof lib_priceLists_sako;
