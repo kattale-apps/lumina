@@ -800,8 +800,10 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<Notice>(null);
   if (!lists || lists.length === 0) return null;
-  const waiting = lists.filter((l) => l.present < l.products);
-  const loaded = lists.filter((l) => l.present >= l.products);
+  // A list waits while some of its products are missing or (for a list whose prices replace the
+  // brand's) while some prices in the catalogue are not the list's yet.
+  const waiting = lists.filter((l) => l.present < l.products || l.pricesToUpdate > 0);
+  const loaded = lists.filter((l) => l.present >= l.products && l.pricesToUpdate === 0);
 
   async function run(l: NonNullable<typeof lists>[number], photosOnly: boolean) {
     setBusy(l.key);
@@ -866,8 +868,10 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
           <div>
             <span className="record-title">{l.title}</span>
             <span className="record-meta">
-              {l.products} {l.brand} products with specs, {l.photos} photos and the {l.brand} logo
-              {l.present ? ` · ${l.present} already in the catalogue` : ""}.{" "}
+              {l.products} {l.brand} products with specs, {l.photos} photos{l.hasLogo ? ` and the ${l.brand} logo` : ""}
+              {l.present ? ` · ${l.present} already in the catalogue` : ""}
+              {l.matched ? ` (${l.matched} matched by model to ${l.brand} products already there, which are updated, not added again)` : ""}
+              {l.pricesToUpdate ? ` · ${l.pricesToUpdate} with a price to update` : ""}.{" "}
               {l.replacesBrand
                 ? `Replaces the ${l.brand} range: ${
                     l.toReplace
@@ -875,7 +879,11 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
                       : `no other ${l.brand} products to take off sale`
                   }. `
                 : ""}
-              {l.distribution
+              {l.updatesDistribution
+                ? `Prices are the new distribution price: they go in as the cost price${
+                    l.managers ? ` and replace the ${l.brand} brand manager's distribution price` : ` and become the ${l.brand} brand manager's price once one is set up and the list is loaded again`
+                  }.`
+                : l.distribution
                 ? `Prices are the distribution price: they go in as the cost price${
                     l.managers ? ` and as the ${l.brand} brand manager's price` : `; once a ${l.brand} brand manager is set up, tap Update on the loaded list to give them these prices`
                   }.`
@@ -884,7 +892,13 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
           </div>
           <div className="record-actions">
             <button type="button" className="button" disabled={busy !== ""} onClick={() => void run(l, false)}>
-              {busy === l.key ? "Loading…" : l.replacesBrand && l.toReplace ? `Load and replace ${l.brand}` : `Load ${l.brand}`}
+              {busy === l.key
+                ? "Loading…"
+                : l.replacesBrand && l.toReplace
+                  ? `Load and replace ${l.brand}`
+                  : l.present >= l.products
+                    ? `Update ${l.brand} prices`
+                    : `Load ${l.brand}`}
             </button>
           </div>
         </div>

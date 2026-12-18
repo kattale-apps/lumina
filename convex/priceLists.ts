@@ -17,8 +17,80 @@ import { SUMRY } from "./lib/priceLists/sumry";
 import { LUXWATT } from "./lib/priceLists/luxwatt";
 import { SAKO, type PriceList } from "./lib/priceLists/sako";
 import { TTNERGY } from "./lib/priceLists/ttnergy";
+import { DEYE } from "./lib/priceLists/deye";
+import { DYNESS } from "./lib/priceLists/dyness";
+import { GOODWE } from "./lib/priceLists/goodwe";
+import { toMinorUnits } from "./lib/money";
+import { currentCost } from "./lib/pricing";
 
-const LISTS: Record<string, PriceList> = { sako: SAKO, genixgreen: GENIXGREEN, luxwatt: LUXWATT, ttnergy: TTNERGY, lcstar: LCSTAR, sumry: SUMRY };
+const LISTS: Record<string, PriceList> = {
+  sako: SAKO,
+  genixgreen: GENIXGREEN,
+  luxwatt: LUXWATT,
+  ttnergy: TTNERGY,
+  lcstar: LCSTAR,
+  sumry: SUMRY,
+  deye: DEYE,
+  dyness: DYNESS,
+  goodwe: GOODWE
+};
+
+/** A model code for matching: "SUN-5K-SG06LP1-EU" and "sun 5k sg06lp1 eu" are one. */
+const modelKey = (s: string | undefined) => (s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/**
+ * For a list that matches by model: list SKU -> SKU of the brand's product already in the catalogue
+ * under another SKU (added by hand or by a brand manager) with the same model. A product matches on
+ * its model, or on a long model code inside its name or SKU; only one-to-one matches are used, so
+ * anything unclear is added as a new product rather than overwriting the wrong one.
+ */
+async function modelMatches(ctx: QueryCtx, tenantId: Id<"tenants">, list: PriceList) {
+  const out = new Map<string, string>();
+  if (!list.matchByModel) return out;
+  const products = (await ctx.db.query("products").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).collect()).filter(
+    (p) => !p.discontinued && sameBrand(p.brand, list.brand)
+  );
+  const inCatalogue = new Set(products.map((p) => p.sku));
+  const listSkus = new Set(list.items.map((i) => i.sku));
+  const keys = list.items.map((i) => modelKey(i.model));
+  const claimed = new Set<string>();
+  list.items.forEach((item, n) => {
+    if (inCatalogue.has(item.sku)) return;
+    const key = keys[n];
+    if (key.length < 4 || keys.filter((k) => k === key).length > 1) return;
+    // Longer model codes in the list that contain this one ("...-P" and "...-P (3Ph)") belong to them.
+    const longer = keys.filter((k) => k !== key && k.includes(key));
+    const free = products.filter((p) => !listSkus.has(p.sku) && !claimed.has(p.sku));
+    let found = free.filter((p) => modelKey(p.model) === key);
+    if (found.length === 0 && key.length >= 8) {
+      found = free.filter((p) => {
+        const text = `${modelKey(p.model)} ${modelKey(p.name)} ${modelKey(p.sku)}`;
+        return text.includes(key) && !longer.some((k) => text.includes(k));
+      });
+    }
+    if (found.length !== 1) return;
+    claimed.add(found[0].sku);
+    out.set(item.sku, found[0].sku);
+  });
+  return out;
+}
+
+/** The list with matched items carrying the catalogue product's SKU. */
+function withMatches(list: PriceList, matches: Map<string, string>): PriceList {
+  if (matches.size === 0) return list;
+  const sku = (s: string) => matches.get(s) ?? s;
+  return { ...list, items: list.items.map((i) => ({ ...i, sku: sku(i.sku) })), images: list.images.map((m) => ({ ...m, sku: sku(m.sku) })) };
+}
+
+export const modelMatchesFor = internalQuery({
+  args: { tenantId: v.id("tenants"), key: v.string() },
+  handler: async (ctx, args) => {
+    await requireTenantMembership(ctx, args.tenantId, ["super_admin"]);
+    const list = LISTS[args.key];
+    if (!list) throw new ConvexError("Unknown price list.");
+    return [...(await modelMatches(ctx, args.tenantId, list))];
+  }
+});
 
 // The app's own sites, where the bundled photos are served from.
 const SITE = /^https:\/\/([a-z0-9-]+\.)*(solarswitchapp\.com|vercel\.app)$|^http:\/\/localhost(:\d+)?$/;
@@ -26,9 +98,18 @@ const SITE = /^https:\/\/([a-z0-9-]+\.)*(solarswitchapp\.com|vercel\.app)$|^http
 export const bundled = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    await requireTenantMembership(ctx, args.tenantId, ["super_admin"]);
+    const { tenant } = await requireTenantMembership(ctx, args.tenantId, ["super_admin"]);
+    const memberships = await ctx.db.query("memberships").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).collect();
     const out = [];
-    for (const [key, list] of Object.entries(LISTS)) {
+    for (const [key, original] of Object.entries(LISTS)) {
+      const matches = await modelMatches(ctx, args.tenantId, original);
+      const list = withMatches(original, matches);
+      const brandManagers = memberships.filter(
+        (m) => m.status === "active" && m.role === "brand_manager" && (m.allowedBrands ?? []).some((b) => sameBrand(b, list.brand) || brandCovered([b], list.brand))
+      );
+      // For a list whose prices replace what is there: products in the catalogue whose company cost
+      // or brand manager's price is not the list's yet.
+      let pricesToUpdate = 0;
       let present = 0;
       const bySku = new Map<string, Id<"products">>();
       for (const item of list.items) {
@@ -39,6 +120,20 @@ export const bundled = query({
         if (found) {
           present++;
           bySku.set(item.sku, found._id);
+          if (list.updatesDistribution && item.cost !== undefined && !found.discontinued) {
+            const amountMinor = toMinorUnits(item.cost, tenant.defaultCurrency);
+            const cost = await currentCost(ctx, found._id);
+            let outdated = !cost || cost.amountMinor !== amountMinor || cost.currency !== tenant.defaultCurrency;
+            for (const m of brandManagers) {
+              if (outdated) break;
+              const theirs = await ctx.db
+                .query("supplierCosts")
+                .withIndex("by_product_supplier", (q) => q.eq("productId", found._id).eq("supplierUserId", m.userId))
+                .unique();
+              outdated = !theirs || theirs.amountMinor !== amountMinor || theirs.currency !== tenant.defaultCurrency;
+            }
+            if (outdated) pricesToUpdate++;
+          }
         }
       }
       // Photos in the list that a product already in the catalogue does not have yet.
@@ -63,9 +158,7 @@ export const bundled = query({
         for (const p of await ctx.db.query("products").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).collect()) {
           if (list.replacesBrand && !skus.has(p.sku) && !p.discontinued && sameBrand(p.brand, list.brand)) toReplace++;
         }
-        managers = (await ctx.db.query("memberships").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).collect()).filter(
-          (m) => m.status === "active" && m.role === "brand_manager" && (m.allowedBrands ?? []).some((b) => sameBrand(b, list.brand) || brandCovered([b], list.brand))
-        ).length;
+        managers = brandManagers.length;
       }
       out.push({
         key,
@@ -78,7 +171,12 @@ export const bundled = query({
         replacesBrand: Boolean(list.replacesBrand),
         distribution: Boolean(list.replacesBrand || list.distribution),
         toReplace,
-        managers
+        managers,
+        hasLogo: Boolean(list.logo),
+        updatesDistribution: Boolean(list.updatesDistribution),
+        // Brand products already in the shop under their own SKU that this list updates.
+        matched: matches.size,
+        pricesToUpdate
       });
     }
     return out;
@@ -103,7 +201,8 @@ export const loadBundled = action({
   ): Promise<{ created: number; updated: number; costsSet: number; photos: number; logo: boolean; discontinued: number; distribution: number }> => {
     const slug: string = await ctx.runQuery(internal.priceLists.companySlug, { tenantId: args.tenantId });
     if (!(args.key in LISTS)) throw new ConvexError("Unknown price list.");
-    const list = LISTS[args.key];
+    const matches: [string, string][] = await ctx.runQuery(internal.priceLists.modelMatchesFor, { tenantId: args.tenantId, key: args.key });
+    const list = withMatches(LISTS[args.key], new Map(matches));
     const origin = args.origin.replace(/\/+$/, "");
     if (!SITE.test(origin)) throw new ConvexError("Open the app from its own address to load a price list.");
 
@@ -121,6 +220,7 @@ export const loadBundled = action({
             tenantSlug: slug,
             brand: list.brand,
             replace: Boolean(list.replacesBrand),
+            overwrite: Boolean(list.updatesDistribution),
             items: list.items.map((i) => ({ sku: i.sku, cost: i.cost }))
           })
         : { discontinued: 0, distribution: 0 };
@@ -139,8 +239,8 @@ export const loadBundled = action({
       : { attached: 0 };
 
     let logo = false;
-    const res = await fetch(`${origin}/price-lists/${list.key}/${list.logo}`);
-    if (res.ok) {
+    const res = list.logo ? await fetch(`${origin}/price-lists/${list.key}/${list.logo}`) : null;
+    if (res?.ok) {
       const blob = await res.blob();
       if (blob.type.startsWith("image/")) {
         const storageId = await ctx.storage.store(blob);
