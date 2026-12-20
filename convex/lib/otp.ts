@@ -55,9 +55,17 @@ export function smsReady(env: Record<string, string | undefined> = process.env) 
 
 type Fetch = typeof fetch;
 type Env = Record<string, string | undefined>;
-export type OtpPurpose = "signup" | "reset" | "signin";
+export type OtpPurpose = "signup" | "reset" | "signin" | "withdrawal";
 
 function wording(purpose: OtpPurpose, code: string) {
+  if (purpose === "withdrawal") {
+    return {
+      subject: `${code} confirms your Solar Switch withdrawal`,
+      lead: "Your Solar Switch withdrawal confirmation code is:",
+      use: "Type it in your wallet in the app to confirm the withdrawal you asked for. If you did not ask to withdraw, do not use it and contact customer care.",
+      sms: `Your Solar Switch withdrawal code is ${code}. Type it in your wallet to confirm. Valid ${OTP_MINUTES} minutes. Never share it; if you did not ask to withdraw, call customer care.`
+    };
+  }
   if (purpose === "signin") {
     return {
       subject: `${code} is your Solar Switch sign-in code`,
@@ -90,7 +98,7 @@ export async function sendOtp(
   const id = normaliseLoginId(identifier);
   if (!id) throw new ConvexError(SENDING_NOT_SET_UP);
   if (env.OTP_LOG_CODES === "true") {
-    console.log(`${purpose === "reset" ? "Reset" : "Sign-up"} code for ${id.value}: ${code}`);
+    console.log(`${purpose === "reset" ? "Reset" : purpose === "withdrawal" ? "Withdrawal" : "Sign-up"} code for ${id.value}: ${code}`);
     return;
   }
   if (id.kind === "email") await sendEmail(id.value, code, purpose, env, fetcher);

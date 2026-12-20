@@ -16,9 +16,11 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
-import { requireTenantMembership } from "./lib/auth";
+import { APP_ROLES, requireTenantMembership } from "./lib/auth";
 import {
   DEFAULT_SETTINGS,
+  DEFAULT_SPLIT,
+  DEFAULT_TERMS,
   effectiveForShop,
   validateSettings,
   validateShopInviteLimit,
@@ -76,6 +78,25 @@ export async function requireEnabledShop(ctx: Ctx, tenantId: Id<"tenants">, shop
   if (!membership || membership.status !== "active" || !row?.enabled) throw new ConvexError(NOT_FOUND);
   const settings = await loadSettings(ctx, tenantId);
   return { membership, row, settings, rates: effectiveForShop(settings, row) };
+}
+
+/**
+ * Every new financier starts on the standard agreement: 50/50 of each unit's margin between the
+ * financier and the shop, with the standard terms. The shop owner can send a changed version for
+ * them to accept.
+ */
+export async function ensureDefaultAgreement(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  shopUserId: Id<"userProfiles">,
+  financierUserId: Id<"userProfiles">,
+  createdBy: string
+) {
+  const existing = await ctx.db.query("financingAgreements").withIndex("by_financier_version", (q) => q.eq("financierUserId", financierUserId)).first();
+  if (existing) return existing._id;
+  return await ctx.db.insert("financingAgreements", {
+    tenantId, shopUserId, financierUserId, version: 1, split: DEFAULT_SPLIT, termsText: DEFAULT_TERMS, createdAt: Date.now(), createdBy
+  });
 }
 
 /** The caller must be a finance agent of this company (the super admin set the flag on them). */
@@ -306,7 +327,7 @@ export const setFinanceAgent = mutation({
 export const myAccess = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    const { membership, profile } = await requireTenantMembership(ctx, args.tenantId);
+    const { membership, profile } = await requireTenantMembership(ctx, args.tenantId, APP_ROLES);
     let shopEnabled = false;
     if (membership.role === "reseller") shopEnabled = Boolean((await shopRow(ctx, args.tenantId, profile._id))?.enabled);
     return {

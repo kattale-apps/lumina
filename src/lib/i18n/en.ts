@@ -181,6 +181,7 @@ export const en = {
   "customer.tabPowerCheck": "Energy check",
   "customer.tabUpgradeCheck": "Check my system",
   "customer.tabProfile": "My profile",
+  "customer.tabWallet": "My wallet",
   "customer.newCount": "{count} new",
   "profilePrompt.title": "Set up your profile",
   "profilePrompt.hint": "Add your photo and full name. Your photo also goes on your Academy certificate.",

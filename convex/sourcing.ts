@@ -13,8 +13,8 @@
  *    other resellers (convex/shop.ts orderOptions).
  */
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
 import { inScope } from "./lib/brands";
@@ -26,6 +26,8 @@ import { requireText } from "./lib/validation";
 import { nextOrderNumber, orderNumber } from "./shop";
 import { hiddenShopBrands, shownInShop } from "./shopBrands";
 import { offerBook } from "./suppliers";
+import { startFullPaymentForOrder } from "./payments";
+import { payFromWallet } from "./wallets";
 
 export const DEFAULT_SOURCE_MARGIN = 5;
 const MAX_LINES = 50;
@@ -108,78 +110,110 @@ export const catalogue = query({
   }
 });
 
-/** A reseller orders at the source price. The order waits for payment before it is fulfilled. */
+/**
+ * A Sourcing shop order at the source price, paid 100% at checkout (a payment plan when a
+ * "pay in full" option is switched on; otherwise a finance agent or the super admin marks it
+ * received) or straight from the buyer's wallet. Also used for Stock Finance purchases, whose units
+ * are delivered to Solar Switch's warehouse (convex/stockFinance.ts).
+ */
+export async function placeSourceOrder(
+  ctx: MutationCtx,
+  o: {
+    tenant: Doc<"tenants">;
+    buyer: Doc<"userProfiles">;
+    resellerUserId: Id<"userProfiles">;
+    items: { productId: Id<"products">; quantity: number }[];
+    deliveryLocation: string;
+    note?: string;
+    pay: "checkout" | "wallet";
+  }
+) {
+  const { tenant, buyer } = o;
+  if (o.items.length === 0) throw new ConvexError("Add at least one product to your order.");
+  if (o.items.length > MAX_LINES) throw new ConvexError(`An order can have at most ${MAX_LINES} products.`);
+  const deliveryLocation = requireText(o.deliveryLocation, "Delivery location", 200);
+  const note = o.note?.trim() ? requireText(o.note, "Note", 500) : undefined;
+  const percent = sourceMarginOf(tenant);
+  const distributionPrice = await distributionPrices(ctx, tenant);
+  const hidden = await hiddenShopBrands(ctx, tenant._id);
+  const seen = new Set<string>();
+  const lines = [];
+  let total = 0;
+  for (const item of o.items) {
+    if (seen.has(item.productId)) throw new ConvexError("A product is listed twice.");
+    seen.add(item.productId);
+    if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > MAX_QUANTITY) {
+      throw new ConvexError(`Quantity must be a whole number from 1 to ${MAX_QUANTITY.toLocaleString("en-US")}.`);
+    }
+    const product = await ctx.db.get(item.productId);
+    if (!product || product.tenantId !== tenant._id || product.status !== "active" || product.discontinued || !shownInShop(hidden, product)) {
+      throw new ConvexError("One of the products is no longer available.");
+    }
+    const distribution = await distributionPrice(product);
+    if (distribution === null) throw new ConvexError(`${product.name} has no source price yet.`);
+    const unit = withSourceMargin(distribution, percent);
+    total += unit * item.quantity;
+    lines.push({
+      productId: product._id,
+      name: product.name,
+      brand: product.brand,
+      model: product.model,
+      sku: product.sku,
+      quantity: item.quantity,
+      unitPriceMinor: unit
+    });
+  }
+  const now = Date.now();
+  const number = await nextOrderNumber(ctx, tenant._id);
+  const orderId = await ctx.db.insert("shopOrders", {
+    tenantId: tenant._id,
+    placedByUserId: buyer._id,
+    customerName: buyer.displayName || buyer.email || "Reseller",
+    customerPhone: buyer.phone ?? "",
+    deliveryLocation,
+    note,
+    currency: tenant.defaultCurrency,
+    items: lines,
+    totalMinor: total,
+    status: "new",
+    number,
+    kind: "source",
+    resellerUserId: o.resellerUserId,
+    payment: { status: "awaiting" },
+    createdAt: now,
+    updatedAt: now
+  });
+  let plan: Awaited<ReturnType<typeof startFullPaymentForOrder>> = null;
+  if (o.pay === "wallet") {
+    await payFromWallet(ctx, tenant, buyer._id, total, { kind: "source_order", refTable: "shopOrders", refId: orderId, note: `Order ${number}` });
+    await ctx.db.patch(orderId, { payment: { status: "paid", paidAt: now, paidBy: "wallet", reference: "Paid from wallet" } });
+  } else {
+    plan = await startFullPaymentForOrder(ctx, orderId);
+  }
+  await recordAudit(ctx, buyer, {
+    tenantId: tenant._id,
+    action: "sourceOrder.placed",
+    entityType: "shopOrders",
+    entityId: orderId,
+    summary: `${buyer.displayName || buyer.email || "A reseller"} placed source order ${number} for ${formatMinorUnits(total, tenant.defaultCurrency)}${o.pay === "wallet" ? ", paid from their wallet" : ""}.`
+  });
+  return { orderId, number, totalMinor: total, paidFromWallet: o.pay === "wallet", plan: plan ? { planId: plan.planId, accessKey: plan.accessKey } : null };
+}
+
+/** A reseller orders at the source price: 100% at checkout, or from their wallet. */
 export const placeOrder = mutation({
   args: {
     tenantId: v.id("tenants"),
     items: v.array(v.object({ productId: v.id("products"), quantity: v.number() })),
     deliveryLocation: v.string(),
-    note: v.optional(v.string())
+    note: v.optional(v.string()),
+    pay: v.optional(v.union(v.literal("checkout"), v.literal("wallet")))
   },
   handler: async (ctx, args) => {
     const { tenant, profile } = await requireTenantMembership(ctx, args.tenantId, ["reseller"]);
-    if (args.items.length === 0) throw new ConvexError("Add at least one product to your order.");
-    if (args.items.length > MAX_LINES) throw new ConvexError(`An order can have at most ${MAX_LINES} products.`);
-    const deliveryLocation = requireText(args.deliveryLocation, "Delivery location", 200);
-    const note = args.note?.trim() ? requireText(args.note, "Note", 500) : undefined;
-    const percent = sourceMarginOf(tenant);
-    const distributionPrice = await distributionPrices(ctx, tenant);
-    const hidden = await hiddenShopBrands(ctx, tenant._id);
-    const seen = new Set<string>();
-    const lines = [];
-    let total = 0;
-    for (const item of args.items) {
-      if (seen.has(item.productId)) throw new ConvexError("A product is listed twice.");
-      seen.add(item.productId);
-      if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > MAX_QUANTITY) {
-        throw new ConvexError(`Quantity must be a whole number from 1 to ${MAX_QUANTITY.toLocaleString("en-US")}.`);
-      }
-      const product = await ctx.db.get(item.productId);
-      if (!product || product.tenantId !== tenant._id || product.status !== "active" || product.discontinued || !shownInShop(hidden, product)) {
-        throw new ConvexError("One of the products is no longer available.");
-      }
-      const distribution = await distributionPrice(product);
-      if (distribution === null) throw new ConvexError(`${product.name} has no source price yet.`);
-      const unit = withSourceMargin(distribution, percent);
-      total += unit * item.quantity;
-      lines.push({
-        productId: product._id,
-        name: product.name,
-        brand: product.brand,
-        model: product.model,
-        sku: product.sku,
-        quantity: item.quantity,
-        unitPriceMinor: unit
-      });
-    }
-    const now = Date.now();
-    const number = await nextOrderNumber(ctx, tenant._id);
-    const orderId = await ctx.db.insert("shopOrders", {
-      tenantId: tenant._id,
-      placedByUserId: profile._id,
-      customerName: profile.displayName || profile.email || "Reseller",
-      customerPhone: profile.phone ?? "",
-      deliveryLocation,
-      note,
-      currency: tenant.defaultCurrency,
-      items: lines,
-      totalMinor: total,
-      status: "new",
-      number,
-      kind: "source",
-      resellerUserId: profile._id,
-      payment: { status: "awaiting" },
-      createdAt: now,
-      updatedAt: now
+    return await placeSourceOrder(ctx, {
+      tenant, buyer: profile, resellerUserId: profile._id, items: args.items, deliveryLocation: args.deliveryLocation, note: args.note, pay: args.pay ?? "checkout"
     });
-    await recordAudit(ctx, profile, {
-      tenantId: tenant._id,
-      action: "sourceOrder.placed",
-      entityType: "shopOrders",
-      entityId: orderId,
-      summary: `${profile.displayName || profile.email || "A reseller"} placed source order ${number} for ${formatMinorUnits(total, tenant.defaultCurrency)}.`
-    });
-    return { orderId, number, totalMinor: total };
   }
 });
 
@@ -222,9 +256,12 @@ export const myOrders = query({
 export const setPaid = mutation({
   args: { tenantId: v.id("tenants"), orderId: v.id("shopOrders"), paid: v.boolean(), reference: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { profile } = await requireTenantMembership(ctx, args.tenantId, ["super_admin"]);
+    // The super admin, or a finance agent (convex/stockFinanceAdmin.ts), records the payment.
+    const { profile, membership } = await requireTenantMembership(ctx, args.tenantId);
+    if (membership.role !== "super_admin" && !membership.financeAgent) throw new ConvexError("Only the super admin or a finance agent can record payments.");
     const order = await ctx.db.get(args.orderId);
     if (!order || order.tenantId !== args.tenantId || order.kind !== "source") throw new ConvexError("Source order not found.");
+    if (!args.paid && order.payment?.paidBy === "wallet") throw new ConvexError("This order was paid from a wallet.");
     const reference = args.reference?.trim() ? requireText(args.reference, "Payment reference", 80) : undefined;
     if (!args.paid && order.items.some((i) => i.source || i.handlerUserId)) {
       throw new ConvexError("Items of this order are already assigned. Take them back first.");

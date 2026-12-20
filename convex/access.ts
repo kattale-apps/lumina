@@ -13,6 +13,7 @@ import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
 import { normaliseLoginId } from "./lib/identifier";
 import { smsReady } from "./lib/otp";
+import { ensureDefaultAgreement } from "./stockFinanceAdmin";
 
 export const SIGN_UP_CLOSED =
   "Creating an account is for staff only for now. If you work with us, ask your administrator to invite this email address. Customers can use everything without an account.";
@@ -65,6 +66,10 @@ export async function acceptInvites(ctx: MutationCtx, profile: Doc<"userProfiles
         createdAt: Date.now(),
         createdBy: invite.createdBy
       });
+      // A stock financier starts on the standard 50/50 agreement with the shop that invited them.
+      if (invite.role === "stock_financier" && invite.managerUserId) {
+        await ensureDefaultAgreement(ctx, invite.tenantId, invite.managerUserId, profile._id, invite.createdBy);
+      }
     }
     await ctx.db.patch(invite._id, { acceptedAt: Date.now() });
   }

@@ -103,6 +103,10 @@ export async function requireTenantMembership(
   if (allowedRoles && !allowedRoles.includes(membership.role)) {
     throw new AuthorizationError("Your role does not permit this action.");
   }
+  // Stock financiers are not staff: every function refuses them unless it names their role.
+  if (membership.role === "stock_financier" && !allowedRoles?.includes("stock_financier")) {
+    throw new AuthorizationError("Your role does not permit this action.");
+  }
 
   const tenant = await ctx.db.get(tenantId);
   if (!tenant || tenant.status !== "active") {

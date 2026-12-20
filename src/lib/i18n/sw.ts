@@ -80,6 +80,7 @@ export const sw: Bundle = {
   "customer.tabShop": "Duka",
   "customer.tabPowerCheck": "Ukaguzi wa umeme",
   "customer.tabProfile": "Wasifu wangu",
+  "customer.tabWallet": "Pochi yangu",
   "customer.newCount": "{count} mapya",
   "profilePrompt.title": "Kamilisha wasifu wako",
   "profilePrompt.hint": "Weka picha yako na jina lako kamili. Picha yako pia huwekwa kwenye cheti chako cha Academy.",

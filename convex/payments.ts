@@ -184,6 +184,52 @@ export const startCheckout = mutation({
   }
 });
 
+/**
+ * Pay 100% at checkout for an order placed elsewhere (a Sourcing shop order, a Stock Finance
+ * purchase): a payment plan on the first switched-on "pay in full" option that needs no extra
+ * answers and takes this amount. Null when there is none: the order then waits for a finance agent
+ * or the super admin to mark the payment received, as before.
+ */
+export async function startFullPaymentForOrder(ctx: MutationCtx, orderId: Id<"shopOrders">) {
+  const order = await ctx.db.get(orderId);
+  if (!order) return null;
+  const options = (
+    await ctx.db.query("paymentOptions").withIndex("by_tenant_category", (q) => q.eq("tenantId", order.tenantId).eq("category", "full")).collect()
+  )
+    .filter((o) => usable(o) && fitsTotal(order.totalMinor, o) && !o.questions.some((q) => q.required) && connectorInfo(o.connector)?.kind !== "financier")
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const option = options[0];
+  if (!option) return null;
+  const now = Date.now();
+  const feeMinor = feeFor(order.totalMinor, option);
+  const planId = await ctx.db.insert("paymentPlans", {
+    tenantId: order.tenantId,
+    orderId,
+    optionId: option._id,
+    category: option.category,
+    connector: option.connector,
+    mode: option.mode,
+    optionName: option.name,
+    customerAccountId: order.customerAccountId,
+    currency: order.currency,
+    orderTotalMinor: order.totalMinor,
+    feeMinor,
+    amountMinor: order.totalMinor + feeMinor,
+    status: "awaiting_payment",
+    termsVersion: option.termsVersion,
+    termsText: option.terms,
+    termsAcceptedAt: now,
+    answers: [],
+    accessKey: randomKey(24),
+    createdAt: now,
+    updatedAt: now
+  });
+  await ctx.db.patch(orderId, { paymentPlanId: planId, payment: { status: "awaiting" }, updatedAt: now });
+  const plan = (await ctx.db.get(planId))!;
+  await openPayment(ctx, plan);
+  return { planId, accessKey: plan.accessKey, optionName: option.name, feeMinor };
+}
+
 /** A pending payment of what is still owed, for a gateway to take (sandbox: the test page). */
 async function openPayment(ctx: MutationCtx, plan: Doc<"paymentPlans">) {
   const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();

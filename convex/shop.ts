@@ -4,6 +4,7 @@ import { isPriorityProduct } from "./lib/priority";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
+import { syncOrder, syncOrderLine } from "./financedStock";
 import { contactRef, maskEmail, maskPhone } from "./lib/contacts";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
 import { brandKey, filterForViewer } from "./lib/brandAccess";
@@ -782,6 +783,8 @@ export const chooseSource = mutation({
       summary = `${line.sku} in ${orderNumber(order)} to come from ${offer.name}${cost}.`;
     }
     await ctx.db.patch(order._id, { items, updatedAt: Date.now() });
+    // Stock Finance units taken for this line follow its supplier (convex/financedStock.ts).
+    await syncOrderLine(ctx, order._id, args.productId);
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId, action: "shopOrder.source_chosen", entityType: "shopOrders", entityId: order._id, summary
     });
@@ -827,6 +830,7 @@ export const assignItems = mutation({
     });
     if (changed === 0) return { changed: 0 };
     await ctx.db.patch(order._id, { items, updatedAt: now });
+    await syncOrder(ctx, order._id);
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId,
       action: "shopOrder.items_assigned",
@@ -858,6 +862,8 @@ export const setItemProgress = mutation({
     const items = [...order.items];
     items[index] = { ...line, progress: args.progress ?? undefined, progressAt: args.progress ? Date.now() : undefined };
     await ctx.db.patch(order._id, { items, updatedAt: Date.now() });
+    // Ready takes the shop's oldest Stock Finance units for the line; delivered starts their return window.
+    await syncOrderLine(ctx, order._id, args.productId);
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId,
       action: "shopOrder.item_progress",
@@ -881,6 +887,8 @@ export const setOrderStatus = mutation({
     const order = await loadOrder(ctx, args.tenantId, args.orderId);
     if (order.status === args.status) return { ok: true };
     await ctx.db.patch(order._id, { status: args.status, updatedAt: Date.now() });
+    // Cancelling releases Stock Finance units taken for the order; restoring it takes them again.
+    await syncOrder(ctx, order._id);
     // A referred customer's confirmed order earns their referrer commission; undoing it reverses that.
     await orderStatusChanged(ctx, order, args.status);
     await recordAudit(ctx, profile, {

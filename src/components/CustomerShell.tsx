@@ -16,6 +16,7 @@ const TABS: { href: string; label: MessageKey }[] = [
   { href: "/my-orders", label: "customer.tabOrders" },
   { href: "/estimate", label: "customer.tabPowerCheck" },
   { href: "/estimate/upgrade", label: "customer.tabUpgradeCheck" },
+  { href: "/wallet", label: "customer.tabWallet" },
   { href: "/profile", label: "customer.tabProfile" }
 ];
 

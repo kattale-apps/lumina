@@ -330,6 +330,8 @@ export default defineSchema({
     // A finance agent (set only by the super admin): handles Stock Finance wallet withdrawals,
     // and marks top-ups and stock purchases received until payment providers are connected.
     financeAgent: v.optional(v.boolean()),
+    // A stock financier their shop has paused: they keep what they own but cannot buy more.
+    financierPaused: v.optional(v.boolean()),
     createdAt: v.number(),
     createdBy: v.string()
   })
@@ -1703,5 +1705,237 @@ export default defineSchema({
     reason: v.optional(v.string()),
     changedAt: v.number(),
     changedBy: v.string()
-  }).index("by_tenant_shop", ["tenantId", "shopUserId"])
+  }).index("by_tenant_shop", ["tenantId", "shopUserId"]),
+
+  // The terms between a shop and one of its financiers. Each change is a new version that the
+  // financier accepts; a purchase keeps the version in force when it was made.
+  financingAgreements: defineTable({
+    tenantId: v.id("tenants"),
+    shopUserId: v.id("userProfiles"),
+    financierUserId: v.id("userProfiles"),
+    version: v.number(),
+    split: v.union(
+      // The financier's share of each unit's margin (5000 = half).
+      v.object({ kind: v.literal("percent"), financierBps: v.number() }),
+      // A fixed amount per unit sold, never more than the margin.
+      v.object({ kind: v.literal("fixed"), financierMinor: v.number() })
+    ),
+    // Products the financier may buy; unset = any product the shop can source.
+    allowedProductIds: v.optional(v.array(v.id("products"))),
+    termsText: v.string(),
+    acceptedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    createdBy: v.string()
+  }).index("by_financier_version", ["financierUserId", "version"]),
+
+  // A purchase of stock for a shop: by one of its financiers, or by the shop owner, made through a
+  // Sourcing shop order delivered to Solar Switch's warehouse.
+  stockPurchases: defineTable({
+    tenantId: v.id("tenants"),
+    shopUserId: v.id("userProfiles"),
+    buyerUserId: v.id("userProfiles"),
+    buyerKind: v.union(v.literal("financier"), v.literal("shop")),
+    productId: v.id("products"),
+    productName: v.string(),
+    units: v.number(),
+    unitPriceMinor: v.number(),
+    currency: v.string(),
+    totalMinor: v.number(),
+    agreementId: v.optional(v.id("financingAgreements")),
+    reference: v.string(),
+    // The Sourcing shop order that buys the units from the supplier. Its payment is the purchase's
+    // payment: 100% at checkout, or from the buyer's wallet.
+    orderId: v.id("shopOrders"),
+    paidFrom: v.union(v.literal("checkout"), v.literal("wallet")),
+    createdAt: v.number()
+  })
+    .index("by_tenant_time", ["tenantId", "createdAt"])
+    .index("by_buyer_time", ["buyerUserId", "createdAt"])
+    .index("by_order", ["orderId"]),
+
+  // One row per physical unit bought through Stock Finance. Units leave the shop oldest first by
+  // receivedAt. A unit taken for an order line keeps the order until it is settled or released.
+  financedUnits: defineTable({
+    tenantId: v.id("tenants"),
+    shopUserId: v.id("userProfiles"),
+    productId: v.id("products"),
+    ownerUserId: v.id("userProfiles"),
+    ownerKind: v.union(v.literal("financier"), v.literal("shop")),
+    purchaseId: v.id("stockPurchases"),
+    agreementId: v.optional(v.id("financingAgreements")),
+    unitPriceMinor: v.number(),
+    currency: v.string(),
+    // The owner's lowest acceptable sale; a unit is skipped for any sale below it.
+    floorPriceMinor: v.number(),
+    serialNo: v.optional(v.string()),
+    warehouseId: v.optional(v.id("warehouses")),
+    receivedAt: v.optional(v.number()),
+    status: v.union(
+      v.literal("ordered"),
+      v.literal("in_stock"),
+      v.literal("dispatched"),
+      v.literal("delivered"),
+      v.literal("settled"),
+      v.literal("recall_requested"),
+      v.literal("recalled"),
+      v.literal("damaged"),
+      v.literal("cancelled")
+    ),
+    orderId: v.optional(v.id("shopOrders")),
+    saleAmountMinor: v.optional(v.number()),
+    dispatchedAt: v.optional(v.number()),
+    deliveredAt: v.optional(v.number()),
+    lastCountedAt: v.optional(v.number()),
+    recallRequestedAt: v.optional(v.number()),
+    closedAt: v.optional(v.number())
+  })
+    .index("by_shop_product_status", ["shopUserId", "productId", "status", "receivedAt"])
+    .index("by_owner", ["ownerUserId"])
+    .index("by_purchase", ["purchaseId"])
+    .index("by_order", ["orderId"])
+    .index("by_tenant_status", ["tenantId", "status"])
+    .index("by_tenant_serial", ["tenantId", "serialNo"])
+    .index("by_status_delivered", ["status", "deliveredAt"]),
+
+  // Photos of a financed unit, taken in the app: on arrival, at stock counts, at dispatch, at a
+  // recall handover and of any damage. Never deleted.
+  unitPhotos: defineTable({
+    tenantId: v.id("tenants"),
+    unitId: v.id("financedUnits"),
+    kind: v.union(v.literal("arrival"), v.literal("count"), v.literal("dispatch"), v.literal("recall"), v.literal("damage")),
+    storageId: v.id("_storage"),
+    note: v.optional(v.string()),
+    takenAt: v.number(),
+    takenBy: v.id("userProfiles"),
+    lat: v.optional(v.number()),
+    lng: v.optional(v.number())
+  }).index("by_unit", ["unitId", "takenAt"]),
+
+  // A financier's place on the cap ladder for one product in their shop.
+  financierCaps: defineTable({
+    tenantId: v.id("tenants"),
+    financierUserId: v.id("userProfiles"),
+    productId: v.id("products"),
+    level: v.number(),
+    levelSince: v.number(),
+    // Units paid out since reaching this level.
+    paidOutAtLevel: v.number(),
+    // The shop owner's own lower limit, if set.
+    ownerLimit: v.optional(v.number()),
+    frozen: v.boolean()
+  })
+    .index("by_financier_product", ["financierUserId", "productId"])
+    .index("by_tenant", ["tenantId"]),
+
+  // How one sold unit was settled: the fees, the margin and who got what. One per unit.
+  unitSettlements: defineTable({
+    tenantId: v.id("tenants"),
+    unitId: v.id("financedUnits"),
+    orderId: v.id("shopOrders"),
+    shopUserId: v.id("userProfiles"),
+    ownerUserId: v.id("userProfiles"),
+    saleMinor: v.number(),
+    serviceFeeMinor: v.number(),
+    warehousingFeeMinor: v.number(),
+    unitPriceMinor: v.number(),
+    marginMinor: v.number(),
+    cashbackMinor: v.number(),
+    ownerEarningsMinor: v.number(),
+    shopEarningsMinor: v.number(),
+    serviceFeeBps: v.number(),
+    warehousingFeeBps: v.number(),
+    split: v.optional(v.string()),
+    txnId: v.string(),
+    createdAt: v.number()
+  })
+    .index("by_unit", ["unitId"])
+    .index("by_tenant_time", ["tenantId", "createdAt"]),
+
+  // ---------------------------------------------------------------- wallets
+  // A wallet (kind "user", one per person) or the company's clearing account, which stands for the
+  // money held for wallets. Balances are never stored: they are summed from walletEntries.
+  walletAccounts: defineTable({
+    tenantId: v.id("tenants"),
+    kind: v.union(v.literal("user"), v.literal("clearing")),
+    ownerUserId: v.optional(v.id("userProfiles")),
+    currency: v.string(),
+    createdAt: v.number()
+  })
+    .index("by_tenant_kind_owner", ["tenantId", "kind", "ownerUserId"])
+    .index("by_owner", ["ownerUserId"]),
+
+  // Append-only. Every transaction (txnId) sums to zero; credits are positive.
+  walletEntries: defineTable({
+    tenantId: v.id("tenants"),
+    txnId: v.string(),
+    accountId: v.id("walletAccounts"),
+    amountMinor: v.number(),
+    bucket: v.union(v.literal("saved"), v.literal("cashback"), v.literal("earnings"), v.literal("company")),
+    kind: v.string(),
+    refTable: v.string(),
+    refId: v.string(),
+    note: v.optional(v.string()),
+    createdAt: v.number()
+  })
+    .index("by_account_time", ["accountId", "createdAt"])
+    .index("by_txn", ["txnId"]),
+
+  // Money paid into a wallet (any account has one). Until payment providers are connected a
+  // finance agent marks it received.
+  walletTopUps: defineTable({
+    tenantId: v.id("tenants"),
+    accountId: v.id("walletAccounts"),
+    ownerUserId: v.id("userProfiles"),
+    amountMinor: v.number(),
+    currency: v.string(),
+    reference: v.string(),
+    status: v.union(v.literal("awaiting"), v.literal("received"), v.literal("failed")),
+    providerReference: v.optional(v.string()),
+    note: v.optional(v.string()),
+    markedBy: v.optional(v.string()),
+    markedAt: v.optional(v.number()),
+    createdAt: v.number()
+  })
+    .index("by_tenant_status", ["tenantId", "status"])
+    .index("by_owner_time", ["ownerUserId", "createdAt"]),
+
+  // A withdrawal: requested in the app, reviewed by a finance agent, confirmed by its owner with a
+  // code sent to the email or phone they sign in with, then paid by the agent. The amount leaves the wallet at the request and returns if it is
+  // rejected or not confirmed in time.
+  walletWithdrawals: defineTable({
+    tenantId: v.id("tenants"),
+    accountId: v.id("walletAccounts"),
+    ownerUserId: v.id("userProfiles"),
+    amountMinor: v.number(),
+    currency: v.string(),
+    destination: v.string(),
+    reference: v.string(),
+    status: v.union(
+      v.literal("requested"),
+      v.literal("awaiting_confirmation"),
+      v.literal("confirmed"),
+      v.literal("paid"),
+      v.literal("rejected"),
+      v.literal("expired"),
+      v.literal("cancelled")
+    ),
+    expectedBy: v.number(),
+    txnId: v.string(),
+    agentUserId: v.optional(v.id("userProfiles")),
+    // A one-time code sent to the email or phone the owner signs in with; they type it in the app.
+    confirmCodeHash: v.optional(v.string()),
+    confirmCodeExpiresAt: v.optional(v.number()),
+    confirmAttempts: v.optional(v.number()),
+    confirmSentAt: v.optional(v.number()),
+    confirmSentTo: v.optional(v.string()),
+    confirmSendError: v.optional(v.string()),
+    confirmedAt: v.optional(v.number()),
+    paidAt: v.optional(v.number()),
+    paymentReference: v.optional(v.string()),
+    rejectReason: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number()
+  })
+    .index("by_tenant_status", ["tenantId", "status"])
+    .index("by_owner_time", ["ownerUserId", "createdAt"])
 });

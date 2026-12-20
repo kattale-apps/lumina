@@ -255,7 +255,7 @@ function FinanceAgents({ tenantId }: { tenantId: Id<"tenants"> }) {
     <section className="workspace-section">
       <h2>Finance agents</h2>
       <p className="muted">
-        Finance agents handle wallet withdrawals (they confirm each one with its owner by email and record the payment) and mark top-ups and stock purchases received until payment providers are connected.
+        Finance agents handle wallet withdrawals (they send a code to the email or phone the owner signs in with, then record the payment) and mark top-ups and stock purchases received until payment providers are connected.
       </p>
       <label htmlFor="fa-find">Find a staff member to add</label>
       <input id="fa-find" value={filter} placeholder="Name or email" onChange={(e) => setFilter(e.target.value)} />
@@ -291,16 +291,45 @@ function FinanceAgents({ tenantId }: { tenantId: Id<"tenants"> }) {
   );
 }
 
+/** Test tool for the dev site only: settles delivered units without waiting for the return window. */
+function DevSettle({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const settle = useMutation(api.financedStock.devSettleNow);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  return (
+    <section className="workspace-section">
+      <h2>Testing</h2>
+      <p className="muted">On the dev site, settle every delivered financed unit now instead of after the return window. It is refused unless STOCK_FINANCE_DEV_TOOLS=1 is set on the Convex deployment (never on production).</p>
+      <button
+        type="button"
+        className="button button-secondary"
+        onClick={async () => {
+          setMsg(null);
+          try {
+            const r = await settle({ tenantId });
+            setMsg({ ok: true, text: `${r.settled} unit(s) settled.` });
+          } catch (err) {
+            setMsg({ ok: false, text: errorMessage(err) });
+          }
+        }}
+      >
+        Settle delivered units now
+      </button>
+      {msg ? <p className={msg.ok ? "form-success" : "auth-message"} role="status">{msg.text}</p> : null}
+    </section>
+  );
+}
+
 function Body({ tenantId }: { tenantId: Id<"tenants"> }) {
   const answer = useQuery(api.stockFinanceAdmin.settings, { tenantId });
   return (
     <>
       <p className="muted">
-        Stock Finance lets a reseller shop's own friends buy stock that Solar Switch stores and the shop sells for them. Shop screens, wallets and warehouse screens arrive in the next work packages.
+        Stock Finance lets a reseller shop's own friends buy stock that Solar Switch stores and the shop sells for them. Switch it on shop by shop below.
       </p>
       <Shops tenantId={tenantId} />
       {answer ? <SettingsForm tenantId={tenantId} answer={answer} /> : <p className="muted">Loading settings…</p>}
       <FinanceAgents tenantId={tenantId} />
+      <DevSettle tenantId={tenantId} />
     </>
   );
 }

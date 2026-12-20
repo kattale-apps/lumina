@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -95,6 +96,9 @@ function MyOrders({ tenantId }: { tenantId: Id<"tenants"> }) {
 function SourcingShop({ tenantId }: { tenantId: Id<"tenants"> }) {
   const data = useQuery(api.sourcing.catalogue, { tenantId });
   const place = useMutation(api.sourcing.placeOrder);
+  const wallet = useQuery(api.wallets.myWallet, {});
+  const router = useRouter();
+  const [pay, setPay] = useState<"checkout" | "wallet">("checkout");
   const [search, setSearch] = useState("");
   const [brand, setBrand] = useState("");
   const [onlyPriced, setOnlyPriced] = useState(true);
@@ -215,11 +219,21 @@ function SourcingShop({ tenantId }: { tenantId: Id<"tenants"> }) {
                     tenantId,
                     items: lines.map((l) => ({ productId: l.item.id, quantity: l.quantity })),
                     deliveryLocation: location,
-                    note: note || undefined
+                    note: note || undefined,
+                    pay
                   });
                   setBasket({});
                   setNote("");
-                  setNotice({ ok: true, text: `Order ${r.number} placed for ${money(r.totalMinor, data.currency, data.exponent)}. Pay with MicroPay; we deliver once the payment is confirmed.` });
+                  if (r.plan) {
+                    router.push(`/pay/${r.plan.planId}?k=${r.plan.accessKey}`);
+                    return;
+                  }
+                  setNotice({
+                    ok: true,
+                    text: r.paidFromWallet
+                      ? `Order ${r.number} placed and paid from your wallet (${money(r.totalMinor, data.currency, data.exponent)}). We deliver it now.`
+                      : `Order ${r.number} placed for ${money(r.totalMinor, data.currency, data.exponent)}. Pay 100% to Solar Switch with reference ${r.number}; we deliver once a finance agent confirms it.`
+                  });
                 } catch (err) {
                   setNotice({ ok: false, text: errorMessage(err) });
                 } finally {
@@ -243,7 +257,15 @@ function SourcingShop({ tenantId }: { tenantId: Id<"tenants"> }) {
               <input id="source-location" required maxLength={200} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Gulu, Main Street shop" />
               <label htmlFor="source-note">Note (optional)</label>
               <input id="source-note" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-              <button className="button" type="submit" disabled={busy}>{busy ? "Placing…" : "Place source order"}</button>
+              <fieldset className="choice-row">
+                <legend>How to pay</legend>
+                <label><input type="radio" name="source-pay" checked={pay === "checkout"} onChange={() => setPay("checkout")} /> Pay 100% at checkout</label>
+                <label>
+                  <input type="radio" name="source-pay" checked={pay === "wallet"} disabled={!wallet || wallet.available < total} onChange={() => setPay("wallet")} /> Pay from my wallet
+                  {wallet ? <span className="muted"> ({money(wallet.available, data.currency, data.exponent)} available{wallet.available < total ? ", not enough" : ""})</span> : null}
+                </label>
+              </fieldset>
+              <button className="button" type="submit" disabled={busy}>{busy ? "Placing…" : pay === "wallet" ? "Pay from wallet and order" : "Order and pay 100%"}</button>
             </form>
           )}
           {notice ? <p className={notice.ok ? "form-success" : "auth-message"} role="status">{notice.text}</p> : null}

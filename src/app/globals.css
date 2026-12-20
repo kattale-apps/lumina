@@ -2561,3 +2561,12 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .pay-answers div { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: 8px; }
 .pay-answers dt { color: var(--muted); }
 .pay-answers dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Stock Finance */
+.sf-photos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sf-photos img, .sf-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.sf-thumb { width: 64px; height: 64px; }
+.sf-up { color: #157a3c; }
+.sf-down { color: #b3261e; }
+.sf-terms { white-space: pre-wrap; font: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 320px; overflow: auto; }
+.button-disabled { opacity: 0.5; pointer-events: none; }
