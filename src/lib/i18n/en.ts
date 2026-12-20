@@ -925,6 +925,8 @@ export const en = {
   "shop.finishHint": "Add your details so we can contact you about orders.",
   "shop.continue": "Continue",
   "shop.loading": "Loading the catalogue…",
+  "shop.notOpen": "The shop is not open yet",
+  "shop.notOpenHint": "Please check back soon, or contact us directly.",
   "shop.title": "Product catalogue",
   "shop.details": "Details, specs and warranty",
   "shop.specsAll": "Show all {count} specs",

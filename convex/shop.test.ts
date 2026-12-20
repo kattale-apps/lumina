@@ -43,7 +43,7 @@ describe("shop: the public storefront", () => {
     const { t, asOwner, asCustomer, productId, tenantId } = await setup();
     // Decided 2026-12-01: the shop is the brands' public storefront, prices included.
     expect(await t.query(api.shop.shopAccess, {})).toMatchObject({ public: true });
-    const cat = await t.query(api.shop.catalogue, {});
+    const cat = (await t.query(api.shop.catalogue, {}))!;
     expect(cat.products).toHaveLength(1);
     const details = await t.query(api.shop.catalogueDetails, { ids: [productId] });
     expect(details[0].priceMinor).toBe(125_000);
@@ -60,7 +60,7 @@ describe("shop: the public storefront", () => {
     // Products taken off sale disappear from the storefront.
     await asOwner.mutation(api.stock.setProductAvailability, { productId, forSale: false });
     expect(await t.query(api.shop.productPage, { productId })).toBeNull();
-    expect((await t.query(api.shop.catalogue, {})).products).toHaveLength(0);
+    expect((await t.query(api.shop.catalogue, {}))!.products).toHaveLength(0);
     void tenantId;
   });
 
@@ -73,11 +73,11 @@ describe("shop: the public storefront", () => {
     });
     await asOwner.mutation(api.stock.setSellingPrice, { productId: deye, price: 200_000 });
     // Every brand is shown until the super admin takes one out.
-    expect((await t.query(api.shop.catalogue, {})).products.map((p) => p.brand).sort()).toEqual(["B", "Deye"]);
+    expect((await t.query(api.shop.catalogue, {}))!.products.map((p) => p.brand).sort()).toEqual(["B", "Deye"]);
 
     // Taking "deye" out hides "Deye" too: the same brand whatever the spelling.
     await asOwner.mutation(api.shopBrands.setBrandInShop, { tenantId, brand: " deye ", shown: false });
-    expect((await t.query(api.shop.catalogue, {})).products.map((p) => p.brand)).toEqual(["B"]);
+    expect((await t.query(api.shop.catalogue, {}))!.products.map((p) => p.brand)).toEqual(["B"]);
     expect(await t.query(api.shop.productPage, { productId: deye })).toBeNull();
     expect(await t.query(api.shop.catalogueDetails, { ids: [deye, productId] })).toHaveLength(1);
     await expect(t.mutation(api.shop.placeOrder, {
@@ -95,7 +95,7 @@ describe("shop: the public storefront", () => {
     // Putting it back shows it again; repeating a choice changes nothing.
     expect(await asOwner.mutation(api.shopBrands.setBrandInShop, { tenantId, brand: "Deye", shown: true })).toEqual({ changed: true });
     expect(await asOwner.mutation(api.shopBrands.setBrandInShop, { tenantId, brand: "Deye", shown: true })).toEqual({ changed: false });
-    expect((await t.query(api.shop.catalogue, {})).products).toHaveLength(2);
+    expect((await t.query(api.shop.catalogue, {}))!.products).toHaveLength(2);
     expect(await t.query(api.shop.productPage, { productId: deye })).not.toBeNull();
   });
 

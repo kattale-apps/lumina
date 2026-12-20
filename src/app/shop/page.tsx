@@ -322,6 +322,14 @@ function Shop() {
       </>
     );
 
+  if (data === null)
+    return (
+      <>
+        <h1>{t("shop.notOpen")}</h1>
+        <p className="muted">{t("shop.notOpenHint")}</p>
+      </>
+    );
+
   const byId = new Map(data.products.map((p) => [p.id as string, p]));
   const lines = Object.entries(cart)
     .map(([id, qty]) => ({ id, qty, p: byId.get(id), d: known[id] }))

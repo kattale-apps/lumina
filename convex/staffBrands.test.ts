@@ -110,7 +110,7 @@ describe("brands managers and agents can see", () => {
     await c.asOwner.mutation(api.estimator.updateEstimatorSettings, { tenantId: c.tenantId, enabled: true, tariffPerKwh: 800 });
     const setup2 = await c.mgr.query(api.salesDocuments.formSetup, { tenantId: c.tenantId });
     expect(setup2.products.map((p: { sku: string }) => p.sku)).toEqual(["FEL-1"]);
-    const shop = await c.agent.query(api.shop.catalogue, {});
+    const shop = (await c.agent.query(api.shop.catalogue, {}))!;
     expect(shop.products.map((p: { brand: string }) => p.brand)).toEqual(["Felicity"]);
   });
 });

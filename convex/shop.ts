@@ -154,7 +154,8 @@ export const catalogue = query({
   args: {},
   handler: async (ctx) => {
     const tenant = await openCompany(ctx);
-    if (!tenant) throw new ConvexError("The public shop is not open right now.");
+    // No company has the public shop switched on: the page says so instead of failing.
+    if (!tenant) return null;
     const products = await filterForViewer(ctx, tenant._id, await ctx.db
       .query("products")
       .withIndex("by_tenant", (q) => q.eq("tenantId", tenant._id))
