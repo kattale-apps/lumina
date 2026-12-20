@@ -22,6 +22,7 @@ export const ROLE_LABELS: Record<string, string> = {
   brand_manager: "Brand manager",
   distributor: "Distributor / supplier",
   reseller: "Reseller",
+  stock_financier: "Stock financier",
   inventory_admin: "Inventory & pricing administrator",
   sales_manager: "Sales manager",
   technician: "Technician",
@@ -33,12 +34,14 @@ export type Role =
   | "brand_manager"
   | "distributor"
   | "reseller"
+  | "stock_financier"
   | "inventory_admin"
   | "sales_manager"
   | "technician"
   | "sales_agent";
 
-export const ROLE_OPTIONS = Object.keys(ROLE_LABELS) as Role[];
+// Roles staff pages can give. Stock financiers are invited by their shop in Stock Finance instead.
+export const ROLE_OPTIONS = (Object.keys(ROLE_LABELS) as Role[]).filter((r) => r !== "stock_financier");
 
 /** Shows server-authored messages (ConvexError) and hides everything else. */
 export function errorMessage(error: unknown) {
@@ -141,6 +144,8 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     // The super admin sees every order; anyone can be given items of an order to handle.
     { group: "Sales", href: "/dashboard/orders", label: role === "super_admin" ? "Orders" : "My order items", show: role !== undefined },
     { group: "Sales", href: "/dashboard/payments", label: "Payments", show: role === "super_admin" },
+    // Stock Finance: the super admin switches it on per reseller shop and sets its rules.
+    { group: "Sales", href: "/dashboard/stock-finance-admin", label: "Stock Finance", show: role === "super_admin" },
     { group: "Sales", href: "/dashboard/issues", label: "Product problems", show: sales || role === "technician" },
     { group: "Sales", href: "/dashboard/invoices", label: "Invoices & receipts", show: role === "super_admin" || role === "sales_manager" || role === "sales_agent" },
     { group: "Sales", href: "/dashboard/record-book", label: "Sales record book", show: true },
@@ -170,7 +175,9 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     { group: "Team", href: "/dashboard/translations", label: "Translations", show: role === "super_admin" },
     { group: "Team", href: "/dashboard/settings", label: "Settings", show: role === "super_admin" }
   ];
-  const visible = links.filter((link) => link.show);
+  // A stock financier sees only their own Stock Finance pages, never staff pages (their screens
+  // arrive in a later work package; until then only Home).
+  const visible = links.filter((link) => link.show && (role !== "stock_financier" || link.href === "/dashboard"));
   const groups = [...new Set(visible.map((link) => link.group))];
   const totalUnread = Object.values(unread).reduce((a, b) => a + b, 0);
   // The page you are on, including pages under it (a request opened from Quote requests).

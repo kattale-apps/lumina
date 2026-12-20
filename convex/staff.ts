@@ -22,6 +22,9 @@ import { hiddenShopBrands } from "./shopBrands";
 
 type Ctx = QueryCtx | MutationCtx;
 
+/** Stock financiers are invited by their reseller shop in Stock Finance, not from the staff pages. */
+export const FINANCIERS_BY_SHOP = "Stock financiers are added by their shop in Stock Finance, not here.";
+
 /**
  * Who sees the staff list: the super admin (everyone), or a brand manager (their own team, to
  * look at only: the sales managers, sales agents and technicians the super admin assigned to
@@ -170,6 +173,7 @@ export const grantAccess = mutation({
   },
   handler: async (ctx, args) => {
     const { profile: actor } = await requireSuperAdmin(ctx, args.tenantId);
+    if (args.role === "stock_financier") throw new ConvexError(FINANCIERS_BY_SHOP);
 
     const email = normaliseEmail(args.email);
     if (!email) throw new ConvexError("Email is required.");
@@ -260,6 +264,8 @@ export const changeRole = mutation({
   handler: async (ctx, args) => {
     const { actor, target, targetLabel } = await loadManageableMembership(ctx, args.membershipId);
     if (target.role === args.role) return { changed: false };
+    // Stock financiers belong to one shop and are managed there (Stock Finance), never as staff.
+    if (args.role === "stock_financier" || target.role === "stock_financier") throw new ConvexError(FINANCIERS_BY_SHOP);
 
     // Keep the manager only where the new role may report to them. In a brand team, people who
     // can no longer report to their sales manager move up to the brand manager.

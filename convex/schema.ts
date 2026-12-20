@@ -26,6 +26,10 @@ export const appRole = v.union(
   // super admin can assign orders to) and also buys from the app at the source price in the
   // Sourcing shop (convex/sourcing.ts). Their cost never sets the public shop price.
   v.literal("reseller"),
+  // A stock financier: a friend of one reseller shop who buys stock that the shop sells for them
+  // (Stock Finance, convex/stockFinanceAdmin.ts). Only the shop invites them; they see only their
+  // own shop and units, never staff pages.
+  v.literal("stock_financier"),
   v.literal("inventory_admin"),
   v.literal("sales_manager"),
   v.literal("technician"),
@@ -323,6 +327,9 @@ export default defineSchema({
     allowedBrands: v.optional(v.array(v.string())),
     // Sales staff in a brand team whom their brand manager lets edit their brands' products.
     canEditCatalogue: v.optional(v.boolean()),
+    // A finance agent (set only by the super admin): handles Stock Finance wallet withdrawals,
+    // and marks top-ups and stock purchases received until payment providers are connected.
+    financeAgent: v.optional(v.boolean()),
     createdAt: v.number(),
     createdBy: v.string()
   })
@@ -1661,5 +1668,40 @@ export default defineSchema({
   })
     .index("by_plan_time", ["planId", "createdAt"])
     .index("by_tenant_time", ["tenantId", "createdAt"])
-    .index("by_reference", ["reference"])
+    .index("by_reference", ["reference"]),
+
+  // ---------------------------------------------------------------- Stock Finance
+  // Company-wide Stock Finance settings, edited only by the super admin. No row: the defaults in
+  // convex/lib/stockFinance.ts apply. Rates are basis points (100 = 1%).
+  stockFinanceSettings: defineTable({
+    tenantId: v.id("tenants"),
+    startingCap: v.number(),
+    maxCap: v.number(),
+    daysPerLevel: v.number(),
+    serviceFeeBps: v.number(),
+    warehousingFeeBps: v.number(),
+    inviteLimit: v.number(),
+    returnWindowDays: v.number(),
+    recallNoticeHours: v.number(),
+    minTopUpMinor: v.number(),
+    // Unset: no limit on unspent top-ups in a wallet.
+    topUpCapMinor: v.optional(v.number()),
+    withdrawalWorkingDays: v.number(),
+    updatedAt: v.number(),
+    updatedBy: v.string()
+  }).index("by_tenant", ["tenantId"]),
+
+  // Stock Finance per reseller shop. Off unless the super admin switched it on: a shop with no row,
+  // or enabled false, sees nothing of it. Fee rates and invite limit can differ for one shop.
+  stockFinanceShops: defineTable({
+    tenantId: v.id("tenants"),
+    shopUserId: v.id("userProfiles"),
+    enabled: v.boolean(),
+    serviceFeeBps: v.optional(v.number()),
+    warehousingFeeBps: v.optional(v.number()),
+    inviteLimit: v.optional(v.number()),
+    reason: v.optional(v.string()),
+    changedAt: v.number(),
+    changedBy: v.string()
+  }).index("by_tenant_shop", ["tenantId", "shopUserId"])
 });

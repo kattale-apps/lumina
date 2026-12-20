@@ -8,6 +8,7 @@ export const APP_ROLES = [
   "brand_manager",
   "distributor",
   "reseller",
+  "stock_financier",
   "inventory_admin",
   "sales_manager",
   "technician",
