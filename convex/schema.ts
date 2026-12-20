@@ -236,6 +236,20 @@ export const academyQuestion = v.object({
 export default defineSchema({
   ...authTables,
 
+  // Two-step sign-in (data protection impact assessment, action 7): a super admin's or brand
+  // manager's session works only after a one-time code sent to their login is confirmed.
+  twoStepChecks: defineTable({
+    sessionId: v.id("authSessions"),
+    userId: v.id("userProfiles"),
+    login: v.string(),
+    // SHA-256 of the code with the session id; the code itself is never stored.
+    codeHash: v.optional(v.string()),
+    expiresAt: v.optional(v.number()),
+    attempts: v.number(),
+    verifiedAt: v.optional(v.number()),
+    createdAt: v.number()
+  }).index("by_session", ["sessionId"]),
+
   tenants: defineTable({
     name: v.string(),
     slug: v.string(),

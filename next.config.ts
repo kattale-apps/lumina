@@ -26,6 +26,17 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // Basic protection on every page: HTTPS only, no MIME sniffing, no framing by other sites,
+        // and only the site's address (not the full page address) is passed on to other sites.
+        source: "/:path*",
+        headers: [
+          { key: "Strict-Transport-Security", value: "max-age=63072000" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }
+        ]
+      },
+      {
         // A stale worker would keep serving old pages, so the browser must always re-check it.
         source: "/sw.js",
         headers: [

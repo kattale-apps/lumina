@@ -11,6 +11,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { AppUpdateNeeded, savePdf } from "../../../lib/savePdf";
 import { CompanyPage, ConfiguredOnly, ROLE_LABELS } from "../workspace";
 import { DraftNotice, LanguagePicker, Rich, useLanguage, useT } from "@/lib/i18n";
+import { LogoLoader } from "@/components/LogoLoader";
 
 function Certificate({ tenantId }: { tenantId: Id<"tenants"> }) {
   const { t, lang } = useLanguage();
@@ -124,7 +125,7 @@ function ReferralLink({ tenantId }: { tenantId: Id<"tenants"> }) {
 function Course({ tenantId }: { tenantId: Id<"tenants"> }) {
   const { t, lang } = useLanguage();
   const data = useQuery(api.academy.overview, { tenantId, lang });
-  if (!data) return <p className="muted">{t("academy.loading")}</p>;
+  if (!data) return <LogoLoader message={t("academy.loading")} />;
   const next = data.modules.find((m) => !m.passed);
 
   return (

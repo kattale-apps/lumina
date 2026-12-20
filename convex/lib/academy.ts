@@ -15,8 +15,8 @@ export type ModuleContent = {
   passPercent: number;
 };
 
-/** The course always has these four modules, in this order. */
-export const MODULE_KEYS = ["m1", "m2", "m3", "m4"] as const;
+/** The course always has these five modules, in this order. */
+export const MODULE_KEYS = ["m1", "m2", "m3", "m4", "m5"] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
 export function isModuleKey(key: string): key is ModuleKey {

@@ -16,6 +16,7 @@ import { Rich, useT, type MessageKey } from "@/lib/i18n";
 import { matchesWords, searchWords, type Suggestion } from "@/lib/search";
 import { describeItem, specsFromName, type RequestItem } from "./describeItem";
 import { useTrack } from "@/components/VisitorTracker";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Draft = {
   type: string;
@@ -182,7 +183,7 @@ function RequestItem() {
     }
   }
 
-  if (hints === undefined) return <p className="muted">{t("common.loading")}</p>;
+  if (hints === undefined) return <LogoLoader />;
   if (!hints.open) return <h1>{t("item.notOpen")}</h1>;
 
   if (done) {

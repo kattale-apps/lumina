@@ -634,5 +634,100 @@ Kasitoma omu eyabuulirwa amazima n'afuna kye yasuubizibwa aleeta bizinensi nnyin
         explanation: "Ebizibu by'obukuumi byogerwa mu bwesimbu ne bituusibwa ku mukugu."
       }
     ]
+  },
+  {
+    "key": "m5",
+    "title": "Okukuuma ebikwata ku bakasitoma",
+    "summary": "Etteeka erikuuma ebikwata ku bantu n'ebyama, 2019 ky'likwetaagisa: kungaanya ebyo byokka ebyetaagisa okutunda, okubikuuma buli lunaku, okussa ekitiibwa mu ddembe lya bakasitoma n'okuloopa amangu ddala ebizibu.",
+    "lessons": [
+      {
+        "key": "m5-l1",
+        "title": "Ebikwata ku muntu n'etteeka",
+        "body": "Buli kasitoma akwesiga n'erinnya lye, ennamba y'essimu, amaka ge n'engeri gy'akozesaamu amasannyalaze. Etteeka lya Uganda erikuuma ebikwata ku bantu n'ebyama erya 2019 lifuula okukuuma ebyo obuvunaanyizibwa obw'amateeka, so si kya kisa.\n\n## Ebikwata ku muntu kye ki\nKyonna ekiraga omuntu oba ekiyinza okumukwatako: erinnya, essimu, email, endagiriro, ekifo kya GPS, ebifaananyi, ennamba za ndagamuntu, bye yagula ne by'abanjibwa. Olukalala lwa bakasitoma ab'ekyalo kimu bikwata ku bantu ne bwe kiba nga tewali mannya, singa muliraanwa asobola okutegeera ani y'ani.\n\n## Ani avunaanyizibwa\nKampuni y'esalawo engeri ebikwata ku bantu gye bikozesebwamu, n'olwekyo kampuni y'evunaanyizibwa. Ggwe okola ku lwa kampuni, n'olwekyo by'okola n'ebikwata ku bantu bibalibwa nga bya kampuni. Solar Switch erina Omukungu Akuuma Ebikwata ku Bantu (DPO) akola ku kusaba, okwemulugunya n'okukulukuta kw'ebikwata ku bantu. Engeri y'okutuukirira DPO eri ku solarswitchapp.com/privacy.\n\n## Ani akebera\nOfiisi ekuuma ebikwata ku bantu (PDPO) ewandiisa kampuni ezikola ku bikwata ku bantu, efuna okwemulugunya kw'abantu era esobola okunoonyereza. Okukozesa obubi ebikwata ku bantu kuyinza okuleeta engassi, era mu mbeera enzibu, okuwawaabirwa kw'abo abakikoze.\n\n## Mu bufunze\n- Kungaanya ebyo byokka ebyetaagisa okutunda.\n- Bikozese ku kutunda okwo n'obuweereza oluvannyuma lwakwo kyokka.\n- Bikuume munda mu Solar Switch.\n- Tegeeza DPO amangu ddala ekintu bwe kigenda obubi."
+      },
+      {
+        "key": "m5-l2",
+        "title": "Kungaanya by'oyetaaga byokka, era nnyonnyola lwaki",
+        "body": "Obukuumi obusinga obulungi bwe bikwata ku bantu by'otaakungaanya. Nga tonnabuuza kintu, weebuuze oba quotation, okutwala ebintu oba ggaranti bikyetaaga.\n\n## Okutunda kwetaaga ki\n- Erinnya n'engeri emu ey'okutuukirira kasitoma.\n- Ebyuma, essaawa by'akozesebwa n'embeera y'amasannyalaze okusobola okubalirira obunene.\n- Endagiriro y'okussaamu ebintu ng'amaze okulagira.\n- Ebifaananyi by'ebipande ku byuma, so si by'abantu oba eby'omunda mu nnyumba.\n\n## Kye kitetaaga\n- Kkopi za ndagamuntu oba paasipooti, okuggyako nga kampuni ezisabye olw'ebbanja oba endagaano.\n- Ebikwata ku maka, ensimbi z'afuna, eddiini, eggwanga oba obulamu. Bino si kitundu ku kutunda solar.\n- Ebifaananyi bya kasitoma, abaana be oba ebiwandiiko bye.\n\n## GPS nga akkirizza\nApp etereka ekifo kya GPS nga kasitoma akkirizza kyokka. Buuza mu lwatu: \"Nsobola okutereka ekifo kyennyini fundi asobole okukuzuula?\" Bw'agaana, endagiriro emala.\n\n## Bannyonnyole lwaki\nYogera ky'okungaanya ne ky'okikozesa: \"Nneetaaga ennamba yo ey'essimu okukuweereza quotation n'okutegeka okussaamu.\" Balage ebikwata ku byama mu app bwe baba baagala okumanya ebisingawo. Tokungaanyanga bikwata ku bantu mu kyama, era toteeka kasitoma ku lukalala lw'atakkirizzaako."
+      },
+      {
+        "key": "m5-l3",
+        "title": "Okukuuma ebikwata ku bantu buli lunaku",
+        "body": "Okukulukuta okusinga obungi tekuva ku bakyamu ba kompyuta. Kuva ku kigambo ekyekusifu ekigabanyiziddwa, ekifaananyi kya ssirini mu kibinja kya WhatsApp oba essimu etaggaddwa erekeddwa ku mmeeza.\n\n## Akawunti yo\n- Ekigambo kyo ekyekusifu kyo kyokka. Tokigabanya, wadde ne maneja wo.\n- Siba essimu yo ne PIN oba engalo, era fuluma ku kyuma kyonna ky'ogabana oba ky'owoze.\n- Essimu yo bw'ebula oba bw'ebbibwa, tegeeza DPO ne maneja wo olunaku olwo lwennyini, olukusa lwo luggyibweko.\n\n## Kuuma ebikwata ku bakasitoma munda mu Solar Switch\n- Tokoppa nkalala za bakasitoma mu bitabo, spreadsheet oba essimu yo okubatunda oluvannyuma.\n- Toteeka bikwata ku bakasitoma, quotation oba ebifaananyi mu bibinja bya WhatsApp oba ku mikutu gy'empuliziganya.\n- Weereza quotation eri kasitoma ng'okozesa okugabana oba PDF ya app, eri kasitoma oyo yekka.\n- Bw'oweereza order eri maneja wa brand, omugabi oba fundi, kikole ng'oyita mu app, ebalaga ebyo byokka order by'eyetaaga.\n\n## Laba ebyo byokka omulimu gwo bye gwetaaga\nApp ekulaga bakasitoma bo ne brand z'okwasiddwa. Tosabanga munno akunoonyeze kasitoma wa muntu mulala, era tokozesa app kunoonya bantu ku nsonga zo: baliraanwa, ab'oluganda oba omuvuganya.\n\n## Bw'ova ku mulimu\nOlukusa lwo luggwaawo bw'olekera awo okukola ne Solar Switch. Ebikwata ku bakasitoma bye wamanya ng'okola bisigala bya kyama ne bw'omala okugenda."
+      },
+      {
+        "key": "m5-l4",
+        "title": "Eddembe lya bakasitoma n'ebintu bwe bigenda obubi",
+        "body": "Bakasitoma balina eddembe ku bibakwatako, era kampuni erina okubaddamu mu buwandiike mu nnaku 30. Omulimu gwo kuweereza buli kusaba mangu, so si kukukola wekka.\n\n## Eddembe lya bakasitoma\nKasitoma asobola okusaba:\n- okulaba bye tumutereseeko n'okufuna kkopi;\n- okutereeza ebitali bituufu;\n- ebimukwatako okusangulwawo bwe tuba nga tetukyabyetaaga;\n- okulekera awo okufuna ebirango, oba okuyimiriza enkozesa y'ebimukwatako gy'awakanya;\n- okwemulugunya gye tuli oba eri PDPO.\n\n## Kasitoma bw'asaba\nMwebaze, wandiika ky'asabye n'engeri y'okumutuukirira, oweereze DPO olunaku olwo ku email oba ng'oyita mu buweereza bwa bakasitoma. Togaana, tokaayana era tosuubiza kivaamu ggwe wekka. Bw'aba ayagala kutereeza nnamba ye ey'essimu oba erinnya, asobola okukikola ku lupapula lwe olwa profile.\n\n## Ekintu bwe kigenda obubi\nOkukulukuta kw'ebikwata ku bantu kwe kubula, okulabibwa oba okukyusibwa kw'ebikwata ku muntu omuntu atasaanidde. Eby'okulabirako:\n- essimu erimu akawunti yo eya Solar Switch ebuze oba ebbiddwa;\n- oweerezza quotation eri kasitoma atali mutuufu;\n- omuntu omulala amanyi ekigambo kyo ekyekusifu;\n- olaba ebikwata ku bakasitoma biteekeddwa we bitasaanidde.\n\nKiloope eri DPO mu ssaawa 24, ne bw'oba tokakasa nti kikulu, era ne bwe kiba kisobyo kyo. Okuloopa amangu era mu mazima kisobozesa kampuni okuziyiza obulabe n'okutegeeza PDPO ne kasitoma nga etteeka bwe lyetaaga. Okukweka okukulukuta kibi nnyo okusinga ensobi eyakuleeta."
+      }
+    ],
+    "questions": [
+      {
+        "key": "m5-q1",
+        "prompt": "Kiki ku bino quotation ya solar ky'etera okwetaaga?",
+        "options": [
+          "Kkopi ya ndagamuntu ya kasitoma",
+          "Ebyuma bya kasitoma, essaawa by'akozesebwa n'engeri emu ey'okumutuukirira",
+          "Ensimbi kasitoma z'afuna buli mwezi n'eddiini ye",
+          "Ebifaananyi by'amaka ga kasitoma"
+        ],
+        "explanation": "Kungaanya ebyo byokka okutunda bye kwetaaga: by'akozesa, okumala bbanga ki, n'engeri y'okumutuukirira."
+      },
+      {
+        "key": "m5-q2",
+        "prompt": "Kasitoma tayagala kifo kye kyennyini ekya GPS kiterekebwe. Okola ki?",
+        "options": [
+          "Kitereke wadde; fundi akyetaaga",
+          "Gaana okweyongerayo n'okutunda",
+          "Leka GPS okozese endagiriro",
+          "Buuza muliraanwa gy'abeera"
+        ],
+        "explanation": "GPS eterekebwa nga kasitoma akkirizza kyokka. Endagiriro emala okweyongerayo."
+      },
+      {
+        "key": "m5-q3",
+        "prompt": "Akulira ttiimu yo akusaba ekigambo kyo ekyekusifu ekya Solar Switch alabe ekintu ku akawunti yo. Kiki ekituufu?",
+        "options": [
+          "Kimuwe, kubanga akulira ttiimu",
+          "Kimuwe, oluvannyuma okikyuse enkya",
+          "Tokimuwa; akozese olukusa lwe oba asabe admin",
+          "Kimuwandiikire ku lupapula"
+        ],
+        "explanation": "Ekigambo kyo ekyekusifu kyo kyokka. Olukusa luva ku akawunti n'omulimu gw'omuntu yennyini."
+      },
+      {
+        "key": "m5-q4",
+        "prompt": "Oyagala okugabana bakasitoma abalungi n'ekibinja kya WhatsApp eky'abatunzi. Kiki ekikkirizibwa?",
+        "options": [
+          "Teeka amannya n'ennamba z'essimu za bakasitoma mu kibinja",
+          "Teeka ebifaananyi bya ssirini ebya quotation",
+          "Leka ebikwata ku bakasitoma mu app era oyise order mu app",
+          "Sooka okoppe olukalala mu ssimu yo"
+        ],
+        "explanation": "Ebikwata ku bakasitoma bisigala munda mu Solar Switch, ne bigabanyizibwa abo bokka order b'eyetaaga."
+      },
+      {
+        "key": "m5-q5",
+        "prompt": "Kasitoma abuuza Solar Switch by'emutereseeko era ayagala bisangulwewo. Okola ki?",
+        "options": [
+          "Mugambe nti tekisoboka",
+          "Sangulawo ebimukwatako ggwe kennyini",
+          "Wandiika okusaba okuweereze Omukungu Akuuma Ebikwata ku Bantu olunaku olwo",
+          "Kibuuse okutuusa lw'anaabuuza omulundi ogwokubiri"
+        ],
+        "explanation": "Bakasitoma balina eddembe lino. DPO addamu mu buwandiike mu nnaku 30; ggwe okuweereza amangu ddala."
+      },
+      {
+        "key": "m5-q6",
+        "prompt": "Mu nsobi oweerezza quotation erimu endagiriro ya kasitoma eri omuntu atali mutuufu. Olina okuloopa ddi?",
+        "options": [
+          "Nga kasitoma yeemulugunyizza kyokka",
+          "Eri DPO mu ssaawa 24",
+          "Ku nkomerero y'omwezi",
+          "Ssi kulyonna; yali nsobi ey'obutamanya"
+        ],
+        "explanation": "Buli kukulukuta okuyinza okubaawo kuweerezebwa eri DPO mu ssaawa 24 kuziyizibwe era kuloopebwe nga etteeka bwe lyetaaga."
+      }
+    ]
   }
 ];

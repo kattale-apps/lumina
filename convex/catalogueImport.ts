@@ -173,7 +173,8 @@ export const importProducts = internalMutation({
         await ctx.db.patch(productId, {
           ...fields,
           categoryId: category._id,
-          specValues,
+          // Specs the product already has and the list does not give are kept (same category only).
+          specValues: existing.categoryId === category._id ? { ...existing.specValues, ...specValues } : specValues,
           specSchemaVersion: category.schemaVersion,
           updatedAt: now
         });
@@ -310,7 +311,9 @@ export const replaceBrandProducts = internalMutation({
     brand: v.string(),
     items: v.array(v.object({ sku: v.string(), cost: v.optional(v.number()) })),
     // false: only the distribution prices; the brand's other products stay as they are.
-    replace: v.optional(v.boolean())
+    replace: v.optional(v.boolean()),
+    // true: the list's prices replace the brand managers' distribution prices they already have.
+    overwrite: v.optional(v.boolean())
   },
   handler: async (ctx, args) => {
     const { tenant, profile } = await companyAndOperator(ctx, args.tenantSlug);
@@ -336,7 +339,8 @@ export const replaceBrandProducts = internalMutation({
       discontinued++;
     }
 
-    // The brand managers of this brand: the list's price is their distribution price where they have none.
+    // The brand managers of this brand: the list's price is their distribution price where they have
+    // none (or, with overwrite, replaces the one they have).
     const managers = (await ctx.db.query("memberships").withIndex("by_tenant", (q) => q.eq("tenantId", tenant._id)).collect()).filter(
       (m) => m.status === "active" && m.role === "brand_manager" && (m.allowedBrands ?? []).some((b) => sameBrand(b, args.brand) || brandCovered([b], args.brand))
     );
@@ -349,7 +353,7 @@ export const replaceBrandProducts = internalMutation({
           .query("supplierCosts")
           .withIndex("by_product_supplier", (q) => q.eq("productId", p._id).eq("supplierUserId", m.userId))
           .unique();
-        if (existing) continue;
+        if (existing && !args.overwrite) continue;
         if (await writeSupplierCost(ctx, profile, m.userId, p, toMinorUnits(cost, tenant.defaultCurrency), tenant.defaultCurrency)) distribution++;
       }
     }

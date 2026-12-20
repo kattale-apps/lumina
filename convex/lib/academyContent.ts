@@ -1,7 +1,7 @@
 /**
  * Built-in text of the Solar Switch Sales Academy.
  *
- * This is the starting course: four modules, each with lessons and a quiz. A
+ * This is the starting course: five modules, each with lessons and a quiz. A
  * company's administrator can rewrite any module; an edited module is stored
  * in `academyModules` and replaces the text here for that company.
  *
@@ -662,6 +662,178 @@ One customer who was told the truth and got what was promised brings more busine
         ],
         correctIndex: 2,
         explanation: "Safety problems are reported honestly and passed to a technician."
+      }
+    ]
+  },
+  {
+    key: "m5",
+    title: "Protecting customer data",
+    summary:
+      "What the Data Protection and Privacy Act, 2019 asks of you: collect only what a sale needs, keep it safe every day, respect customers' rights and report problems at once.",
+    passPercent: 80,
+    lessons: [
+      {
+        key: "m5-l1",
+        title: "Personal data and the law",
+        body: `Every customer trusts you with their name, phone number, home and power use. Uganda's Data Protection and Privacy Act, 2019 makes protecting that information a legal duty, not a favour.
+
+## What counts as personal data
+Anything that identifies a person or can be linked to them: name, phone, email, address, GPS location, photos, ID numbers, what they bought and what they owe. A list of customers in one village is personal data even without names, if a neighbour could work out who is who.
+
+## Who is responsible
+The company decides how data is used, so the company answers for it. You act for the company, so what you do with data is the company's act. Solar Switch has a Data Protection Officer (DPO) who handles requests, complaints and breaches. The DPO's contact is on the privacy notice at solarswitchapp.com/privacy.
+
+## Who checks
+The Personal Data Protection Office (PDPO) registers companies that handle personal data, takes complaints from the public and can investigate. Misusing personal data can lead to fines, and in serious cases to prosecution of the people involved.
+
+## The short version
+- Collect only what the sale needs.
+- Use it only for that sale and its after-sales.
+- Keep it inside Solar Switch.
+- Tell the DPO at once when something goes wrong.`
+      },
+      {
+        key: "m5-l2",
+        title: "Collect only what you need, and say why",
+        body: `The best protection is data you never collected. Before you ask for something, ask yourself whether the quotation, delivery or warranty needs it.
+
+## What a sale needs
+- A name and one way to reach the customer.
+- The appliances, hours of use and power situation for sizing.
+- The installation address once they order.
+- Nameplate photos of the appliances, not of the people or the inside of the home.
+
+## What it does not need
+- National ID or passport copies, unless the company asks for them for credit or a contract.
+- Family details, income, religion, tribe or health. These are never part of a solar sale.
+- Photos of the customer, their children or their documents.
+
+## GPS only with a yes
+The app captures a site's GPS location only when the customer agrees. Ask plainly: "May I save the exact location so the installer can find you?" If they say no, the address is enough.
+
+## Tell them why
+Say what you are collecting and what it is for: "I need your phone number to send the quotation and to arrange the installation." Point them to the privacy notice in the app if they want to know more. Never collect information secretly, and never add a customer to a list they did not agree to.`
+      },
+      {
+        key: "m5-l3",
+        title: "Keeping data safe every day",
+        body: `Most leaks are not hackers. They are a shared password, a screenshot in a WhatsApp group or an unlocked phone left on a table.
+
+## Your account
+- Your password is yours alone. Never share it, not even with your manager.
+- Lock your phone with a PIN or fingerprint, and sign out on any shared or borrowed device.
+- If your phone is lost or stolen, tell the DPO and your manager the same day so your access can be removed.
+
+## Keep customer data inside Solar Switch
+- Do not copy customer lists into personal notebooks, spreadsheets or contacts to sell to later.
+- Do not post customer details, quotations or photos in WhatsApp groups or on social media.
+- Send a quotation to the customer through the app's share or PDF, to that customer only.
+- When you pass an order to a brand manager, distributor or installer, do it through the app, which shows them only what the order needs.
+
+## Look only at what your role needs
+The app shows you your own customers and your assigned brands. Never ask a colleague to look up someone else's customer for you, and never use the app to look up people for private reasons: neighbours, relatives, a rival.
+
+## When you leave
+Your access ends when you stop working with Solar Switch. Customer data you met while working with us stays confidential after you leave.`
+      },
+      {
+        key: "m5-l4",
+        title: "Customer rights and when things go wrong",
+        body: `Customers have rights over their own data, and the company must answer them in writing within 30 days. Your job is to pass every request on quickly, not to handle it alone.
+
+## Customer rights
+A customer may ask to:
+- see the data we hold about them and get a copy;
+- correct details that are wrong;
+- have their data deleted when we no longer need it;
+- stop receiving marketing, or stop a use of their data they object to;
+- complain to us or to the PDPO.
+
+## When a customer asks
+Thank them, note what they asked and how to reach them, and send it to the DPO the same day by email or through customer care. Never refuse, argue or promise an outcome yourself. If they only want to fix their own phone number or name, they can do it on their profile page.
+
+## When something goes wrong
+A data breach is any time personal data is lost, seen or changed by someone who should not have it. Examples:
+- a phone with your Solar Switch account is lost or stolen;
+- you sent a quotation to the wrong customer;
+- someone else learnt your password;
+- you see customer details posted where they should not be.
+
+Report it to the DPO within 24 hours, even if you are not sure it matters, and even if it was your mistake. Quick honest reporting lets the company contain the damage and notify the PDPO and the customer as the law requires. Hiding a breach is far more serious than the mistake that caused it.`
+      }
+    ],
+    questions: [
+      {
+        key: "m5-q1",
+        prompt: "Which of these does a solar quotation normally need?",
+        options: [
+          "The customer's national ID copy",
+          "The customer's appliances, hours of use and one way to reach them",
+          "The customer's monthly income and religion",
+          "Photos of the customer's family"
+        ],
+        correctIndex: 1,
+        explanation: "Collect only what the sale needs: what they run, for how long, and a way to reach them."
+      },
+      {
+        key: "m5-q2",
+        prompt: "The customer does not want their exact GPS location saved. What do you do?",
+        options: [
+          "Save it anyway; the installer needs it",
+          "Refuse to continue with the sale",
+          "Leave GPS off and use the address",
+          "Ask a neighbour where they live"
+        ],
+        correctIndex: 2,
+        explanation: "GPS is saved only with the customer's agreement. The address is enough to go ahead."
+      },
+      {
+        key: "m5-q3",
+        prompt: "Your team leader asks for your Solar Switch password to check something on your account. What is right?",
+        options: [
+          "Share it, because it is your team leader",
+          "Share it, then change it the next day",
+          "Do not share it; the team leader uses their own access or asks the admin",
+          "Write it on paper for them"
+        ],
+        correctIndex: 2,
+        explanation: "Your password is yours alone. Access comes from a person's own account and role."
+      },
+      {
+        key: "m5-q4",
+        prompt: "You want to share good leads with your sales WhatsApp group. Which is acceptable?",
+        options: [
+          "Post customers' names and phone numbers in the group",
+          "Post screenshots of quotations",
+          "Keep customer details in the app and pass orders through it",
+          "Copy the list into your personal phone contacts first"
+        ],
+        correctIndex: 2,
+        explanation: "Customer data stays inside Solar Switch, shared only with those an order needs."
+      },
+      {
+        key: "m5-q5",
+        prompt: "A customer asks what information Solar Switch holds about them and wants it deleted. What do you do?",
+        options: [
+          "Tell them it is impossible",
+          "Delete their records yourself",
+          "Note the request and send it to the Data Protection Officer the same day",
+          "Ignore it unless they ask twice"
+        ],
+        correctIndex: 2,
+        explanation: "Customers have these rights. The DPO answers in writing within 30 days; you pass it on at once."
+      },
+      {
+        key: "m5-q6",
+        prompt: "You sent a quotation with a customer's address to the wrong person by mistake. When must you report it?",
+        options: [
+          "Only if the customer complains",
+          "To the DPO within 24 hours",
+          "At the end of the month",
+          "Never; it was an honest mistake"
+        ],
+        correctIndex: 1,
+        explanation: "Every possible breach goes to the DPO within 24 hours, so it can be contained and reported as the law requires."
       }
     ]
   }

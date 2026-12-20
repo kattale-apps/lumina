@@ -6,6 +6,7 @@ import { useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly } from "../workspace";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Tab = "inquiries" | "checks" | "activity";
 const when = (t: number) => new Date(t).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
@@ -22,7 +23,7 @@ function took(from: number, to: number) {
 function Inquiries({ tenantId }: { tenantId: Id<"tenants"> }) {
   const [show, setShow] = useState<"all" | "answered" | "unanswered">("all");
   const data = useQuery(api.salesLog.inquiries, { tenantId, show });
-  if (!data) return <p className="muted">Loading…</p>;
+  if (!data) return <LogoLoader variant="inline" />;
   return (
     <>
       <p className="muted">
@@ -63,7 +64,7 @@ function Inquiries({ tenantId }: { tenantId: Id<"tenants"> }) {
 
 function Checks({ tenantId }: { tenantId: Id<"tenants"> }) {
   const rows = useQuery(api.salesLog.checks, { tenantId });
-  if (!rows) return <p className="muted">Loading…</p>;
+  if (!rows) return <LogoLoader variant="inline" />;
   const requested = rows.filter((r) => r.requestId).length;
   const KIND = { energy: "Energy check", upgrade: "Upgrade check", budget: "Budget check" } as const;
   return (
@@ -92,7 +93,7 @@ function Checks({ tenantId }: { tenantId: Id<"tenants"> }) {
 
 function Activity({ tenantId }: { tenantId: Id<"tenants"> }) {
   const rows = useQuery(api.salesLog.activity, { tenantId });
-  if (!rows) return <p className="muted">Loading…</p>;
+  if (!rows) return <LogoLoader variant="inline" />;
   return (
     <ul className="record-list">
       {rows.map((e) => (

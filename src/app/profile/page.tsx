@@ -13,6 +13,7 @@ import { ShareInvite } from "@/components/ShareInvite";
 import { WorkspaceHeader } from "../dashboard/workspace";
 import { squarePhoto } from "@/lib/squarePhoto";
 import { useT } from "@/lib/i18n";
+import { LogoLoader } from "@/components/LogoLoader";
 
 function message(e: unknown, fallback: string) {
   return e instanceof ConvexError && typeof e.data === "string" ? e.data : fallback;
@@ -122,7 +123,7 @@ function ProfileForm() {
     }
   }, [profile, loaded]);
 
-  if (profile === undefined) return <p className="muted">{t("profile.loading")}</p>;
+  if (profile === undefined) return <LogoLoader message={t("profile.loading")} />;
   if (profile === null) return null;
 
   async function submit(event: FormEvent) {
@@ -173,7 +174,7 @@ function Gate() {
   if (isLoading || !isAuthenticated) {
     return (
       <main className="auth-shell">
-        <section className="auth-card"><p className="muted">{t("common.loading")}</p></section>
+        <section className="auth-card"><LogoLoader /></section>
       </main>
     );
   }

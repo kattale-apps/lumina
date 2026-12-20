@@ -19,6 +19,7 @@ import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
 import { toggleOption, UpgradeReport, type Report } from "./UpgradeReport";
 import { Rich, useT, type MessageKey } from "@/lib/i18n";
 import { en } from "@/lib/i18n/en";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Grid = "none" | "unreliable" | "reliable";
 const GRID_CHOICES: Grid[] = ["reliable", "unreliable", "none"];
@@ -82,7 +83,7 @@ function UpgradeCheck() {
   // An account made with an email has no phone yet: it is asked for here, and saved to the account.
   const accountPhone = hasCustomerAccount ? customer.account!.phone : null;
 
-  if (config === undefined) return <Shell><p className="muted">{t("common.loading")}</p></Shell>;
+  if (config === undefined) return <Shell><LogoLoader /></Shell>;
   if (!config.enabled) {
     return (
       <Shell>

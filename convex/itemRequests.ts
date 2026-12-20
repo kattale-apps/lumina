@@ -7,6 +7,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
+import { contactRef, maskEmail, maskPhone } from "./lib/contacts";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
 import { filterForViewer } from "./lib/brandAccess";
 import { validateOptionalEmail, validatePhone } from "./lib/crm";
@@ -177,8 +178,10 @@ export const list = query({
         id: r._id,
         createdAt: r.createdAt,
         name: r.name,
-        phone: r.phone,
-        email: r.email ?? null,
+        // Masked: the full details come from contacts.reveal, which is logged.
+        phone: maskPhone(r.phone),
+        email: r.email ? maskEmail(r.email) : null,
+        contactRef: contactRef("item", r._id),
         location: r.location,
         note: r.note ?? null,
         items: r.items,

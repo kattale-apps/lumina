@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { customerType } from "./schema";
 import { mutation, query } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
+import { contactRef, maskEmail, maskPhone } from "./lib/contacts";
 import { requireTenantMembership } from "./lib/auth";
 import {
   canAccessOwned,
@@ -38,8 +39,10 @@ export const listCustomers = query({
         .map((c) => ({
           id: c._id,
           name: c.name,
-          phone: c.phone,
-          email: c.email ?? "",
+          // Masked: the full details come from contacts.reveal, which is logged.
+          phone: maskPhone(c.phone),
+          email: maskEmail(c.email),
+          contactRef: contactRef("customer", c._id),
           type: c.type,
           status: c.status
         }))
@@ -71,8 +74,9 @@ export const getCustomer = query({
       customer: {
         id: customer._id,
         name: customer.name,
-        phone: customer.phone,
-        email: customer.email ?? "",
+        phone: maskPhone(customer.phone),
+        email: maskEmail(customer.email),
+        contactRef: contactRef("customer", customer._id),
         type: customer.type,
         notes: customer.notes ?? "",
         status: customer.status

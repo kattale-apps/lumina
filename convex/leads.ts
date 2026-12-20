@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
+import { contactRef, maskEmail, maskPhone } from "./lib/contacts";
 import { requireTenantMembership } from "./lib/auth";
 import { CRM_WRITERS } from "./lib/crm";
 import { computeLoad, LOAD_ENGINE_VERSION } from "./lib/load";
@@ -49,8 +50,10 @@ export const listLeads = query({
         createdAt: r.createdAt,
         status: r.status,
         name: r.name,
-        phone: r.phone,
-        email: r.email ?? null,
+        // Masked: the full details come from contacts.reveal, which is logged.
+        phone: maskPhone(r.phone),
+        email: r.email ? maskEmail(r.email) : null,
+        contactRef: contactRef("lead", r._id),
         location: r.location,
         gridAvailability: r.gridAvailability,
         inputMode: r.inputMode,

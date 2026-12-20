@@ -7,12 +7,13 @@ import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../../workspace";
 import { LessonBody, LessonVideo } from "../content";
+import { MODULE_KEYS } from "../../../../../convex/lib/academy";
 
 type Loaded = FunctionReturnType<typeof api.academy.getModuleForEdit>;
 type Lesson = Loaded["lessons"][number];
 type Question = Loaded["questions"][number];
 
-const MODULES = ["m1", "m2", "m3", "m4"] as const;
+const MODULES = MODULE_KEYS;
 const newKey = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 function move<T>(items: T[], from: number, by: number): T[] {

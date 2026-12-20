@@ -9,6 +9,7 @@ import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
 import { money } from "../quotes";
 import { referralUrl } from "@/lib/referral";
 import { ShareLinkButton } from "@/components/ShareLinkButton";
+import { LogoLoader } from "@/components/LogoLoader";
 
 const LABELS: Record<string, string> = {
   accrued: "Earned — awaiting approval",
@@ -198,7 +199,7 @@ function CommissionRow({ row }: { row: AdminData["commissions"][number] }) {
 
 function AllReferrals({ tenantId }: { tenantId: Id<"tenants"> }) {
   const data = useQuery(api.referrals.adminOverview, { tenantId });
-  if (!data) return <p className="muted">Loading…</p>;
+  if (!data) return <LogoLoader message="Loading referrals…" />;
   return (
     <section aria-labelledby="all-h">
       <h2 id="all-h">All referrals</h2>

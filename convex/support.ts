@@ -1,15 +1,16 @@
 /**
  * After-sales support by brand.
  *
- * A brand manager lists their technicians' WhatsApp numbers. A customer who has a problem with a
- * product they ordered reports it from "My orders": the problem is recorded for the brand's team
- * and the customer's WhatsApp opens to the brand's next technician (they take turns), with the
- * product, order and warranty written in. A brand without technicians falls back to customer care.
+ * A customer who has a problem with a product they ordered reports it from "My orders": the
+ * problem is recorded and the customer's WhatsApp opens to Solar Switch customer care, with the
+ * product, order and warranty written in. Brand managers see the problem for their brands without
+ * the customer's details. (Brand technician numbers are no longer used for routing.)
  */
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation, query, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
+import { contactRef, maskPhone } from "./lib/contacts";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
 import { inScope, scopeForMembership } from "./lib/brandAccess";
 import { requireText } from "./lib/validation";
@@ -19,7 +20,9 @@ const MAX_TECHNICIANS = 20;
 const MAX_ISSUES_PER_DAY = 10;
 const DAY = 24 * 60 * 60 * 1000;
 /** Staff who see customers' product problems: each for their own brands (admins for all). */
-const ISSUE_VIEWERS = ["super_admin", "brand_manager", "sales_manager", "sales_agent", "technician"] as const;
+export const ISSUE_VIEWERS = ["super_admin", "brand_manager", "sales_manager", "sales_agent", "technician"] as const;
+/** Of those, Solar Switch's own staff, who may see and open the customer's details. */
+export const CUSTOMER_ISSUE_HANDLERS = ["super_admin", "sales_manager", "sales_agent", "technician"] as const;
 
 const reference = (id: string) => id.slice(-6).toUpperCase();
 
@@ -235,19 +238,11 @@ export async function activeSupportFor(ctx: QueryCtx, tenantId: Id<"tenants">, b
   return null;
 }
 
-/** The next active technician of the brand team covering this brand (they take turns), if any. */
-async function nextTechnician(ctx: MutationCtx, tenantId: Id<"tenants">, brand: string) {
-  const found = await activeSupportFor(ctx, tenantId, brand);
-  if (!found) return null;
-  const technician = found.active[found.row.turn % found.active.length];
-  await ctx.db.patch(found.row._id, { turn: found.row.turn + 1 });
-  return { name: technician.name, number: technician.number, userId: technician.userId };
-}
-
 /**
- * A customer reports a problem with a product from one of their orders. Records it for the brand's
- * team and returns the WhatsApp number to send it to (the brand's next technician, else customer
- * care) with the message written in.
+ * A customer reports a problem with a product from one of their orders. Records it and returns
+ * Solar Switch customer care's WhatsApp number with the message written in. Problems always go to
+ * customer care, never to a brand's own technicians, so customer details stay with Solar Switch
+ * (data protection impact assessment, Assessment 3).
  */
 export const reportIssue = mutation({
   args: { orderId: v.id("shopOrders"), productId: v.id("products"), description: v.string() },
@@ -269,9 +264,8 @@ export const reportIssue = mutation({
       .collect();
     if (recent.length >= MAX_ISSUES_PER_DAY) throw new ConvexError("You have reported many problems today. Please call us.");
 
-    const technician = await nextTechnician(ctx, tenant._id, item.brand);
     const care = settings?.supportWhatsappNumber ?? settings?.whatsappNumber ?? null;
-    const sentTo = technician ?? (care ? { name: `${tenant.name} customer care`, number: care } : undefined);
+    const sentTo = care ? { name: `${tenant.name} customer care`, number: care } : undefined;
 
     const issueId = await ctx.db.insert("productIssues", {
       tenantId: tenant._id,
@@ -290,7 +284,7 @@ export const reportIssue = mutation({
     const product = await ctx.db.get(item.productId);
     const ordered = new Date(order.createdAt).toISOString().slice(0, 10);
     const text = [
-      `Hello${technician ? ` ${technician.name}` : ""}, I need help with a ${item.brand} product I bought from ${tenant.name}.`,
+      `Hello, I need help with a ${item.brand} product I bought from ${tenant.name}.`,
       "",
       `Product: ${item.name} (${item.brand} ${item.model})`,
       `Ordered: ${ordered}, order ${reference(order._id)}`,
@@ -341,7 +335,10 @@ async function issueViewer(ctx: QueryCtx, tenantId: Id<"tenants">) {
 export const listIssues = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
-    const { scope } = await issueViewer(ctx, args.tenantId);
+    const { scope, membership } = await issueViewer(ctx, args.tenantId);
+    // Solar Switch staff handle customers; a brand manager (a partner business) sees the product
+    // and the fault, never who reported it.
+    const partner = !CUSTOMER_ISSUE_HANDLERS.includes(membership.role as (typeof CUSTOMER_ISSUE_HANDLERS)[number]);
     const rows = await ctx.db
       .query("productIssues")
       .withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId))
@@ -360,7 +357,10 @@ export const listIssues = query({
         model: r.model,
         description: r.description,
         status: r.status,
-        customer: { name: account?.name ?? "Customer", phone: account?.phone ?? null },
+        // Masked: the full number comes from contacts.reveal, which is logged.
+        customer: partner
+          ? { name: "Customer (details kept by Solar Switch)", phone: null, contactRef: contactRef("issue", r._id) }
+          : { name: account?.name ?? "Customer", phone: account?.phone ? maskPhone(account.phone) : null, contactRef: contactRef("issue", r._id) },
         sentTo: r.sentTo ? { name: r.sentTo.name, number: r.sentTo.number } : null,
         staffNote: r.staffNote ?? null,
         createdAt: r.createdAt,

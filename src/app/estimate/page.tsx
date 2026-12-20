@@ -24,6 +24,7 @@ import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
 import { NameplatePhotos, usePhotoSet } from "@/components/NameplatePhotos";
 import { PublicShell } from "@/components/PublicShell";
 import { WhyHybrid } from "./WhyHybrid";
+import { LogoLoader } from "@/components/LogoLoader";
 
 const STEPS = 4;
 
@@ -166,7 +167,7 @@ function Estimator() {
   }
 
   if (config === undefined) {
-    return <Shell><p className="muted">{t("common.loading")}</p></Shell>;
+    return <Shell><LogoLoader /></Shell>;
   }
   if (!config.enabled) {
     return (

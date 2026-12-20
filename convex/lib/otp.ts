@@ -55,9 +55,17 @@ export function smsReady(env: Record<string, string | undefined> = process.env) 
 
 type Fetch = typeof fetch;
 type Env = Record<string, string | undefined>;
-export type OtpPurpose = "signup" | "reset";
+export type OtpPurpose = "signup" | "reset" | "signin";
 
 function wording(purpose: OtpPurpose, code: string) {
+  if (purpose === "signin") {
+    return {
+      subject: `${code} is your Solar Switch sign-in code`,
+      lead: "Your Solar Switch sign-in code is:",
+      use: "Type it in the workspace to finish signing in. If you did not just sign in, change your password now.",
+      sms: `Your Solar Switch sign-in code is ${code}. It expires in ${OTP_MINUTES} minutes. Do not share it with anyone.`
+    };
+  }
   return purpose === "reset"
     ? {
         subject: `${code} is your Solar Switch password reset code`,

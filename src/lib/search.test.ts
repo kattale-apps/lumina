@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { countInto, matchesWords, searchWords, sizeDistance, suggestionsFor } from "./search";
+import { countInto, matchesWords, searchItems, searchWords, sizeDistance, suggestionsFor } from "./search";
 
 const has = (text: string, term: string) => matchesWords(text, searchWords(term));
 
@@ -64,5 +64,38 @@ describe("catalogue search", () => {
     const w = searchWords("5kwh");
     expect(sizeDistance("Battery 5kWh", w)).toBe(0);
     expect(sizeDistance("Battery 5.12kWh", w) < sizeDistance("Battery 4800 Wh", w)).toBe(true);
+  });
+});
+
+describe("words typed together and misspellings", () => {
+  const items = [
+    "Solar panel 150W Solar panels",
+    "Lithium battery 5.12kWh 51.2V 100Ah Lithium batteries",
+    "Gel battery 12V 200Ah Gel batteries",
+    "DEYE hybrid inverter 5kW 48V Inverters",
+    "MPPT charge controller 60A Charge controllers",
+    "Solar street light 100W Solar lighting"
+  ];
+  const find = (term: string) => searchItems(items, (x) => x, searchWords(term)).map((x) => x.split(" ")[0] + " " + x.split(" ")[1]);
+
+  test("words run together are found", () => {
+    expect(find("solarpanels")).toEqual(["Solar panel"]);
+    expect(find("chargecontroller")).toEqual(["MPPT charge"]);
+    expect(find("streetlight")).toEqual(["Solar street"]);
+    expect(find("solarpanel 150w")).toEqual(["Solar panel"]);
+  });
+
+  test("misspelt words are found when the exact words find nothing", () => {
+    expect(find("baterry")).toEqual(["Lithium battery", "Gel battery"]);
+    expect(find("lithum batery")).toEqual(["Lithium battery"]);
+    expect(find("invertor")).toEqual(["DEYE hybrid"]);
+    expect(find("solar pannel")).toEqual(["Solar panel"]);
+    expect(find("charge controler")).toEqual(["MPPT charge"]);
+  });
+
+  test("exact matches win, sizes and codes are never guessed, nonsense finds nothing", () => {
+    expect(find("lithium")).toEqual(["Lithium battery"]);
+    expect(matchesWords("Gel battery 12V", searchWords("13v"), 1, true)).toBe(false);
+    expect(find("xyzzy")).toEqual([]);
   });
 });

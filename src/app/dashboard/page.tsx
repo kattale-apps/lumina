@@ -2,15 +2,18 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
+import { TwoStepGate } from "@/components/TwoStepGate";
 import { useRouter } from "next/navigation";
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import {
   ROLE_LABELS,
   SignOutButton,
   StatusCard,
   WorkspaceHeader
 } from "./workspace";
+import { LoadingScreen } from "@/components/LogoLoader";
 
 type Role = string | undefined;
 const SALES = ["super_admin", "sales_manager", "sales_agent"];
@@ -27,7 +30,8 @@ function salesModules(role: Role) {
     { href: "/dashboard/brand-catalogue", title: "My products, stock & costs", text: "Your warehouses and shops, stock, cost prices, photos, specs and spec sheets", show: supplier },
     { href: "/dashboard/supplier-prices", title: "Supplier prices", text: "Every supplier's cost, stock and location side by side; set the shop price", show: role === "super_admin" || role === "inventory_admin" },
     { href: "/dashboard/staff", title: "My team", text: "The sales managers, agents and technicians the super admin assigned to you", show: supplier },
-    { href: "/dashboard/support", title: "Support numbers", text: "Your technicians' WhatsApp numbers for customers' product problems", show: brand },
+    // Brand technician numbers no longer receive customers' problems (customer care does).
+    { href: "/dashboard/support", title: "Support numbers", text: "Your technicians' WhatsApp numbers for customers' product problems", show: false },
     { href: "/dashboard/leads", title: "Quote requests", text: "Energy and upgrade checks from customers", show: REQUEST_HANDLERS.includes(role ?? "") },
     { href: "/dashboard/item-requests", title: "Item price requests", text: "Parts people asked prices for", show: REQUEST_HANDLERS.includes(role ?? "") },
     { href: "/dashboard/orders", title: role === "super_admin" ? "Orders" : "My order items", text: role === "super_admin" ? "Shop orders: compare costs, choose suppliers and give each item to someone" : "Order items the super admin gave you to handle", show: role !== undefined },
@@ -59,9 +63,7 @@ function Workspace() {
 
   if (isLoading || !isAuthenticated || viewer === undefined) {
     return (
-      <StatusCard eyebrow="SOLAR SWITCH WORKSPACE" title="Loading your workspace…">
-        <p>Checking your account and company access.</p>
-      </StatusCard>
+      <LoadingScreen message="Loading your workspace…" />
     );
   }
 
@@ -108,12 +110,16 @@ function Workspace() {
     );
   }
 
+  if (viewer.twoStep) return <TwoStepGate to={viewer.twoStep.to} />;
+
   return (
     <div className="shell">
       <WorkspaceHeader role={viewer.companies[0]?.role} />
       <main className="workspace">
         <p className="eyebrow">WORKSPACE</p>
         <h1>Welcome, {viewer.profile.displayName}</h1>
+        {viewer.companies[0]?.role === "super_admin" ? <ContactAlerts tenantId={viewer.companies[0].tenantId} /> : null}
+        {viewer.companies[0]?.role === "super_admin" ? <ReviewDue tenantId={viewer.companies[0].tenantId} /> : null}
 
         <section aria-labelledby="companies-heading" className="workspace-section">
           <h2 id="companies-heading">Your company access</h2>
@@ -208,6 +214,12 @@ function Workspace() {
                   </Link>
                 </li>
                 <li>
+                  <Link className="module-card module-link" href="/dashboard/security">
+                    <h3>Security review</h3>
+                    <span className="module-state">Quarterly check of access, contacts and training</span>
+                  </Link>
+                </li>
+                <li>
                   <Link className="module-card module-link" href="/dashboard/settings">
                     <h3>Company settings</h3>
                     <span className="module-state">Name, currencies, energy check and WhatsApp</span>
@@ -234,6 +246,38 @@ function Workspace() {
         </section>
       </main>
     </div>
+  );
+}
+
+/**
+ * Super admin: someone opened many customers' contact details in an hour, or was stopped
+ * (data loss prevention, convex/lib/contacts.ts). Shown for 7 days.
+ */
+function ContactAlerts({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const alerts = useQuery(api.contacts.alerts, { tenantId });
+  if (!alerts || alerts.length === 0) return null;
+  return (
+    <section className="delete-confirm" role="alert" aria-label="Customer data alerts">
+      <strong>Customer data alerts</strong>
+      {alerts.map((a) => (
+        <span key={a.id}>
+          {new Date(a.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}: {a.summary}
+        </span>
+      ))}
+      <Link href="/dashboard/activity">Open the activity log (Customer contacts opened)</Link>
+    </section>
+  );
+}
+
+/** Super admin: the quarterly security review is due (or has never been done). */
+function ReviewDue({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const due = useQuery(api.securityReview.due, { tenantId });
+  if (!due?.overdue) return null;
+  return (
+    <p className="auth-message" role="status">
+      {due.lastAt ? "The quarterly security review is due." : "No security review has been recorded yet."}{" "}
+      <Link href="/dashboard/security">Open the security review</Link>
+    </p>
   );
 }
 

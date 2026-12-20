@@ -9,6 +9,8 @@ import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
 import { describeItem } from "../../request-item/describeItem";
 import { requestReference } from "@/components/WhatsAppSend";
 import { whatsappDigits, whatsappLink } from "@/lib/whatsapp";
+import { useContact } from "@/components/ContactReveal";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Status = "new" | "contacted" | "closed";
 const STATUS_LABEL: Record<Status, string> = { new: "New", contacted: "Contacted", closed: "Closed" };
@@ -43,16 +45,15 @@ function ItemRequests({ tenantId, companyName }: { tenantId: Id<"tenants">; comp
         ))}
       </div>
       {error ? <p className="auth-message" role="alert">{error}</p> : null}
-      {rows === undefined ? <p className="muted">Loading…</p> : rows.length === 0 ? <p className="muted">No requests here.</p> : null}
+      {rows === undefined ? <LogoLoader variant="inline" message="Loading requests…" /> : rows.length === 0 ? <p className="muted">No requests here.</p> : null}
       <ul className="record-list">
         {(rows ?? []).map((r) => {
-          const wa = whatsappDigits(r.phone);
           const reference = requestReference(r.id);
           return (
             <li key={r.id}>
               <div className="record-card">
                 <div>
-                  <span className="record-title">{r.name} · <a href={`tel:${r.phone.replace(/\s/g, "")}`}>{r.phone}</a></span>
+                  <span className="record-title">{r.name}</span>
                   <span className="record-meta">
                     {r.location} · {new Date(r.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} · reference <strong>{reference}</strong>{" "}
                     <span className={r.status === "new" ? "pill pill-warn" : "pill pill-info"}>{STATUS_LABEL[r.status]}</span>
@@ -65,13 +66,12 @@ function ItemRequests({ tenantId, companyName }: { tenantId: Id<"tenants">; comp
                   <WhatsappFollowUp tracking={r.whatsapp} itemRequestId={r.id} />
                 </div>
                 <div className="record-actions">
-                  {wa ? (
-                    <a className="button button-small button-whatsapp" target="_blank" rel="noopener noreferrer"
-                      onClick={() => { if (!r.whatsapp.repliedAt) recordReply({ itemRequestId: r.id }); }}
-                      href={whatsappLink(wa, `Hello ${r.name.split(" ")[0]}, this is ${companyName} about your request ${reference}.`)}>
-                      💬 WhatsApp
-                    </a>
-                  ) : null}
+                  <RequestContact
+                    contactRef={r.contactRef}
+                    masked={r.phone}
+                    message={`Hello ${r.name.split(" ")[0]}, this is ${companyName} about your request ${reference}.`}
+                    onWhatsapp={() => { if (!r.whatsapp.repliedAt) recordReply({ itemRequestId: r.id }); }}
+                  />
                   {r.status !== "contacted" ? <button className="button button-small" type="button" onClick={() => change(r.id, "contacted")}>Mark contacted</button> : null}
                   {r.status !== "closed" ? <button className="button button-small button-secondary" type="button" onClick={() => change(r.id, "closed")}>Close</button> : null}
                   {r.status !== "new" ? <button className="button button-small button-secondary" type="button" onClick={() => change(r.id, "new")}>Back to new</button> : null}
@@ -92,5 +92,35 @@ export default function ItemRequestsPage() {
         {(company) => <ItemRequests tenantId={company.tenantId} companyName={company.companyName} />}
       </CompanyPage>
     </ConfiguredOnly>
+  );
+}
+
+/**
+ * The customer's number, masked until "Show number" (logged, convex/lib/contacts.ts); then a
+ * call link and the WhatsApp button.
+ */
+function RequestContact({ contactRef, masked, message, onWhatsapp }: { contactRef: string; masked: string; message: string; onWhatsapp: () => void }) {
+  const { contact, error, busy, open } = useContact(contactRef);
+  if (!contact?.phone) {
+    return (
+      <>
+        <span className="record-meta">{masked}</span>
+        <button className="button button-small button-secondary" type="button" disabled={busy} onClick={() => void open()}>
+          {busy ? "Opening…" : "📞 Show number"}
+        </button>
+        {error ? <span className="auth-message" role="status">{error}</span> : null}
+      </>
+    );
+  }
+  const wa = whatsappDigits(contact.phone);
+  return (
+    <>
+      <a className="button button-small button-secondary" href={`tel:${contact.phone.replace(/\s/g, "")}`}>📞 {contact.phone}</a>
+      {wa ? (
+        <a className="button button-small button-whatsapp" target="_blank" rel="noopener noreferrer" onClick={onWhatsapp} href={whatsappLink(wa, message)}>
+          💬 WhatsApp
+        </a>
+      ) : null}
+    </>
   );
 }

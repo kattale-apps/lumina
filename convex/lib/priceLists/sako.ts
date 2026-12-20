@@ -20,12 +20,18 @@ export type PriceList = {
   brand: string;
   title: string;
   source: string;
-  logo: string;
+  // File name of the brand logo in the list's folder; none leaves the brand's logo as it is.
+  logo?: string;
   // The list is the brand's whole range: loading it takes the brand's other products off sale.
   replacesBrand?: boolean;
   // The list's prices are the brand's distribution prices: loading gives them to the brand's brand
   // managers where they have none (a list that replaces the brand always does).
   distribution?: boolean;
+  // The list's prices replace the brand managers' distribution prices, not only where they have none.
+  updatesDistribution?: boolean;
+  // Products of the brand already in the catalogue under another SKU are matched by model, so the
+  // list updates them instead of adding them again.
+  matchByModel?: boolean;
   items: PriceListItem[];
   images: { sku: string; file: string }[];
 };

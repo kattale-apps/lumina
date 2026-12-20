@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { ConvexClientProvider } from "./ConvexClientProvider";
 import { RegisterServiceWorker } from "./RegisterServiceWorker";
 import { AppUpdateNotice } from "@/components/AppUpdateNotice";
+import { ConsentBanner } from "@/components/ConsentBanner";
+import { ScreenSecurity } from "@/components/ScreenSecurity";
 import { CustomerCareButton } from "@/components/CustomerCareButton";
 import { VisitorTracker } from "@/components/VisitorTracker";
 import "./globals.css";
@@ -33,11 +35,13 @@ export default function RootLayout({
         <RegisterServiceWorker />
         <ConvexClientProvider>
           <VisitorTracker />
+          <ScreenSecurity />
           {children}
-          {/* Bottom of the screen: the app update notice sits above the customer care button,
-              so neither covers the other. */}
+          {/* Bottom of the screen: the app update notice and the tracking consent card sit above
+              the customer care button, so none covers another. */}
           <div className="bottom-dock">
             <AppUpdateNotice />
+            <ConsentBanner />
             <CustomerCareButton />
           </div>
         </ConvexClientProvider>

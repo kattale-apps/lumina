@@ -10,6 +10,7 @@ import type { ExistingSystem, UpgradeNeeds } from "../../../estimate/upgrade/des
 import { blankUpgradeForm, toPayload, UpgradeForm } from "../../../estimate/upgrade/UpgradeForm";
 import { UpgradeReport, type Report } from "../../../estimate/upgrade/UpgradeReport";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../../workspace";
+import { LogoLoader } from "@/components/LogoLoader";
 
 function SaveToCustomer({
   tenantId, checked
@@ -26,7 +27,7 @@ function SaveToCustomer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  if (!customers) return null;
+  if (!customers) return <LogoLoader />;
   if (!customers.canWrite) {
     return <p className="hint">Your role can run upgrade checks but not save them to a customer.</p>;
   }

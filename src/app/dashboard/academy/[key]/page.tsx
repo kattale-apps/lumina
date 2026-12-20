@@ -9,7 +9,9 @@ import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../../workspace";
 import { LessonBody, LessonVideo } from "../content";
+import { isModuleKey } from "../../../../../convex/lib/academy";
 import { DraftNotice, LanguagePicker, Rich, useLanguage } from "@/lib/i18n";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Module = FunctionReturnType<typeof api.academy.getModule>;
 type Result = FunctionReturnType<typeof api.academy.submitQuiz>;
@@ -153,7 +155,7 @@ function Quiz({ tenantId, module: m }: { tenantId: Id<"tenants">; module: Module
 function ModuleView({ tenantId }: { tenantId: Id<"tenants"> }) {
   const { t, lang } = useLanguage();
   const params = useParams<{ key: string }>();
-  const known = ["m1", "m2", "m3", "m4"].includes(params.key);
+  const known = isModuleKey(params.key);
   const m = useQuery(api.academy.getModule, known ? { tenantId, key: params.key, lang } : "skip");
 
   if (!known) {
@@ -164,7 +166,7 @@ function ModuleView({ tenantId }: { tenantId: Id<"tenants"> }) {
       </>
     );
   }
-  if (!m) return <p className="muted">{t("academy.loadingModule")}</p>;
+  if (!m) return <LogoLoader message={t("academy.loadingModule")} />;
 
   return (
     <article className="academy-module">

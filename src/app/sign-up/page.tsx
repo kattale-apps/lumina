@@ -200,6 +200,7 @@ function SignUpForm() {
         onChange={(e) => setForm({ ...form, login: e.target.value })}
       />
       <p className="hint">{t("signup.loginHint")}</p>
+      <p className="hint"><Rich text={t("signup.privacy")} link={(label) => <Link href="/privacy">{label}</Link>} /></p>
       <label htmlFor="su-password">{t("signup.passwordRule")}</label>
       <PasswordInput id="su-password" autoComplete="new-password" value={form.password} onChange={(password) => setForm({ ...form, password })} />
       {/* Came through a link: its code is used as it is. Otherwise a code can be typed, if they have one. */}

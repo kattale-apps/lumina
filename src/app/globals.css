@@ -1867,8 +1867,17 @@ html { scroll-padding-top: 96px; }
 }
 .topbar::before { top: 0; bottom: 0; background: var(--canvas); box-shadow: 0 0 0 100vmax var(--canvas); }
 .topbar::after { bottom: 0; height: 1px; background: var(--line); box-shadow: 0 0 0 100vmax var(--line); }
-/* The open menu scrolls on its own when it is taller than the screen. */
-.topbar-float .workspace-menu { max-height: calc(100vh - 100px); overflow-y: auto; overscroll-behavior: contain; }
+/* The open menu scrolls on its own when it is taller than the screen. 100dvh is the height
+   actually visible (on iPhones 100vh also counts the space under Safari's toolbars, which hid the
+   last items such as Sign out); the menu also sets its height from the visible screen itself. */
+.topbar-float .workspace-menu {
+  max-height: calc(100vh - 100px);
+  max-height: calc(100dvh - 100px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
 /* Long product names in a dropdown must not push a form wider than the screen. */
 .panel-form { min-width: 0; max-width: 100%; }
 .panel-form select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
@@ -2011,7 +2020,7 @@ html { scroll-padding-top: 96px; }
   bottom: 88px;
   z-index: 59;
   width: min(390px, calc(100vw - 40px));
-  max-height: calc(100vh - 120px);
+  max-height: calc(100vh - 120px); max-height: calc(100dvh - 120px);
   overflow: auto;
   padding: 18px;
   border: 1px solid var(--line);
@@ -2024,7 +2033,7 @@ html { scroll-padding-top: 96px; }
 .shop-cart-close { width: 36px; height: 36px; border: 0; border-radius: 999px; background: #eef1f0; color: var(--ink); font-size: 24px; line-height: 1; cursor: pointer; }
 @media (max-width: 600px) {
   .shop-cart-float-button { right: 12px; bottom: 12px; }
-  .shop-cart-float { right: 12px; bottom: 76px; width: calc(100vw - 24px); max-height: calc(100vh - 96px); }
+  .shop-cart-float { right: 12px; bottom: 76px; width: calc(100vw - 24px); max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); }
 }
 
 /*
@@ -2101,7 +2110,7 @@ body:has(.care-float) { padding-bottom: 76px; }
   color: var(--green); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer;
 }
 .app-download-warning { margin: 6px 0 0; max-width: 520px; color: var(--muted); font-size: 13px; line-height: 1.5; }
-.app-update-reinstall { align-items: flex-start; max-height: calc(100vh - 96px); overflow-y: auto; }
+.app-update-reinstall { align-items: flex-start; max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); overflow-y: auto; }
 .app-update-steps { margin: 6px 0 0; padding-left: 20px; color: var(--ink); font-size: 13px; line-height: 1.45; }
 .app-update-steps li + li { margin-top: 4px; }
 
@@ -2443,3 +2452,72 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .source-card { display: grid; grid-template-rows: auto 1fr; gap: 10px; align-content: start; }
 .source-photo { width: 100%; height: 160px; object-fit: contain; background: white; border-radius: 10px; }
 .source-prices { margin: 8px 0; }
+
+/* Tracking consent: a card at the bottom of the screen until the visitor chooses. */
+.consent-banner {
+  align-self: stretch;
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 8px 28px rgba(16, 37, 31, .18);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.consent-banner p { margin: 0; }
+.consent-banner a { color: var(--green); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.consent-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+
+/* Privacy notice */
+.privacy-page { display: grid; flex: 1; align-content: start; gap: 14px; max-width: 760px; padding: 28px 0 40px; line-height: 1.6; font-size: 16px; }
+.privacy-page h1 { margin: 0; color: #000; font-size: clamp(30px, 8vw, 48px); font-weight: 900; line-height: 1.08; letter-spacing: -.03em; }
+.privacy-page h2 { margin: 18px 0 0; font-size: 20px; }
+.privacy-page p, .privacy-page ul { margin: 0; }
+.privacy-page ul { padding-left: 20px; display: grid; gap: 6px; }
+.privacy-page a { color: var(--green); font-weight: 700; }
+.privacy-updated { color: var(--muted); font-size: 14px; }
+.privacy-box { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.privacy-box .consent-actions { justify-content: flex-start; }
+.site-footer-links { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+
+/* Customer contact, masked until "Show" (data loss prevention) */
+.contact-number { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.contact-number .link-button { font-weight: 700; }
+.security-check ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* Loading: the animated logo (src/components/LogoLoader.tsx). Fades in after a short delay so
+   quick loads do not flash it. */
+.logo-loader { opacity: 0; animation: logo-loader-in .25s ease-out .3s forwards; color: var(--muted); }
+.logo-loader-page {
+  display: grid; justify-items: center; align-content: center; gap: 4px;
+  width: 100%; min-height: 55vh; padding: 32px 16px; text-align: center;
+}
+.logo-loader-page .logo-anim { margin-bottom: 10px; }
+.logo-loader-name {
+  margin: 0; color: #002D63; font-family: ui-monospace, "Courier New", Consolas, monospace;
+  font-size: 22px; font-weight: 700; letter-spacing: .02em;
+}
+.logo-loader-tagline { margin: 0; color: #C27A00; font-family: Georgia, "Times New Roman", serif; font-size: 13px; font-style: italic; }
+.logo-loader-message { margin: 14px 0 0; font-size: 15px; }
+.logo-loader-inline { display: flex; align-items: center; gap: 10px; padding: 10px 0; font-size: 15px; }
+.logo-anim { display: block; flex: none; overflow: visible; }
+.logo-anim-glow { transform-box: fill-box; transform-origin: center; animation: logo-glow 2.4s ease-in-out infinite alternate; }
+.logo-anim-rays { transform-box: view-box; transform-origin: 256px 256px; animation: logo-rays 2.4s ease-in-out infinite alternate; }
+.logo-anim-rays ellipse { animation: logo-ray 1.6s ease-in-out infinite alternate; }
+.logo-anim-rays ellipse:nth-child(2), .logo-anim-rays ellipse:nth-child(5) { animation-delay: -.4s; }
+.logo-anim-rays ellipse:nth-child(3), .logo-anim-rays ellipse:nth-child(6) { animation-delay: -.8s; }
+.logo-anim-rays ellipse:nth-child(4), .logo-anim-rays ellipse:nth-child(7) { animation-delay: -1.2s; }
+.logo-anim-shine { animation: logo-shine 2.6s ease-in-out infinite; }
+@keyframes logo-loader-in { to { opacity: 1; } }
+@keyframes logo-glow { from { opacity: .65; transform: scale(.9); } to { opacity: 1; transform: scale(1.06); } }
+@keyframes logo-rays { from { transform: scale(.97); } to { transform: scale(1.04); } }
+@keyframes logo-ray { from { opacity: .6; } to { opacity: 1; } }
+@keyframes logo-shine { 0% { transform: translateX(0); } 70%, 100% { transform: translateX(760px); } }
+@media (prefers-reduced-motion: reduce) {
+  .logo-anim-glow, .logo-anim-rays, .logo-anim-rays ellipse, .logo-anim-shine { animation: none; }
+  .logo-anim-shine { display: none; }
+}

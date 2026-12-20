@@ -7,8 +7,9 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
 import { Pager, pageFor } from "../../../components/Pager";
 import { SearchSuggest } from "../../../components/SearchSuggest";
-import { countInto, matchesWords, searchWords, type Suggestion } from "@/lib/search";
+import { countInto, searchItems, searchWords, type Suggestion } from "@/lib/search";
 import { ProductFiles } from "./ProductFiles";
+import { LogoLoader } from "@/components/LogoLoader";
 
 type Categories = NonNullable<ReturnType<typeof useQuery<typeof api.catalogue.listCategories>>>;
 type Category = Categories["categories"][number];
@@ -352,7 +353,7 @@ function PriceHistory({ productId }: { productId: Id<"products"> }) {
 
 function PriceHistoryRows({ productId }: { productId: Id<"products"> }) {
   const rows = useQuery(api.products.priceHistory, { productId });
-  if (!rows) return <p className="muted">Loading…</p>;
+  if (!rows) return <LogoLoader message="Loading products…" />;
   if (rows.length === 0) return <p className="muted">No changes recorded yet. Changes are recorded from 9 December 2026.</p>;
   return (
     <div className="table-scroll">
@@ -614,13 +615,14 @@ function Products({ tenantId }: { tenantId: Id<"tenants"> }) {
   const from = dayBound(addedFrom);
   const to = dayBound(addedTo, true);
   const now = Date.now();
-  const shown = all
+  const textOf = (p: (typeof all)[number]) => `${p.name} ${p.brand} ${p.model} ${p.sku} ${p.categoryName} ${p.supplier} ${p.searchText}`;
+  // Exact words first; misspellings only when they find nothing.
+  const shown = searchItems(all, textOf, words)
     .filter((p) => {
       if ((show === "discontinued") !== Boolean(p.discontinued)) return false;
       if (filter && p.categoryId !== filter) return false;
       if (brand && p.brand !== brand) return false;
       if (supplier && p.supplier !== supplier) return false;
-      if (words.length && !matchesWords(`${p.name} ${p.brand} ${p.model} ${p.sku} ${p.categoryName} ${p.supplier} ${p.searchText}`, words)) return false;
       if (from !== null && p.addedAt < from) return false;
       if (to !== null && p.addedAt > to) return false;
       const since = p.pricing?.cost?.since ?? null;
@@ -799,8 +801,10 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<Notice>(null);
   if (!lists || lists.length === 0) return null;
-  const waiting = lists.filter((l) => l.present < l.products);
-  const loaded = lists.filter((l) => l.present >= l.products);
+  // A list waits while some of its products are missing or (for a list whose prices replace the
+  // brand's) while some prices in the catalogue are not the list's yet.
+  const waiting = lists.filter((l) => l.present < l.products || l.pricesToUpdate > 0 || l.brandToUpdate > 0 || (l.replacesBrand && l.toReplace > 0));
+  const loaded = lists.filter((l) => l.present >= l.products && l.pricesToUpdate === 0 && l.brandToUpdate === 0 && !(l.replacesBrand && l.toReplace > 0));
 
   async function run(l: NonNullable<typeof lists>[number], photosOnly: boolean) {
     setBusy(l.key);
@@ -865,8 +869,11 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
           <div>
             <span className="record-title">{l.title}</span>
             <span className="record-meta">
-              {l.products} {l.brand} products with specs, {l.photos} photos and the {l.brand} logo
-              {l.present ? ` · ${l.present} already in the catalogue` : ""}.{" "}
+              {l.products} {l.brand} products with specs, {l.photos} photos{l.hasLogo ? ` and the ${l.brand} logo` : ""}
+              {l.present ? ` · ${l.present} already in the catalogue` : ""}
+              {l.matched ? ` (${l.matched} matched by model to ${l.brand} products already there, which are updated, not added again)` : ""}
+              {l.pricesToUpdate ? ` · ${l.pricesToUpdate} with a price to update` : ""}
+              {l.brandToUpdate ? ` · ${l.brandToUpdate} to be saved under the brand name ${l.brand}` : ""}.{" "}
               {l.replacesBrand
                 ? `Replaces the ${l.brand} range: ${
                     l.toReplace
@@ -874,7 +881,11 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
                       : `no other ${l.brand} products to take off sale`
                   }. `
                 : ""}
-              {l.distribution
+              {l.updatesDistribution
+                ? `Prices are the new distribution price: they go in as the cost price${
+                    l.managers ? ` and replace the ${l.brand} brand manager's distribution price` : ` and become the ${l.brand} brand manager's price once one is set up and the list is loaded again`
+                  }.`
+                : l.distribution
                 ? `Prices are the distribution price: they go in as the cost price${
                     l.managers ? ` and as the ${l.brand} brand manager's price` : `; once a ${l.brand} brand manager is set up, tap Update on the loaded list to give them these prices`
                   }.`
@@ -883,7 +894,13 @@ function PriceLists({ tenantId }: { tenantId: Id<"tenants"> }) {
           </div>
           <div className="record-actions">
             <button type="button" className="button" disabled={busy !== ""} onClick={() => void run(l, false)}>
-              {busy === l.key ? "Loading…" : l.replacesBrand && l.toReplace ? `Load and replace ${l.brand}` : `Load ${l.brand}`}
+              {busy === l.key
+                ? "Loading…"
+                : l.replacesBrand && l.toReplace
+                  ? `Load and replace ${l.brand}`
+                  : l.present >= l.products
+                    ? l.pricesToUpdate ? `Update ${l.brand} prices` : `Update ${l.brand} products`
+                    : `Load ${l.brand}`}
             </button>
           </div>
         </div>

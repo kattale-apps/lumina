@@ -787,6 +787,7 @@ async function pdfData(ctx: Ctx, quotation: Doc<"quotations">, revision: Doc<"qu
   const tenant = await ctx.db.get(quotation.tenantId);
   const customer = await ctx.db.get(quotation.customerId);
   const site = await ctx.db.get(quotation.siteId);
+  const owner = await ctx.db.get(quotation.ownerUserId);
   const notes = [
     quotation.upgradeStudyId
       ? "Based on an upgrade study of the existing system, using the ratings reported for it; suitability is indicative until a technician has verified them."
@@ -813,6 +814,7 @@ async function pdfData(ctx: Ctx, quotation: Doc<"quotations">, revision: Doc<"qu
     taxMinor: revision.taxMinor,
     totalMinor: revision.totalMinor,
     validUntil: mode === "official" ? quotation.validUntil : undefined,
+    preparedBy: owner?.displayName,
     notes
   };
 }

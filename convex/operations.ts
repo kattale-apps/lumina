@@ -352,6 +352,19 @@ function canWork(role: AppRole, profile: Doc<"userProfiles">, installation: Doc<
   return role === "technician" && installation.technicianUserId === profile._id;
 }
 
+/**
+ * Who may see an installation's street address (data protection impact assessment, action 3):
+ * a list of homes that have just had panels and batteries fitted is valuable to thieves. The
+ * super admin always; while the job is open, the sales manager, the technician assigned and the
+ * sales agent who owns the customer. After it is completed or cancelled, only the owner.
+ */
+export function addressVisible(role: AppRole, viewerId: Id<"userProfiles">, installation: Pick<Doc<"installations">, "status" | "technicianUserId" | "ownerUserId">) {
+  if (role === "super_admin" || installation.ownerUserId === viewerId) return true;
+  const open = installation.status !== "completed" && installation.status !== "cancelled";
+  if (!open) return false;
+  return role === "sales_manager" || (role === "technician" && installation.technicianUserId === viewerId);
+}
+
 export const listTechnicians = query({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
@@ -383,12 +396,14 @@ export const listInstallations = query({
       const quotation = await ctx.db.get(i.quotationId);
       const customer = await ctx.db.get(i.customerId);
       const site = await ctx.db.get(i.siteId);
+      const showAddress = addressVisible(membership.role, profile._id, i);
       out.push({
         id: i._id,
         quotationNumber: quotation?.officialNumber ?? "",
         customerName: customer?.name ?? "",
         siteName: site?.name ?? "",
-        siteAddress: site?.address ?? "",
+        // The street address only to those who need it for an open job; others see the area.
+        siteAddress: showAddress ? site?.address ?? "" : site?.region ? `${site.region} (address hidden)` : "",
         status: i.status,
         scheduledFor: i.scheduledFor,
         completedAt: i.completedAt,

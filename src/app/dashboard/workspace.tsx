@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
 import { BackButton } from "@/components/BackButton";
@@ -14,6 +14,8 @@ import { idbAvailable, idbBackend } from "../../lib/offline/idb";
 import { OfflineStore, pendingCount } from "../../lib/offline/store";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { TwoStepGate } from "@/components/TwoStepGate";
+import { LoadingScreen } from "@/components/LogoLoader";
 
 export const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super administrator",
@@ -97,6 +99,31 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen]);
+  // The open menu ends at the bottom of the part of the screen that is actually visible, so its
+  // last items (Sign out) can always be scrolled to, also on iPhones where Safari's toolbars come
+  // and go and cover the bottom of the page.
+  const menuRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const view = window.visualViewport;
+    const fit = () => {
+      const el = menuRef.current;
+      if (!el) return;
+      const bottom = view ? view.offsetTop + view.height : window.innerHeight;
+      el.style.maxHeight = `${Math.max(160, Math.floor(bottom - el.getBoundingClientRect().top - 12))}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    window.addEventListener("orientationchange", fit);
+    view?.addEventListener("resize", fit);
+    view?.addEventListener("scroll", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      window.removeEventListener("orientationchange", fit);
+      view?.removeEventListener("resize", fit);
+      view?.removeEventListener("scroll", fit);
+    };
+  }, [menuOpen]);
   // Inventory administrators, brand managers and distributors do not work with the company's customer records.
   const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager" && role !== "distributor" && role !== "reseller";
   const supplier = role === "brand_manager" || role === "distributor" || role === "reseller";
@@ -137,7 +164,8 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     { group: "Team", href: "/dashboard/users", label: "Users", show: role === "super_admin" },
     { group: "Team", href: "/dashboard/activity", label: "Activity log", show: role === "super_admin" },
     { group: "Team", href: "/dashboard/staff", label: supplier ? "My team" : "Staff", show: role === "super_admin" || supplier },
-    { group: "Team", href: "/dashboard/support", label: "Support numbers", show: role === "super_admin" || role === "brand_manager" },
+    // Brand technician numbers no longer receive customers' problems (customer care does).
+    { group: "Team", href: "/dashboard/support", label: "Support numbers", show: false },
     { group: "Team", href: "/dashboard/translations", label: "Translations", show: role === "super_admin" },
     { group: "Team", href: "/dashboard/settings", label: "Settings", show: role === "super_admin" }
   ];
@@ -189,7 +217,7 @@ export function WorkspaceHeader({ role }: { role?: string }) {
       {role && menuOpen ? (
         <>
           <button type="button" className="menu-backdrop" aria-label="Close the menu" onClick={() => setMenuOpen(false)} />
-          <nav id="workspace-menu" className="workspace-menu" aria-label="Workspace">
+          <nav id="workspace-menu" ref={menuRef} className="workspace-menu" aria-label="Workspace">
             {groups.map((group, gi) => (
               <div key={group} className="menu-group">
                 <p className={`menu-group-title menu-tone-${(gi % 3) + 1}`}>{group}</p>
@@ -312,11 +340,12 @@ export function CompanyPage({
 
   if (!settled || !company) {
     return (
-      <StatusCard eyebrow="SOLAR SWITCH WORKSPACE" title="Loading…">
-        <p>Checking your account and company access.</p>
-      </StatusCard>
+      <LoadingScreen message="Checking your account and company access…" />
     );
   }
+
+  // Super admins and brand managers confirm a sign-in code first (convex/lib/twoStep.ts).
+  if (viewer?.state === "active" && viewer.twoStep) return <TwoStepGate to={viewer.twoStep.to} />;
 
   if (allowedRoles && !allowedRoles.includes(company.role)) {
     return (

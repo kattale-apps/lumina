@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { CustomerShell } from "@/components/CustomerShell";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { brandColours, keyOf } from "@/lib/shopLook";
+import { brandColours, keyOf, looseBrandKey, oneSpellingPerBrand, shopBrandName } from "@/lib/shopLook";
 import { PartIcon } from "@/components/PartIcon";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -20,10 +20,12 @@ import { PhotoZoom } from "@/components/PhotoZoom";
 import { useTrack } from "@/components/VisitorTracker";
 import { Pager, pageFor } from "@/components/Pager";
 import { SearchSuggest } from "@/components/SearchSuggest";
+import { ConnectionDiag } from "@/components/ConnectionDiag";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
-import { NEAREST_STEPS, countInto, hasSize, matchesWords, searchWords, sizeDistance, type Suggestion } from "@/lib/search";
+import { NEAREST_STEPS, countInto, hasSize, searchItems, searchWords, sizeDistance, type Suggestion } from "@/lib/search";
 import { byPartOrder } from "../../../convex/lib/shopParts";
 import { forgetReferral, pendingReferral } from "@/lib/referral";
+import { LogoLoader } from "@/components/LogoLoader";
 
 const CARDS_PER_PAGE = 12;
 type Detail = { id: string; imageUrl: string | null; priceMinor: number | null; currency: string | null };
@@ -59,7 +61,7 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf
     <div className="product-sheet-backdrop" onClick={onClose}>
       <section className="product-sheet" role="dialog" aria-modal="true" aria-label={page?.name ?? t("shop.details")} onClick={(e) => e.stopPropagation()}>
         <button type="button" className="shop-cart-close product-sheet-close" aria-label={t("common.close")} onClick={onClose}>×</button>
-        {page === undefined ? <p className="muted">{t("shop.loading")}</p> : null}
+        {page === undefined ? <LogoLoader variant="inline" message={t("shop.loading")} /> : null}
         {page === null ? <p className="muted">{t("shop.notAvailable")}</p> : null}
         {page ? (
           <>
@@ -83,7 +85,7 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf
                 ) : null}
               </div>
             ) : null}
-            <p className="eyebrow">{logoOf(page.brand) ? <img className="brand-logo-inline" src={logoOf(page.brand)} alt="" /> : null}<span className="brand-name" style={{ "--brand": brandColour(page.brand) } as CSSProperties}>{page.brand}</span> · <PartIcon part={page.type} /> {page.type}</p>
+            <p className="eyebrow">{logoOf(page.brand) ? <img className="brand-logo-inline" src={logoOf(page.brand)} alt="" /> : null}<span className="brand-name" style={{ "--brand": brandColour(page.brand) } as CSSProperties}>{shopBrandName(page.brand)}</span> · <PartIcon part={page.type} /> {page.type}</p>
             <h2>{page.name}</h2>
             <p className="muted">{page.model} · {page.sku}</p>
             <p className="stat-value">{page.priceMinor !== null && page.currency ? money(page.priceMinor, page.exponent, page.currency) : t("shop.priceOnRequest")}</p>
@@ -161,7 +163,10 @@ const CART_KEY = "solar-switch-cart";
 
 function Shop() {
   const t = useT();
-  const data = useQuery(api.shop.catalogue, {});
+  const rawCatalogue = useQuery(api.shop.catalogue, {});
+  // A brand typed differently on some products ("Alltop", "ALLTOP") is one brand in the shop.
+  const unified = useMemo(() => (rawCatalogue ? oneSpellingPerBrand(rawCatalogue.products) : null), [rawCatalogue]);
+  const data = useMemo(() => (rawCatalogue && unified ? { ...rawCatalogue, products: unified.products } : rawCatalogue), [rawCatalogue, unified]);
   const orders = useQuery(api.shop.myOrders, {});
   const place = useMutation(api.shop.placeOrder);
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -226,7 +231,7 @@ function Shop() {
   const [linkedBrand] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("brand") ?? ""));
   useEffect(() => {
     if (!linkedBrand || !data) return;
-    const match = data.products.find((p) => p.brand.toLowerCase() === linkedBrand.toLowerCase());
+    const match = data.products.find((p) => looseBrandKey(p.brand) === looseBrandKey(linkedBrand));
     if (match) setBrand(match.brand);
   }, [linkedBrand, data]);
 
@@ -235,7 +240,9 @@ function Shop() {
   const brandColour = useMemo(() => brandColours((data?.products ?? []).map((p) => p.brand)), [data]);
   // Brand logos set by the super admin or the brand's manager.
   const logos = useQuery(api.brandLogos.shopLogos, {});
-  const logoOf = (b: string) => logos?.[keyOf(b)];
+  // The logo may be saved under any of the brand's spellings.
+  const logoOf = (b: string) =>
+    logos?.[keyOf(b)] ?? (unified?.spellings.get(looseBrandKey(b)) ?? []).map((n) => logos?.[keyOf(n)]).find(Boolean);
   // Brands follow the chosen part, so a brand chip never leads to an empty list.
   const brands = useMemo(
     () => [...new Set((data?.products ?? []).filter((p) => !part || p.type === part).map((p) => p.brand))].sort(),
@@ -257,13 +264,14 @@ function Shop() {
     if (!data) return [];
     const words = searchWords(search);
     const products = data.products;
-    const inFilters = products.filter((p) => (!part || p.type === part) && (!brand || p.brand === brand));
+    const inFilters = products.filter((p) => (!part || p.type === part) && (!brand || looseBrandKey(p.brand) === looseBrandKey(brand)));
     const textOf = (p: (typeof products)[number]) => `${p.name} ${p.brand} ${p.model} ${p.description} ${p.category} ${p.type} ${p.specText}`;
-    let found = words.length ? inFilters.filter((p) => matchesWords(textOf(p), words)) : inFilters;
+    // Exact words first; misspellings ("baterry", "solarpannels") only when they find nothing.
+    let found = searchItems(inFilters, textOf, words);
     // A size nobody sells (e.g. "550w panel"): show the nearest sizes instead of nothing.
     for (const widen of NEAREST_STEPS) {
       if (found.length || !hasSize(words)) break;
-      found = inFilters.filter((p) => matchesWords(textOf(p), words, widen));
+      found = searchItems(inFilters, textOf, words, widen);
     }
     // Typed a size: the closest sizes first ("5kwh": 5 kWh, then 5.12 kWh, then 4.8 kWh).
     if (hasSize(words)) {
@@ -300,7 +308,13 @@ function Shop() {
     setKnown((k) => ({ ...k, ...Object.fromEntries(details.map((d) => [d.id as string, d])) }));
   }
 
-  if (data === undefined) return <p className="muted">{t("shop.loading")}</p>;
+  if (data === undefined)
+    return (
+      <>
+        <LogoLoader message={t("shop.loading")} />
+        <ConnectionDiag waitingFor="catalogue" />
+      </>
+    );
 
   const byId = new Map(data.products.map((p) => [p.id as string, p]));
   const lines = Object.entries(cart)
@@ -653,7 +667,7 @@ function Gate() {
     if (ready && !readPendingCart() && (hasPendingRequests() || readPendingEstimate())) router.replace("/my-requests");
   }, [ready, router]);
 
-  if (isLoading || (isAuthenticated && (me === undefined || access === undefined))) return <Page><p className="muted">{t("common.loading")}</p></Page>;
+  if (isLoading || (isAuthenticated && (me === undefined || access === undefined))) return <Page><LogoLoader /></Page>;
   return <Page signedIn={Boolean(me?.signedIn)}><Shop /></Page>;
 }
 

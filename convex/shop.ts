@@ -4,6 +4,7 @@ import { isPriorityProduct } from "./lib/priority";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./lib/audit";
+import { contactRef, maskEmail, maskPhone } from "./lib/contacts";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
 import { brandKey, filterForViewer } from "./lib/brandAccess";
 import { validatePhone } from "./lib/crm";
@@ -16,7 +17,6 @@ import { STILL_SIGNING_IN } from "./lib/signup";
 import { requireText } from "./lib/validation";
 import { requesterAccount } from "./lib/requester";
 import { orderStatusChanged, recordReferral } from "./lib/referral";
-import { activeSupportFor } from "./support";
 import { hiddenShopBrands, shownInShop } from "./shopBrands";
 import { offerBook, type Offer } from "./suppliers";
 import { rankSourceOffers, type SourceTier } from "./lib/sourcing";
@@ -403,8 +403,8 @@ export const myOrders = query({
       .withIndex("by_customer_time", (q) => q.eq("customerAccountId", found.account._id))
       .order("desc")
       .take(50);
-    // Where a problem with each purchased item goes: the brand's technicians (once the super admin
-    // has activated their numbers), else customer care, else nowhere on WhatsApp.
+    // Where a problem with each purchased item goes: Solar Switch customer care on WhatsApp, if
+    // its number is set (never a brand's own technicians).
     const settings = await ctx.db
       .query("publicEstimatorSettings")
       .withIndex("by_tenant", (q) => q.eq("tenantId", found.account.tenantId))
@@ -414,8 +414,7 @@ export const myOrders = query({
     const supportFor = async (brand: string) => {
       const key = brandKey(brand);
       if (!supportByBrand.has(key)) {
-        const technicians = await activeSupportFor(ctx, found.account.tenantId, brand);
-        supportByBrand.set(key, technicians ? "technician" : care ? "care" : null);
+        supportByBrand.set(key, care ? "care" : null);
       }
       return supportByBrand.get(key)!;
     };
@@ -548,12 +547,13 @@ export const listOrders = query({
     for (const o of rows) {
       const items = o.items.filter((i) => i.handlerUserId === profile._id);
       if (items.length === 0) continue;
+      // Partners supply items to Solar Switch, which delivers to the customer, so the items given
+      // to them carry no customer details at all: no name, phone or delivery address.
       mine.push({
         id: o._id,
         number: orderNumber(o),
         createdAt: o.createdAt,
         status: o.status,
-        deliveryLocation: o.deliveryLocation,
         exponent: currencyExponent(o.currency),
         items: items.map(myItem)
       });
@@ -623,8 +623,10 @@ export const listOrders = query({
         originator: {
           kind: byStaff ? ("staff" as const) : account ? ("customer" as const) : ("guest" as const),
           name: o.customerName,
-          phone: o.customerPhone,
-          email: accountProfile?.email ?? null,
+          // Masked: the full number comes from contacts.reveal, which is logged.
+          phone: maskPhone(o.customerPhone),
+          contactRef: contactRef("order", o._id),
+          email: accountProfile?.email ? maskEmail(accountProfile.email) : null,
           staffName: byStaff && placedBy ? placedBy.displayName || placedBy.email || "Staff" : null
         },
         deliveryLocation: o.deliveryLocation,

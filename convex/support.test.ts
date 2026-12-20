@@ -60,7 +60,7 @@ async function setup() {
 }
 
 describe("brand support and customers' product problems", () => {
-  test("a brand manager lists technician numbers; they take turns; other brands go to customer care", async () => {
+  test("every product problem goes to customer care, whatever technician numbers a brand lists", async () => {
     const c = await setup();
     const support = await c.bm.query(api.support.getSupport, { tenantId: c.tenantId });
     expect(support).toMatchObject({ brands: ["deye"], numbers: [], team: [{ name: "tech" }] });
@@ -85,33 +85,16 @@ describe("brand support and customers' product problems", () => {
     for (const number of ["0772 000001", "0772 000002"]) {
       await c.asOwner.mutation(api.support.setNumberActive, { tenantId: c.tenantId, ownerUserId: bmId, number, active: true });
     }
-    expect(await itemSupport()).toEqual([["Deye", "technician"], ["Lumina", "care"]]);
-
+    // Even with active brand technician numbers, problems go to Solar Switch customer care, so the
+    // customer's details stay with Solar Switch (data protection impact assessment, Assessment 3).
+    expect(await itemSupport()).toEqual([["Deye", "care"], ["Lumina", "care"]]);
     const first = await report(c.deye);
-    expect(first).toMatchObject({ whatsapp: "256772000001", sentToName: "tech" });
+    expect(first).toMatchObject({ whatsapp: "256700999999", sentToName: "Acme Solar customer care" });
+    expect(first.text).toContain("Hello, I need help with a Deye product");
     expect(first.text).toContain("Panel DEYE-1 (Deye DEYE-1)");
     expect(first.text).toContain("Warranty: 120 months");
     expect(first.text).toContain("Problem: Not charging");
-    expect((await report(c.deye)).whatsapp).toBe("256772000002");
-    expect((await report(c.deye)).whatsapp).toBe("256772000001");
-    // The brand manager changes one number: the new one waits; the unchanged one stays active.
-    await c.bm.mutation(api.support.setSupport, {
-      tenantId: c.tenantId,
-      technicians: [{ name: "tech", number: "0772 000001", userId: c.people["tech@acme.ug"].profileId }, { name: "Field tech", number: "0772 000009" }]
-    });
-    expect((await c.bm.query(api.support.getSupport, { tenantId: c.tenantId })).numbers.map((n) => n.active)).toEqual([true, false]);
-    expect((await report(c.deye)).whatsapp).toBe("256772000001");
-    expect((await report(c.deye)).whatsapp).toBe("256772000001");
-    // Numbers the super admin enters are active at once, unless they untick them.
-    await c.asOwner.mutation(api.support.setSupport, {
-      tenantId: c.tenantId, ownerUserId: bmId,
-      technicians: [{ name: "HQ", number: "0772 000005" }, { name: "Spare", number: "0772 000006", active: false }]
-    });
-    expect((await c.asOwner.query(api.support.getSupport, { tenantId: c.tenantId, ownerUserId: bmId })).numbers.map((n) => [n.name, n.active])).toEqual([
-      ["HQ", true], ["Spare", false]
-    ]);
-    expect((await report(c.deye)).whatsapp).toBe("256772000005");
-    // Lumina has no brand team with technicians: customer care.
+    expect((await report(c.deye)).whatsapp).toBe("256700999999");
     expect(await report(c.lumina)).toMatchObject({ whatsapp: "256700999999", sentToName: "Acme Solar customer care" });
   });
 
@@ -152,7 +135,13 @@ describe("brand support and customers' product problems", () => {
     await expect(c.buyer.query(api.support.listIssues, { tenantId: c.tenantId })).rejects.toThrow();
 
     const [deyeIssue] = await c.bm.query(api.support.listIssues, { tenantId: c.tenantId });
-    expect(deyeIssue.customer).toEqual({ name: "Buyer", phone: "+256 700 000000" });
+    // A brand manager (a partner business) sees the problem but not who reported it, and cannot open
+    // the number; Solar Switch staff see the name and a masked number they can open.
+    expect(deyeIssue.customer).toMatchObject({ name: "Customer (details kept by Solar Switch)", phone: null });
+    await expect(c.bm.mutation(api.contacts.reveal, { ref: deyeIssue.customer.contactRef })).rejects.toThrow();
+    const ownerView = (await c.asOwner.query(api.support.listIssues, { tenantId: c.tenantId })).find((i) => i.brand === "Deye")!;
+    expect(ownerView.customer).toMatchObject({ name: "Buyer", phone: "0700 •••• 00" });
+    expect(await c.asOwner.mutation(api.contacts.reveal, { ref: ownerView.customer.contactRef })).toMatchObject({ phone: "+256 700 000000" });
     const lumIssue = (await c.asOwner.query(api.support.listIssues, { tenantId: c.tenantId })).find((i) => i.brand === "Lumina")!;
     await expect(c.bm.mutation(api.support.setIssueStatus, { tenantId: c.tenantId, issueId: lumIssue.id, status: "resolved" })).rejects.toThrow(/not found/);
     await c.as("tech@acme.ug").mutation(api.support.setIssueStatus, { tenantId: c.tenantId, issueId: deyeIssue.id, status: "in_progress", note: "Visiting Tuesday" });

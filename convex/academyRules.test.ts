@@ -108,7 +108,7 @@ describe("module rules", () => {
 });
 
 describe("the built-in course", () => {
-  test("has the four modules in order, each valid as written", () => {
+  test("has the five modules in order, each valid as written", () => {
     expect(DEFAULT_MODULES.map((m) => m.key)).toEqual([...MODULE_KEYS]);
     for (const m of DEFAULT_MODULES) {
       expect(validateModule(m)).toBeNull();
