@@ -1213,6 +1213,8 @@ export default defineSchema({
       paidBy: v.optional(v.string()),
       reference: v.optional(v.string())
     })),
+    // The payment plan chosen at checkout (convex/payments.ts), when checkout had payment options.
+    paymentPlanId: v.optional(v.id("paymentPlans")),
     createdAt: v.number(),
     updatedAt: v.number()
   })
@@ -1537,5 +1539,127 @@ export default defineSchema({
   })
     .index("by_tenant_time", ["tenantId", "occurredAt"])
     .index("by_entity", ["entityType", "entityId"])
-    .index("by_actor_time", ["actorSubject", "occurredAt"])
+    .index("by_actor_time", ["actorSubject", "occurredAt"]),
+
+  // ---------------------------------------------------------------- checkout payments
+  // A way to pay at checkout, set up by the super admin under one of the four payment categories.
+  // The provider behind it is a connector in code (convex/lib/paymentConnectors.ts); a new
+  // financier or gateway of a kind already connected is a new option here, with no code.
+  paymentOptions: defineTable({
+    tenantId: v.id("tenants"),
+    category: v.union(v.literal("full"), v.literal("instalments"), v.literal("payg"), v.literal("wallet")),
+    connector: v.string(),
+    // "sandbox": test money only. The dev site only ever uses sandbox.
+    mode: v.union(v.literal("sandbox"), v.literal("live")),
+    enabled: v.boolean(),
+    name: v.string(),
+    description: v.optional(v.string()),
+    // The provider's name and how to reach it (for a financier: who applications go to).
+    providerName: v.optional(v.string()),
+    providerContact: v.optional(v.string()),
+    sortOrder: v.number(),
+    // Orders this option accepts, by total (minor units).
+    minTotalMinor: v.optional(v.number()),
+    maxTotalMinor: v.optional(v.number()),
+    // Added to what the customer pays: a % of the order and/or a fixed amount.
+    feePercent: v.optional(v.number()),
+    feeFixedMinor: v.optional(v.number()),
+    // Taken from a refund of savings or a cancelled plan.
+    refundFeeMinor: v.optional(v.number()),
+    // Long-term plans (instalments, wallet): the minimum deposit the customer must pay, when set
+    // (otherwise the customer chooses), the longest plan, and when the item is reserved.
+    minDepositPercent: v.optional(v.number()),
+    maxMonths: v.optional(v.number()),
+    reservePercent: v.optional(v.number()),
+    priceHoldDays: v.optional(v.number()),
+    // Who may use it: signed-in customers only (long-term plans always), or guests too.
+    accountsOnly: v.boolean(),
+    // The option's terms; each change makes a new version, and a plan keeps the one accepted.
+    termsVersion: v.number(),
+    terms: v.string(),
+    // Extra information collected at checkout for this option.
+    questions: v.array(v.object({
+      key: v.string(),
+      label: v.string(),
+      type: v.union(
+        v.literal("text"), v.literal("number"), v.literal("date"), v.literal("phone"),
+        v.literal("nationalId"), v.literal("choice"), v.literal("address"), v.literal("consent")
+      ),
+      required: v.boolean(),
+      options: v.optional(v.array(v.string())),
+      help: v.optional(v.string())
+    })),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    updatedBy: v.optional(v.string())
+  })
+    .index("by_tenant_category", ["tenantId", "category"]),
+
+  // How one order is being paid: the option chosen, the terms accepted, the answers given, and
+  // where it stands. Amounts paid live in paymentLedger, never on the plan.
+  paymentPlans: defineTable({
+    tenantId: v.id("tenants"),
+    orderId: v.id("shopOrders"),
+    optionId: v.id("paymentOptions"),
+    category: v.union(v.literal("full"), v.literal("instalments"), v.literal("payg"), v.literal("wallet")),
+    connector: v.string(),
+    mode: v.union(v.literal("sandbox"), v.literal("live")),
+    optionName: v.string(),
+    customerAccountId: v.optional(v.id("customerAccounts")),
+    currency: v.string(),
+    orderTotalMinor: v.number(),
+    feeMinor: v.number(),
+    // What the customer pays in all (order + fee); a financier's plan: what it finances.
+    amountMinor: v.number(),
+    status: v.union(
+      v.literal("awaiting_payment"),
+      v.literal("awaiting_decision"),
+      v.literal("approved"),
+      v.literal("declined"),
+      v.literal("paid"),
+      v.literal("failed"),
+      v.literal("cancelled")
+    ),
+    termsVersion: v.number(),
+    // The terms exactly as accepted, so a later change never rewrites them.
+    termsText: v.string(),
+    termsAcceptedAt: v.number(),
+    answers: v.array(v.object({ key: v.string(), label: v.string(), value: v.string() })),
+    // A financier's decision, entered by the super admin (general financier option).
+    decision: v.optional(v.object({
+      outcome: v.union(v.literal("approved"), v.literal("declined")),
+      note: v.optional(v.string()),
+      by: v.string(),
+      at: v.number()
+    })),
+    // Lets the customer (or a guest) open the plan's payment page without an account.
+    accessKey: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number()
+  })
+    .index("by_tenant_time", ["tenantId", "createdAt"])
+    .index("by_order", ["orderId"])
+    .index("by_customer_time", ["customerAccountId", "createdAt"]),
+
+  // Every amount in or out of a payment plan, one row each, never edited once settled: payments,
+  // refunds, fees and financier payouts, with the provider's reference.
+  paymentLedger: defineTable({
+    tenantId: v.id("tenants"),
+    planId: v.id("paymentPlans"),
+    orderId: v.id("shopOrders"),
+    kind: v.union(v.literal("payment"), v.literal("refund"), v.literal("fee"), v.literal("payout")),
+    amountMinor: v.number(),
+    currency: v.string(),
+    status: v.union(v.literal("pending"), v.literal("succeeded"), v.literal("failed")),
+    connector: v.string(),
+    mode: v.union(v.literal("sandbox"), v.literal("live")),
+    reference: v.string(),
+    providerReference: v.optional(v.string()),
+    note: v.optional(v.string()),
+    createdAt: v.number(),
+    settledAt: v.optional(v.number())
+  })
+    .index("by_plan_time", ["planId", "createdAt"])
+    .index("by_tenant_time", ["tenantId", "createdAt"])
+    .index("by_reference", ["reference"])
 });

@@ -294,101 +294,126 @@ export const productPage = query({
 });
 
 /** Places an order. Prices are recomputed here; nothing the browser sends about price is trusted. */
+export const ORDER_ARGS = {
+  items: v.array(v.object({ productId: v.id("products"), quantity: v.number() })),
+  deliveryLocation: v.string(),
+  note: v.optional(v.string()),
+  // Only for someone without a customer account; a customer's own details are used otherwise.
+  name: v.optional(v.string()),
+  phone: v.optional(v.string()),
+  // Real people leave this empty; bots tend to fill every field.
+  website: v.optional(v.string())
+};
+
+type OrderInput = {
+  items: { productId: Id<"products">; quantity: number }[];
+  deliveryLocation: string;
+  note?: string;
+  name?: string;
+  phone?: string;
+};
+
+/**
+ * Places a shop order: checks the basket against the catalogue and today's prices, and saves the
+ * order as new. Shared by the shop's plain order button and checkout with a payment option
+ * (convex/payments.ts), so both make orders exactly the same way.
+ */
+export async function createShopOrder(ctx: MutationCtx, args: OrderInput) {
+  const tenant = await openCompany(ctx);
+  if (!tenant) throw new ConvexError("The public shop is not open right now.");
+  // Public and staff customers can place shop orders for the open company.
+  // Staff place orders for customers, with the customer's name and phone.
+  const viewer = await findViewerProfile(ctx);
+  const signedIn = viewer?.profile && viewer.profile.status === "active" ? viewer.profile : null;
+  // A member of staff ordering for a customer types the customer's name and phone: the order is
+  // the customer's, not tied to the staff member's own account (placedByUserId records who did it).
+  const staffMembership = signedIn
+    ? await ctx.db
+        .query("memberships")
+        .withIndex("by_user_tenant", (q) => q.eq("userId", signedIn._id).eq("tenantId", tenant._id))
+        .unique()
+    : null;
+  const forCustomer = staffMembership?.status === "active" && Boolean(args.name?.trim() && args.phone?.trim());
+  const account = forCustomer ? null : await requesterAccount(ctx, tenant._id, signedIn, { name: args.name, phone: args.phone });
+  const customerName = requireText(account?.name ?? args.name ?? "", "Name", 100);
+  const customerPhone = validatePhone(account?.phone ?? args.phone ?? "");
+
+  if (args.items.length === 0) throw new ConvexError("Add at least one product to your order.");
+  if (args.items.length > MAX_LINES) throw new ConvexError(`An order can have at most ${MAX_LINES} products.`);
+  const deliveryLocation = requireText(args.deliveryLocation, "Delivery location", 200);
+  const note = args.note?.trim() ? requireText(args.note, "Note", 500) : undefined;
+
+  const now = Date.now();
+  const recent = await ctx.db
+    .query("shopOrders")
+    .withIndex("by_tenant_phone_time", (q) => q.eq("tenantId", tenant._id).eq("customerPhone", customerPhone).gte("createdAt", now - DAY))
+    .collect();
+  if (recent.length >= MAX_ORDERS_PER_DAY) throw new ConvexError("You have placed many orders today. Please contact us.");
+
+  const hidden = await hiddenShopBrands(ctx, tenant._id);
+  const seen = new Set<string>();
+  const lines = [];
+  let currency: string | null = null;
+  let total = 0;
+  for (const item of args.items) {
+    if (seen.has(item.productId)) throw new ConvexError("A product is listed twice.");
+    seen.add(item.productId);
+    if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 1000) {
+      throw new ConvexError("Quantity must be a whole number from 1 to 1000.");
+    }
+    const product = await ctx.db.get(item.productId);
+    if (!product || product.tenantId !== tenant._id || product.status !== "active" || !shownInShop(hidden, product)) {
+      throw new ConvexError("One of the products is no longer available.");
+    }
+    const category = await ctx.db.get(product.categoryId);
+    if (!category || category.status !== "active") throw new ConvexError("One of the products is no longer available.");
+    const price = await productPrice(ctx, product);
+    if (!price) throw new ConvexError(`${product.name} has no price yet. Ask us for a quote.`);
+    if (currency && currency !== price.currency) throw new ConvexError("These products are priced in different currencies. Order them separately.");
+    currency = price.currency;
+    total += price.listMinor * item.quantity;
+    lines.push({
+      productId: product._id,
+      name: product.name,
+      brand: product.brand,
+      model: product.model,
+      sku: product.sku,
+      quantity: item.quantity,
+      unitPriceMinor: price.listMinor
+    });
+  }
+
+  const number = await nextOrderNumber(ctx, tenant._id);
+  const id = await ctx.db.insert("shopOrders", {
+    tenantId: tenant._id,
+    customerAccountId: account?._id,
+    customerName,
+    customerPhone,
+    deliveryLocation,
+    note,
+    currency: currency!,
+    items: lines,
+    totalMinor: total,
+    status: "new",
+    number,
+    placedByUserId: signedIn?._id,
+    createdAt: now,
+    updatedAt: now
+  });
+  return { orderId: id, number, tenant, account, currency: currency!, totalMinor: total, signedIn };
+}
+
+/** The company whose public shop is open, for other modules (checkout payments). */
+export async function openShopCompany(ctx: QueryCtx) {
+  return await openCompany(ctx);
+}
+
 export const placeOrder = mutation({
-  args: {
-    items: v.array(v.object({ productId: v.id("products"), quantity: v.number() })),
-    deliveryLocation: v.string(),
-    note: v.optional(v.string()),
-    // Only for someone without a customer account; a customer's own details are used otherwise.
-    name: v.optional(v.string()),
-    phone: v.optional(v.string()),
-    // Real people leave this empty; bots tend to fill every field.
-    website: v.optional(v.string())
-  },
+  args: ORDER_ARGS,
   handler: async (ctx, args) => {
     if (args.website) return { orderId: null, number: null };
-    const tenant = await openCompany(ctx);
-    if (!tenant) throw new ConvexError("The public shop is not open right now.");
-    // Public and staff customers can place shop orders for the open company.
-    // Staff place orders for customers, with the customer's name and phone.
-    const viewer = await findViewerProfile(ctx);
-    const signedIn = viewer?.profile && viewer.profile.status === "active" ? viewer.profile : null;
-    // A member of staff ordering for a customer types the customer's name and phone: the order is
-    // the customer's, not tied to the staff member's own account (placedByUserId records who did it).
-    const staffMembership = signedIn
-      ? await ctx.db
-          .query("memberships")
-          .withIndex("by_user_tenant", (q) => q.eq("userId", signedIn._id).eq("tenantId", tenant._id))
-          .unique()
-      : null;
-    const forCustomer = staffMembership?.status === "active" && Boolean(args.name?.trim() && args.phone?.trim());
-    const account = forCustomer ? null : await requesterAccount(ctx, tenant._id, signedIn, { name: args.name, phone: args.phone });
-    const customerName = requireText(account?.name ?? args.name ?? "", "Name", 100);
-    const customerPhone = validatePhone(account?.phone ?? args.phone ?? "");
-
-    if (args.items.length === 0) throw new ConvexError("Add at least one product to your order.");
-    if (args.items.length > MAX_LINES) throw new ConvexError(`An order can have at most ${MAX_LINES} products.`);
-    const deliveryLocation = requireText(args.deliveryLocation, "Delivery location", 200);
-    const note = args.note?.trim() ? requireText(args.note, "Note", 500) : undefined;
-
-    const now = Date.now();
-    const recent = await ctx.db
-      .query("shopOrders")
-      .withIndex("by_tenant_phone_time", (q) => q.eq("tenantId", tenant._id).eq("customerPhone", customerPhone).gte("createdAt", now - DAY))
-      .collect();
-    if (recent.length >= MAX_ORDERS_PER_DAY) throw new ConvexError("You have placed many orders today. Please contact us.");
-
-    const hidden = await hiddenShopBrands(ctx, tenant._id);
-    const seen = new Set<string>();
-    const lines = [];
-    let currency: string | null = null;
-    let total = 0;
-    for (const item of args.items) {
-      if (seen.has(item.productId)) throw new ConvexError("A product is listed twice.");
-      seen.add(item.productId);
-      if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 1000) {
-        throw new ConvexError("Quantity must be a whole number from 1 to 1000.");
-      }
-      const product = await ctx.db.get(item.productId);
-      if (!product || product.tenantId !== tenant._id || product.status !== "active" || !shownInShop(hidden, product)) {
-        throw new ConvexError("One of the products is no longer available.");
-      }
-      const category = await ctx.db.get(product.categoryId);
-      if (!category || category.status !== "active") throw new ConvexError("One of the products is no longer available.");
-      const price = await productPrice(ctx, product);
-      if (!price) throw new ConvexError(`${product.name} has no price yet. Ask us for a quote.`);
-      if (currency && currency !== price.currency) throw new ConvexError("These products are priced in different currencies. Order them separately.");
-      currency = price.currency;
-      total += price.listMinor * item.quantity;
-      lines.push({
-        productId: product._id,
-        name: product.name,
-        brand: product.brand,
-        model: product.model,
-        sku: product.sku,
-        quantity: item.quantity,
-        unitPriceMinor: price.listMinor
-      });
-    }
-
-    const number = await nextOrderNumber(ctx, tenant._id);
-    const id = await ctx.db.insert("shopOrders", {
-      tenantId: tenant._id,
-      customerAccountId: account?._id,
-      customerName,
-      customerPhone,
-      deliveryLocation,
-      note,
-      currency: currency!,
-      items: lines,
-      totalMinor: total,
-      status: "new",
-      number,
-      placedByUserId: signedIn?._id,
-      createdAt: now,
-      updatedAt: now
-    });
-    return { orderId: id, number };
+    const placed = await createShopOrder(ctx, args);
+    return { orderId: placed.orderId, number: placed.number };
   }
 });
 

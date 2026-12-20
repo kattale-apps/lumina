@@ -2521,3 +2521,43 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
   .logo-anim-glow, .logo-anim-rays, .logo-anim-rays ellipse, .logo-anim-shine { animation: none; }
   .logo-anim-shine { display: none; }
 }
+
+/* ---------------------------------------------------------------- checkout payment options */
+.pay-step { border: 0; padding: 0; margin: 16px 0 8px; display: grid; gap: 12px; min-width: 0; }
+.pay-step legend { font-weight: 700; font-size: 1.05rem; margin-bottom: 8px; padding: 0; }
+.pay-categories { display: grid; gap: 8px; }
+.pay-category {
+  display: grid; gap: 2px; text-align: left; width: 100%;
+  padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  font: inherit; color: inherit; cursor: pointer; min-height: 56px;
+}
+.pay-category span { color: var(--muted); font-size: 0.9rem; }
+.pay-category-on { border: 2px solid var(--green); background: #f3f8f5; padding: 13px 15px; }
+.pay-options { display: grid; gap: 8px; }
+.pay-option { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.pay-option input { margin-top: 3px; }
+.pay-option-on { border-color: var(--green); background: #f3f8f5; }
+.pay-option-off { opacity: 0.6; cursor: not-allowed; }
+.pay-option-body { display: grid; gap: 2px; }
+.pay-option-body .pill { justify-self: start; }
+.pay-details { display: grid; gap: 10px; }
+.pay-subhead { font-weight: 700; margin: 4px 0 0; }
+.pay-questions { display: grid; gap: 10px; }
+.pay-question { display: grid; gap: 4px; }
+.pay-terms {
+  white-space: pre-wrap; max-height: 220px; overflow-y: auto; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: #fafcfb; font-size: 0.9rem; line-height: 1.45;
+}
+.checkbox-row { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; }
+.checkbox-row input { margin-top: 3px; flex: none; width: auto; }
+.pay-page h1 { margin-bottom: 8px; }
+.pay-summary { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 4px; }
+.pay-test { border: 1px dashed var(--line); border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+.form-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; }
+.pay-question-edit { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; }
+.pay-admin-category { margin-top: 16px; }
+.pay-plan-detail { margin: 12px 0; }
+.pay-answers { display: grid; gap: 6px; margin: 0; }
+.pay-answers div { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: 8px; }
+.pay-answers dt { color: var(--muted); }
+.pay-answers dd { margin: 0; overflow-wrap: anywhere; }

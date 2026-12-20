@@ -1,0 +1,591 @@
+import { ConvexError, v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { findViewerProfile, requireTenantMembership } from "./lib/auth";
+import { recordAudit } from "./lib/audit";
+import { currencyExponent } from "./lib/money";
+import {
+  CATEGORY_LABELS,
+  CONNECTORS,
+  PAYMENT_CATEGORIES,
+  checkAnswers,
+  checkQuestions,
+  connectorInfo,
+  feeFor,
+  fitsTotal,
+  type PaymentCategory,
+  type Question
+} from "./lib/paymentConnectors";
+import { ORDER_ARGS, createShopOrder, openShopCompany } from "./shop";
+
+/**
+ * Checkout payments (phase 1 of the checkout payment options plan).
+ *
+ * Checkout shows up to four payment categories (pay in full, instalments, pay as you use, save up
+ * for it); each holds the payment options the super admin switched on. Choosing one: the customer
+ * accepts its terms (the version is kept on the plan), answers its questions, and the order is
+ * placed with a payment plan. Money in and out is recorded in paymentLedger.
+ *
+ * With no payment option switched on, the shop works exactly as before (order placed, staff
+ * confirm it), so this can go to the live site switched off.
+ */
+
+const categoryArg = v.union(v.literal("full"), v.literal("instalments"), v.literal("payg"), v.literal("wallet"));
+const questionArg = v.object({
+  key: v.string(),
+  label: v.string(),
+  type: v.union(
+    v.literal("text"), v.literal("number"), v.literal("date"), v.literal("phone"),
+    v.literal("nationalId"), v.literal("choice"), v.literal("address"), v.literal("consent")
+  ),
+  required: v.boolean(),
+  options: v.optional(v.array(v.string())),
+  help: v.optional(v.string())
+});
+
+const MAX_TERMS = 20000;
+const LONG_TERM: readonly PaymentCategory[] = ["instalments", "wallet"];
+const CONSENT_KEY = "share_consent";
+
+function randomKey(length: number) {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+}
+
+async function requirePaymentsAdmin(ctx: QueryCtx, tenantId: Id<"tenants">) {
+  return await requireTenantMembership(ctx, tenantId, ["super_admin"]);
+}
+
+/** Whether an option can be shown to customers right now. */
+function usable(option: Doc<"paymentOptions">) {
+  const info = connectorInfo(option.connector);
+  return Boolean(option.enabled && info?.ready && info.categories.includes(option.category));
+}
+
+function publicOption(option: Doc<"paymentOptions">) {
+  return {
+    id: option._id,
+    category: option.category,
+    name: option.name,
+    description: option.description ?? "",
+    providerName: option.providerName ?? "",
+    kind: connectorInfo(option.connector)?.kind ?? "gateway",
+    sandbox: option.mode === "sandbox",
+    feePercent: option.feePercent ?? 0,
+    feeFixedMinor: option.feeFixedMinor ?? 0,
+    minTotalMinor: option.minTotalMinor ?? null,
+    maxTotalMinor: option.maxTotalMinor ?? null,
+    minDepositPercent: option.minDepositPercent ?? null,
+    accountsOnly: option.accountsOnly,
+    termsVersion: option.termsVersion,
+    terms: option.terms,
+    questions: option.questions
+  };
+}
+
+/** The payment categories and options checkout shows for the open shop (empty = no payment step). */
+export const checkoutOptions = query({
+  args: {},
+  handler: async (ctx) => {
+    const tenant = await openShopCompany(ctx);
+    if (!tenant) return { categories: [] };
+    const categories = [];
+    for (const category of PAYMENT_CATEGORIES) {
+      const options = (
+        await ctx.db
+          .query("paymentOptions")
+          .withIndex("by_tenant_category", (q) => q.eq("tenantId", tenant._id).eq("category", category))
+          .collect()
+      )
+        .filter(usable)
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+        .map(publicOption);
+      if (options.length) categories.push({ category, options });
+    }
+    return { categories };
+  }
+});
+
+async function signedInCustomer(ctx: QueryCtx) {
+  const viewer = await findViewerProfile(ctx);
+  if (!viewer?.profile || viewer.profile.status !== "active") return null;
+  return await ctx.db
+    .query("customerAccounts")
+    .withIndex("by_user", (q) => q.eq("userId", viewer.profile!._id))
+    .first();
+}
+
+/**
+ * Checkout with a payment option: places the order and its payment plan together. The terms
+ * version the customer read must still be the option's current one.
+ */
+export const startCheckout = mutation({
+  args: {
+    ...ORDER_ARGS,
+    optionId: v.id("paymentOptions"),
+    termsVersion: v.number(),
+    answers: v.array(v.object({ key: v.string(), value: v.string() }))
+  },
+  handler: async (ctx, args) => {
+    if (args.website) return null;
+    const option = await ctx.db.get(args.optionId);
+    if (!option || !usable(option)) throw new ConvexError("This payment option is not available any more. Please choose another.");
+    if (option.termsVersion !== args.termsVersion) {
+      throw new ConvexError("The terms for this payment option have just changed. Please read and accept them again.");
+    }
+    if (args.answers.length > 40) throw new ConvexError("Too many answers.");
+    const checked = checkAnswers(option.questions as Question[], Object.fromEntries(args.answers.map((a) => [a.key, a.value])));
+    if (!checked.ok) throw new ConvexError(checked.message);
+    if (option.accountsOnly && !(await signedInCustomer(ctx))) {
+      throw new ConvexError("Please sign in to your Solar Switch account to use this payment option.");
+    }
+
+    const placed = await createShopOrder(ctx, args);
+    if (placed.tenant._id !== option.tenantId) throw new ConvexError("This payment option is not available any more. Please choose another.");
+    if (option.accountsOnly && !placed.account) {
+      // A member of staff ordering for someone else: long-term plans belong to the customer's own account.
+      throw new ConvexError("This payment option is only for customers paying from their own account.");
+    }
+    if (!fitsTotal(placed.totalMinor, option)) throw new ConvexError("This payment option does not take an order of this amount. Please choose another.");
+
+    const info = connectorInfo(option.connector)!;
+    const now = Date.now();
+    const feeMinor = feeFor(placed.totalMinor, option);
+    const planId = await ctx.db.insert("paymentPlans", {
+      tenantId: option.tenantId,
+      orderId: placed.orderId,
+      optionId: option._id,
+      category: option.category,
+      connector: option.connector,
+      mode: option.mode,
+      optionName: option.name,
+      customerAccountId: placed.account?._id,
+      currency: placed.currency,
+      orderTotalMinor: placed.totalMinor,
+      feeMinor,
+      amountMinor: placed.totalMinor + feeMinor,
+      status: info.kind === "financier" ? "awaiting_decision" : "awaiting_payment",
+      termsVersion: option.termsVersion,
+      termsText: option.terms,
+      termsAcceptedAt: now,
+      answers: checked.answers,
+      accessKey: randomKey(24),
+      createdAt: now,
+      updatedAt: now
+    });
+    await ctx.db.patch(placed.orderId, { paymentPlanId: planId, payment: { status: "awaiting" }, updatedAt: now });
+    if (info.kind === "gateway" || info.kind === "test") {
+      await openPayment(ctx, (await ctx.db.get(planId))!);
+    }
+    const plan = (await ctx.db.get(planId))!;
+    return { orderId: placed.orderId, number: placed.number, planId, accessKey: plan.accessKey };
+  }
+});
+
+/** A pending payment of what is still owed, for a gateway to take (sandbox: the test page). */
+async function openPayment(ctx: MutationCtx, plan: Doc<"paymentPlans">) {
+  const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
+  const pending = ledger.find((row) => row.kind === "payment" && row.status === "pending");
+  if (pending) return pending;
+  const owed = plan.amountMinor - paidSoFar(ledger);
+  if (owed <= 0) return null;
+  const id = await ctx.db.insert("paymentLedger", {
+    tenantId: plan.tenantId,
+    planId: plan._id,
+    orderId: plan.orderId,
+    kind: "payment",
+    amountMinor: owed,
+    currency: plan.currency,
+    status: "pending",
+    connector: plan.connector,
+    mode: plan.mode,
+    reference: `PAY-${randomKey(10)}`,
+    createdAt: Date.now()
+  });
+  return await ctx.db.get(id);
+}
+
+function paidSoFar(ledger: Doc<"paymentLedger">[]) {
+  let paid = 0;
+  for (const row of ledger) {
+    if (row.status !== "succeeded") continue;
+    if (row.kind === "payment") paid += row.amountMinor;
+    if (row.kind === "refund") paid -= row.amountMinor;
+  }
+  return paid;
+}
+
+async function planForCustomer(ctx: QueryCtx, planId: Id<"paymentPlans">, key: string) {
+  const plan = await ctx.db.get(planId);
+  // The key is the plan's secret: the same answer for a missing plan and a wrong key.
+  if (!plan || key.length !== plan.accessKey.length || key !== plan.accessKey) throw new ConvexError("This payment link is not valid.");
+  return plan;
+}
+
+/** The customer's payment page: where the plan stands, and (sandbox test option) the test buttons. */
+export const planStatus = query({
+  args: { planId: v.id("paymentPlans"), key: v.string() },
+  handler: async (ctx, args) => {
+    const plan = await planForCustomer(ctx, args.planId, args.key);
+    const order = await ctx.db.get(plan.orderId);
+    const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
+    const settings = await ctx.db
+      .query("publicEstimatorSettings")
+      .withIndex("by_tenant", (q) => q.eq("tenantId", plan.tenantId))
+      .unique();
+    return {
+      number: order?.number ?? null,
+      category: plan.category,
+      categoryLabel: CATEGORY_LABELS[plan.category],
+      optionName: plan.optionName,
+      kind: connectorInfo(plan.connector)?.kind ?? "gateway",
+      sandbox: plan.mode === "sandbox",
+      status: plan.status,
+      currency: plan.currency,
+      exponent: currencyExponent(plan.currency),
+      orderTotalMinor: plan.orderTotalMinor,
+      feeMinor: plan.feeMinor,
+      amountMinor: plan.amountMinor,
+      paidMinor: paidSoFar(ledger),
+      termsVersion: plan.termsVersion,
+      decision: plan.decision ? plan.decision.outcome : null,
+      payments: ledger
+        .filter((row) => row.kind === "payment" || row.kind === "refund")
+        .map((row) => ({ reference: row.reference, kind: row.kind, amountMinor: row.amountMinor, status: row.status, at: row.settledAt ?? row.createdAt })),
+      canTest: plan.connector === "test" && plan.mode === "sandbox" && plan.status === "awaiting_payment",
+      whatsappNumber: settings?.supportWhatsappNumber ?? settings?.whatsappNumber ?? null
+    };
+  }
+});
+
+/**
+ * Sandbox test option only: settles the pending payment as the customer chose, as a real
+ * provider's confirmation would. A failed payment can be tried again.
+ */
+export const sandboxSettle = mutation({
+  args: { planId: v.id("paymentPlans"), key: v.string(), outcome: v.union(v.literal("succeeded"), v.literal("failed")) },
+  handler: async (ctx, args) => {
+    const plan = await planForCustomer(ctx, args.planId, args.key);
+    if (plan.connector !== "test" || plan.mode !== "sandbox") throw new ConvexError("Only sandbox test payments can be settled here.");
+    if (plan.status !== "awaiting_payment") throw new ConvexError("This plan is not waiting for a payment.");
+    const pending = await openPayment(ctx, plan);
+    if (!pending) throw new ConvexError("Nothing is owed on this plan.");
+    const now = Date.now();
+    await ctx.db.patch(pending._id, {
+      status: args.outcome,
+      providerReference: `SANDBOX-${randomKey(8)}`,
+      note: args.outcome === "succeeded" ? "Sandbox: payment succeeded" : "Sandbox: payment failed",
+      settledAt: now
+    });
+    if (args.outcome === "succeeded") await settleIfPaid(ctx, plan._id, `sandbox ${pending.reference}`);
+    return { ok: true };
+  }
+});
+
+/** Marks the plan and its order paid once the ledger covers the whole amount. */
+async function settleIfPaid(ctx: MutationCtx, planId: Id<"paymentPlans">, reference: string) {
+  const plan = (await ctx.db.get(planId))!;
+  const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", planId)).collect();
+  if (paidSoFar(ledger) < plan.amountMinor) return false;
+  const now = Date.now();
+  await ctx.db.patch(planId, { status: "paid", updatedAt: now });
+  await ctx.db.patch(plan.orderId, { payment: { status: "paid", paidAt: now, paidBy: "payment plan", reference }, updatedAt: now });
+  return true;
+}
+
+// ------------------------------------------------------------------ super admin
+
+const optionFields = {
+  category: categoryArg,
+  connector: v.string(),
+  mode: v.union(v.literal("sandbox"), v.literal("live")),
+  name: v.string(),
+  description: v.optional(v.string()),
+  providerName: v.optional(v.string()),
+  providerContact: v.optional(v.string()),
+  sortOrder: v.optional(v.number()),
+  minTotalMinor: v.optional(v.number()),
+  maxTotalMinor: v.optional(v.number()),
+  feePercent: v.optional(v.number()),
+  feeFixedMinor: v.optional(v.number()),
+  refundFeeMinor: v.optional(v.number()),
+  minDepositPercent: v.optional(v.number()),
+  maxMonths: v.optional(v.number()),
+  accountsOnly: v.boolean(),
+  terms: v.string(),
+  questions: v.array(questionArg)
+};
+
+/** Super admin: every payment option, the connectors and the categories, for the Payments page. */
+export const adminOptions = query({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    await requirePaymentsAdmin(ctx, args.tenantId);
+    const tenant = await ctx.db.get(args.tenantId);
+    const options = [];
+    for (const category of PAYMENT_CATEGORIES) {
+      const rows = await ctx.db
+        .query("paymentOptions")
+        .withIndex("by_tenant_category", (q) => q.eq("tenantId", args.tenantId).eq("category", category))
+        .collect();
+      options.push(...rows.sort((a, b) => a.sortOrder - b.sortOrder));
+    }
+    return {
+      currency: tenant?.defaultCurrency ?? "UGX",
+      exponent: currencyExponent(tenant?.defaultCurrency ?? "UGX"),
+      categories: PAYMENT_CATEGORIES.map((c) => ({ key: c, label: CATEGORY_LABELS[c] })),
+      connectors: CONNECTORS,
+      options: options.map((o) => ({ ...o, live: usable(o) }))
+    };
+  }
+});
+
+function whole(n: number | undefined, label: string, max: number) {
+  if (n === undefined) return undefined;
+  if (!Number.isFinite(n) || n < 0 || n > max || Math.round(n) !== n) throw new ConvexError(`${label} must be a whole number from 0 to ${max.toLocaleString("en-US")}.`);
+  return n;
+}
+
+function percent(n: number | undefined, label: string) {
+  if (n === undefined) return undefined;
+  if (!Number.isFinite(n) || n < 0 || n > 100) throw new ConvexError(`${label} must be from 0 to 100.`);
+  return Math.round(n * 100) / 100;
+}
+
+/** Super admin: adds or changes a payment option. Changed terms get a new version number. */
+export const saveOption = mutation({
+  args: { tenantId: v.id("tenants"), optionId: v.optional(v.id("paymentOptions")), ...optionFields },
+  handler: async (ctx, args) => {
+    const { profile } = await requirePaymentsAdmin(ctx, args.tenantId);
+    const info = connectorInfo(args.connector);
+    if (!info) throw new ConvexError("Choose a provider connection.");
+    if (!info.categories.includes(args.category)) throw new ConvexError(`${info.name} cannot be used for "${CATEGORY_LABELS[args.category]}".`);
+    const name = args.name.trim();
+    if (!name || name.length > 80) throw new ConvexError("The option needs a name of up to 80 letters.");
+    const terms = args.terms.trim();
+    if (!terms) throw new ConvexError("Write the option's terms and conditions: customers must accept them before paying.");
+    if (terms.length > MAX_TERMS) throw new ConvexError("The terms are too long.");
+    const mode = info.sandboxOnly ? "sandbox" : args.mode;
+    const minTotalMinor = whole(args.minTotalMinor, "Smallest order", 1e13);
+    const maxTotalMinor = whole(args.maxTotalMinor, "Largest order", 1e13);
+    if (minTotalMinor !== undefined && maxTotalMinor !== undefined && minTotalMinor > maxTotalMinor) throw new ConvexError("The smallest order is bigger than the largest.");
+    const longTerm = LONG_TERM.includes(args.category);
+    const maxMonths = longTerm ? whole(args.maxMonths ?? 6, "Longest plan (months)", 60) : undefined;
+
+    // Pay as you use: the customer's agreement to share the application with the financier.
+    let questions = args.questions.map((q) => ({
+      ...q,
+      key: q.key.trim(),
+      label: q.label.trim(),
+      help: q.help?.trim() || undefined,
+      options: q.type === "choice" ? (q.options ?? []).map((o) => o.trim()).filter(Boolean) : undefined
+    }));
+    if (info.kind === "financier" && !questions.some((q) => q.key === CONSENT_KEY)) {
+      questions = [
+        ...questions,
+        {
+          key: CONSENT_KEY,
+          label: `I agree that Solar Switch shares my application and these answers with ${args.providerName?.trim() || "the financier"} so it can decide on it.`,
+          type: "consent" as const,
+          required: true,
+          help: undefined,
+          options: undefined
+        }
+      ];
+    }
+    const problem = checkQuestions(questions);
+    if (problem) throw new ConvexError(problem);
+
+    const now = Date.now();
+    const fields = {
+      category: args.category,
+      connector: args.connector,
+      mode,
+      name,
+      description: args.description?.trim() || undefined,
+      providerName: args.providerName?.trim() || undefined,
+      providerContact: args.providerContact?.trim() || undefined,
+      sortOrder: whole(args.sortOrder ?? 0, "Order on the page", 1000) ?? 0,
+      minTotalMinor,
+      maxTotalMinor,
+      feePercent: percent(args.feePercent, "Fee %"),
+      feeFixedMinor: whole(args.feeFixedMinor, "Fixed fee", 1e12),
+      refundFeeMinor: whole(args.refundFeeMinor, "Refund fee", 1e12),
+      minDepositPercent: longTerm ? percent(args.minDepositPercent, "Minimum deposit %") : undefined,
+      maxMonths,
+      reservePercent: longTerm ? 80 : undefined,
+      priceHoldDays: longTerm ? 30 : undefined,
+      // Long-term plans and financing belong to a customer's own account.
+      accountsOnly: args.category === "full" ? args.accountsOnly : true,
+      terms,
+      questions,
+      updatedAt: now,
+      updatedBy: profile.displayName ?? profile.email ?? undefined
+    };
+
+    if (args.optionId) {
+      const existing = await ctx.db.get(args.optionId);
+      if (!existing || existing.tenantId !== args.tenantId) throw new ConvexError("That payment option no longer exists.");
+      const termsVersion = existing.terms === terms ? existing.termsVersion : existing.termsVersion + 1;
+      // A planned connector, or a change of provider, cannot stay switched on.
+      const enabled = existing.enabled && info.ready;
+      await ctx.db.patch(existing._id, { ...fields, termsVersion, enabled });
+      await recordAudit(ctx, profile, {
+        tenantId: args.tenantId,
+        action: "paymentOption.updated",
+        entityType: "paymentOptions",
+        entityId: existing._id,
+        summary: `Changed payment option "${name}"${termsVersion !== existing.termsVersion ? ` (terms now version ${termsVersion})` : ""}`
+      });
+      return { optionId: existing._id, termsVersion };
+    }
+    const optionId = await ctx.db.insert("paymentOptions", { tenantId: args.tenantId, ...fields, enabled: false, termsVersion: 1, createdAt: now });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId,
+      action: "paymentOption.created",
+      entityType: "paymentOptions",
+      entityId: optionId,
+      summary: `Added payment option "${name}" (${CATEGORY_LABELS[args.category]}, ${info.name}), switched off`
+    });
+    return { optionId, termsVersion: 1 };
+  }
+});
+
+/** Super admin: shows or hides an option at checkout. Planned connectors cannot be switched on. */
+export const setOptionEnabled = mutation({
+  args: { tenantId: v.id("tenants"), optionId: v.id("paymentOptions"), enabled: v.boolean() },
+  handler: async (ctx, args) => {
+    const { profile } = await requirePaymentsAdmin(ctx, args.tenantId);
+    const option = await ctx.db.get(args.optionId);
+    if (!option || option.tenantId !== args.tenantId) throw new ConvexError("That payment option no longer exists.");
+    const info = connectorInfo(option.connector);
+    if (args.enabled && !info?.ready) throw new ConvexError(`${info?.name ?? "This provider"} is not connected yet, so this option cannot be switched on.`);
+    await ctx.db.patch(option._id, { enabled: args.enabled, updatedAt: Date.now() });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId,
+      action: args.enabled ? "paymentOption.enabled" : "paymentOption.disabled",
+      entityType: "paymentOptions",
+      entityId: option._id,
+      summary: `${args.enabled ? "Switched on" : "Switched off"} payment option "${option.name}"`
+    });
+    return { ok: true };
+  }
+});
+
+const STATUS_FILTER = v.optional(v.union(v.literal("open"), v.literal("all")));
+const OPEN: readonly Doc<"paymentPlans">["status"][] = ["awaiting_payment", "awaiting_decision", "approved"];
+
+/** Super admin: payment plans, newest first, with what has been paid. */
+export const adminPlans = query({
+  args: { tenantId: v.id("tenants"), show: STATUS_FILTER },
+  handler: async (ctx, args) => {
+    await requirePaymentsAdmin(ctx, args.tenantId);
+    const plans = await ctx.db
+      .query("paymentPlans")
+      .withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId))
+      .order("desc")
+      .take(200);
+    const shown = args.show === "all" ? plans : plans.filter((p) => OPEN.includes(p.status));
+    const rows = [];
+    for (const plan of shown.slice(0, 100)) {
+      const order = await ctx.db.get(plan.orderId);
+      const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
+      rows.push({
+        id: plan._id,
+        number: order?.number ?? "",
+        customerName: order?.customerName ?? "",
+        category: plan.category,
+        categoryLabel: CATEGORY_LABELS[plan.category],
+        optionName: plan.optionName,
+        kind: connectorInfo(plan.connector)?.kind ?? "gateway",
+        sandbox: plan.mode === "sandbox",
+        status: plan.status,
+        currency: plan.currency,
+        exponent: currencyExponent(plan.currency),
+        amountMinor: plan.amountMinor,
+        paidMinor: paidSoFar(ledger),
+        createdAt: plan.createdAt
+      });
+    }
+    return rows;
+  }
+});
+
+/** Super admin: one plan in full: answers, the terms as accepted, the ledger, the decision. */
+export const adminPlan = query({
+  args: { tenantId: v.id("tenants"), planId: v.id("paymentPlans") },
+  handler: async (ctx, args) => {
+    await requirePaymentsAdmin(ctx, args.tenantId);
+    const plan = await ctx.db.get(args.planId);
+    if (!plan || plan.tenantId !== args.tenantId) throw new ConvexError("That payment plan no longer exists.");
+    const order = await ctx.db.get(plan.orderId);
+    const option = await ctx.db.get(plan.optionId);
+    const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
+    return {
+      ...plan,
+      kind: connectorInfo(plan.connector)?.kind ?? "gateway",
+      categoryLabel: CATEGORY_LABELS[plan.category],
+      exponent: currencyExponent(plan.currency),
+      paidMinor: paidSoFar(ledger),
+      providerName: option?.providerName ?? null,
+      providerContact: option?.providerContact ?? null,
+      order: order
+        ? { number: order.number ?? "", customerName: order.customerName, customerPhone: order.customerPhone, deliveryLocation: order.deliveryLocation, items: order.items.map((i) => ({ name: `${i.brand} ${i.name}`, model: i.model, quantity: i.quantity, unitPriceMinor: i.unitPriceMinor })) }
+        : null,
+      ledger: ledger.map((row) => ({ ...row }))
+    };
+  }
+});
+
+/** Super admin: records a financier's decision on an application (general financier option). */
+export const decideApplication = mutation({
+  args: { tenantId: v.id("tenants"), planId: v.id("paymentPlans"), outcome: v.union(v.literal("approved"), v.literal("declined")), note: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { profile } = await requirePaymentsAdmin(ctx, args.tenantId);
+    const plan = await ctx.db.get(args.planId);
+    if (!plan || plan.tenantId !== args.tenantId) throw new ConvexError("That payment plan no longer exists.");
+    if (plan.status !== "awaiting_decision") throw new ConvexError("This plan is not waiting for a financier's decision.");
+    const note = args.note?.trim().slice(0, 1000) || undefined;
+    const now = Date.now();
+    await ctx.db.patch(plan._id, {
+      status: args.outcome,
+      decision: { outcome: args.outcome, note, by: profile.displayName ?? profile.email ?? "super admin", at: now },
+      updatedAt: now
+    });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId,
+      action: `paymentPlan.${args.outcome}`,
+      entityType: "paymentPlans",
+      entityId: plan._id,
+      summary: `Recorded the financier's decision on ${plan.optionName}: ${args.outcome}`
+    });
+    return { ok: true };
+  }
+});
+
+/** Super admin: cancels a plan that is not fully paid. Payments already made stay on the ledger. */
+export const cancelPlan = mutation({
+  args: { tenantId: v.id("tenants"), planId: v.id("paymentPlans"), note: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { profile } = await requirePaymentsAdmin(ctx, args.tenantId);
+    const plan = await ctx.db.get(args.planId);
+    if (!plan || plan.tenantId !== args.tenantId) throw new ConvexError("That payment plan no longer exists.");
+    if (plan.status === "paid" || plan.status === "cancelled") throw new ConvexError("A paid or cancelled plan cannot be cancelled.");
+    const now = Date.now();
+    const pending = (await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect()).filter(
+      (row) => row.status === "pending"
+    );
+    for (const row of pending) await ctx.db.patch(row._id, { status: "failed", note: "Plan cancelled", settledAt: now });
+    await ctx.db.patch(plan._id, { status: "cancelled", updatedAt: now });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId,
+      action: "paymentPlan.cancelled",
+      entityType: "paymentPlans",
+      entityId: plan._id,
+      summary: `Cancelled the payment plan "${plan.optionName}"${args.note?.trim() ? `: ${args.note.trim().slice(0, 200)}` : ""}`
+    });
+    return { ok: true };
+  }
+});

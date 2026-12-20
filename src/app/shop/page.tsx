@@ -21,6 +21,7 @@ import { useTrack } from "@/components/VisitorTracker";
 import { Pager, pageFor } from "@/components/Pager";
 import { SearchSuggest } from "@/components/SearchSuggest";
 import { ConnectionDiag } from "@/components/ConnectionDiag";
+import { CheckoutPayment, type PaymentChoice } from "@/components/CheckoutPayment";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
 import { NEAREST_STEPS, countInto, hasSize, searchItems, searchWords, sizeDistance, type Suggestion } from "@/lib/search";
 import { byPartOrder } from "../../../convex/lib/shopParts";
@@ -169,6 +170,11 @@ function Shop() {
   const data = useMemo(() => (rawCatalogue && unified ? { ...rawCatalogue, products: unified.products } : rawCatalogue), [rawCatalogue, unified]);
   const orders = useQuery(api.shop.myOrders, {});
   const place = useMutation(api.shop.placeOrder);
+  // Payment options at checkout (none switched on = the order is placed and staff confirm it).
+  const checkout = useQuery(api.payments.checkoutOptions, {});
+  const startCheckout = useMutation(api.payments.startCheckout);
+  const [payChoice, setPayChoice] = useState<PaymentChoice | null>(null);
+  const withPayment = Boolean(checkout && checkout.categories.length > 0);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [search, setSearch] = useState("");
   const [brand, setBrand] = useState("");
@@ -367,8 +373,31 @@ function Shop() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
+    if (withPayment) {
+      if (!payChoice) return setError(t("pay.chooseFirst"));
+      if (!payChoice.accepted) return setError(t("pay.acceptFirst"));
+    }
     setBusy(true);
     try {
+      if (withPayment && payChoice) {
+        const started = await startCheckout({
+          items: lines.map((l) => ({ productId: l.id as Id<"products">, quantity: l.qty })),
+          deliveryLocation: location,
+          note: note || undefined,
+          name: account ? undefined : guest.name,
+          phone: account?.phone ? undefined : guest.phone,
+          website: guest.website || undefined,
+          optionId: payChoice.optionId,
+          termsVersion: payChoice.termsVersion,
+          answers: payChoice.answers
+        });
+        if (started) {
+          track("order", { label: `${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(total, data!.exponent, currency)}, with payment` });
+          setCart({});
+          router.push(`/pay/${started.planId}?k=${encodeURIComponent(started.accessKey)}`);
+        }
+        return;
+      }
       const sent = await place({
         items: lines.map((l) => ({ productId: l.id as Id<"products">, quantity: l.qty })),
         deliveryLocation: location,
@@ -627,8 +656,25 @@ function Shop() {
               <input id="o-loc" required maxLength={200} value={location} onChange={(e) => setLocation(e.target.value)} />
               <label htmlFor="o-note">{t("shop.note")}</label>
               <input id="o-note" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+              {withPayment && checkout ? (
+                <CheckoutPayment
+                  checkout={checkout}
+                  totalMinor={total}
+                  money={(minor) => money(minor, data.exponent, currency)}
+                  signedIn={Boolean(account)}
+                  onChange={setPayChoice}
+                />
+              ) : null}
               {error ? <p className="auth-message" role="alert">{error}</p> : null}
-              <button className="button" type="submit" disabled={busy}>{busy ? t("requests.sending") : t("shop.place")}</button>
+              <button className="button" type="submit" disabled={busy}>
+                {busy
+                  ? t("requests.sending")
+                  : withPayment && payChoice
+                    ? payChoice.kind === "financier"
+                      ? t("pay.apply")
+                      : t("pay.continue", { amount: money(payChoice.payMinor, data.exponent, currency) })
+                    : t("shop.place")}
+              </button>
             </form>
           ) : null}
         </>
