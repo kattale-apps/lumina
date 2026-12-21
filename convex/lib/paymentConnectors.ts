@@ -63,12 +63,14 @@ export const CONNECTORS: readonly ConnectorInfo[] = [
     key: "manual_financier",
     name: "General financier",
     kind: "financier",
-    categories: ["payg"],
+    // Any outside financier, named on the option (provider name), with its own terms and
+    // application fee, under any of the application buttons.
+    categories: ["instalments", "payg", "wallet"],
     ready: true,
     color: "#8a5a00",
     sandboxOnly: false,
     description:
-      "For a financier or credit provider without a direct connection: the customer's application is listed under Payment plans, the super admin shares it with the financier as its workflow says, and records the financier's approve or decline decision here."
+      "Any financier, credit provider or SACCO without a direct connection: type its name as the provider, set its application fee and its own terms. Buyers pay the application fee through Pesapal; the application then goes to a finance agent on the Applications page, who approves it with the payment plan or declines it."
   },
   {
     // Connected for Checkout with Kattale. Under Pay in full and Pay in instalments it can only be
@@ -109,11 +111,11 @@ export const CONNECTORS: readonly ConnectorInfo[] = [
     name: "Solar Switch App wallet",
     kind: "plan",
     categories: ["wallet"],
-    ready: false,
+    ready: true,
     color: "#1e7a46",
     noApplicationFee: true,
     sandboxOnly: false,
-    description: "Save in app: savings toward a chosen item in the customer's Solar Switch App wallet, reserved at 80%. No application fee (phase 3)."
+    description: "Save in app: the customer saves toward a chosen order in their Solar Switch App wallet, in amounts they choose, through Pesapal. No application fee. The goal follows the current shop price (nothing reserved); savings can be withdrawn at any time, free of charge."
   },
   {
     key: "payplug",

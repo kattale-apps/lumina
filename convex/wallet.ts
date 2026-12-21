@@ -4,7 +4,9 @@ import { findViewerProfile } from "./lib/auth";
 import { currencyExponent } from "./lib/money";
 import { CATEGORY_LABELS, connectorInfo } from "./lib/paymentConnectors";
 import { addDays, cancellationFee, ugandaToday } from "./lib/planSchedule";
+import { MAX_TOP_UP, MIN_TOP_UP, MIN_WITHDRAWAL, isSaveInApp } from "./lib/savings";
 import { paidSoFar, planState } from "./payments";
+import { currentPrice, goalBalance } from "./savings";
 
 /**
  * The customer's wallet: their applications (instalments, pay as you use, save up for it with an
@@ -42,7 +44,47 @@ export const myWallet = query({
     const today = ugandaToday(now);
     const soon = addDays(today, REMIND_DAYS_AHEAD);
     const rows = [];
+    // Save in app: each goal, its items at today's price, and its savings.
+    const goals = [];
     for (const plan of plans) {
+      if (isSaveInApp(plan)) {
+        const order = await ctx.db.get(plan.orderId);
+        if (!order) continue;
+        const option = await ctx.db.get(plan.optionId);
+        const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
+        const balance = goalBalance(plan, ledger);
+        const open = plan.status === "awaiting_payment";
+        const price = open ? await currentPrice(ctx, order) : null;
+        goals.push({
+          id: plan._id,
+          accessKey: plan.accessKey,
+          number: order.number ?? "",
+          status: plan.status,
+          sandbox: plan.mode === "sandbox",
+          currency: plan.currency,
+          exponent: currencyExponent(plan.currency),
+          // Open goals: today's shop price (the goal); bought: what was paid.
+          goalMinor: price ? price.totalMinor : plan.amountMinor,
+          available: price ? price.available : true,
+          startTotalMinor: plan.status === "paid" ? null : order.totalMinor,
+          items: (price?.lines ?? order.items.map((i) => ({ productId: i.productId, name: `${i.brand} ${i.name}`, model: i.model, quantity: i.quantity, startPriceMinor: i.unitPriceMinor, unitPriceMinor: i.unitPriceMinor }))),
+          ...balance,
+          // A top-up started but not confirmed by Pesapal yet.
+          topUpPending: ledger.some((row) => row.purpose === "saving" && row.kind === "payment" && row.status === "pending" && row.providerUrl),
+          history: ledger
+            .filter((row) => row.purpose === "saving" || row.purpose === "withdrawal")
+            .filter((row) => !(row.kind === "payment" && row.status !== "succeeded" && !row.providerUrl))
+            .map((row) => ({ reference: row.reference, kind: row.purpose === "withdrawal" ? ("withdrawal" as const) : row.kind === "refund" ? ("reversal" as const) : ("top_up" as const), amountMinor: row.amountMinor, status: row.status, at: row.settledAt ?? row.createdAt }))
+            .reverse(),
+          providerFeePercent: option?.providerFeePercent ?? null,
+          limits: { minTopUpMinor: MIN_TOP_UP, maxTopUpMinor: MAX_TOP_UP, minWithdrawalMinor: MIN_WITHDRAWAL },
+          phone: account.phone ?? order.customerPhone,
+          termsVersion: plan.termsVersion,
+          termsText: plan.termsText,
+          createdAt: plan.createdAt
+        });
+        continue;
+      }
       if (plan.applicationFeeMinor === undefined) continue;
       const order = await ctx.db.get(plan.orderId);
       const option = await ctx.db.get(plan.optionId);
@@ -93,7 +135,15 @@ export const myWallet = query({
         createdAt: plan.createdAt
       });
     }
-    return { today, plans: rows };
+    return {
+      today,
+      plans: rows,
+      goals,
+      // Everything saved in the app that the buyer can spend or withdraw now.
+      savingsMinor: goals.reduce((sum, g) => sum + Math.max(0, g.availableMinor), 0),
+      savingsCurrency: goals[0]?.currency ?? "UGX",
+      savingsExponent: goals[0]?.exponent ?? 0
+    };
   }
 });
 

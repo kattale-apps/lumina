@@ -43,7 +43,8 @@ const APPLICATION_TERMS =
 
 /** Starting terms for a new option, to edit before switching it on. */
 function starterTerms(category: Category, application = false) {
-  const base = starterTermsBody(category);
+  // Save up for it with an outside financier (e.g. a SACCO): the financier saves on its own terms.
+  const base = application && category === "wallet" ? FINANCIER_SAVING_TERMS : starterTermsBody(category);
   return application ? `${APPLICATION_TERMS}\n\n${base}` : base;
 }
 
@@ -56,11 +57,14 @@ function starterTermsBody(category: Category) {
     case "payg":
       return `1. This is an application to a financier, who decides whether to approve it on its own terms.\n2. Solar Switch shares your application and answers only with this financier.\n3. If approved, you pay the deposit and the financier's repayments on the financier's terms; Solar Switch delivers once the financier confirms.\n4. If declined, you can choose another way to pay.`;
     case "wallet":
-      return `1. You save toward the item you chose by topping up your shopping wallet from your account, in amounts you choose.\n2. Prices can change: your goal follows the item's latest shop price until the item is reserved.\n3. Your item is reserved only when 80% of its price is in your wallet; the price is then held for 30 days for the rest.\n4. Wallet savings are held in trust with Solar Switch's payment processors and can only be spent on items you are saving for.\n5. ${REFUNDS}`;
+      // Save in app (the Solar Switch App wallet).
+      return `1. Save in app: you save toward the items you chose in your Solar Switch App wallet, in amounts you choose, whenever you like, by mobile money or card on Pesapal's payment page. There is no application fee. Pesapal adds its own service fee on its page.\n2. Prices can change with exchange rates and availability. Your goal always follows the items' current shop price; nothing is reserved and no price is held while you save.\n3. When your savings cover the current price, you can buy the items with your savings. Anything left over stays in your wallet.\n4. You can withdraw some or all of your savings at any time, free of charge, to your mobile money number. Withdrawals are usually paid within 3 working days.\n5. You can stop saving at any time. Nothing else changes: your savings stay yours to withdraw.`;
     case "kattale":
       return `1. Checkout with Kattale is part of our social enterprise. With your order you make a contribution to the Solar Switch App Academy, to help it keep growing and teach more people about solar.\n2. You choose the amount of your contribution. It is added to your bill, and the whole contribution goes to the Academy.\n3. Your contribution is non-refundable, including when an order is cancelled or refunded.\n4. You pay the whole bill (your order, any fee shown, and your contribution) in one payment on Pesapal's payment page, by mobile money or card. Your order is confirmed once Pesapal confirms your payment.\n5. Pesapal adds its own service fee on its payment page. It is not part of this bill and does not go to Solar Switch or the Academy; checkout shows what it will most likely be.\n6. ${REFUNDS} The refund never includes your Academy contribution.`;
   }
 }
+
+const FINANCIER_SAVING_TERMS = `1. This is an application to save with the provider named above (for example a SACCO), on the provider's own terms.\n2. Solar Switch shares your application and answers only with this provider.\n3. If approved, your savings plan appears in your wallet and your savings go into your Solar Switch App wallet.\n4. If declined, you can choose another way to pay, including Save in app.`;
 
 const FINANCIER_QUESTIONS: OptionRow["questions"] = [
   { key: "national_id", label: "National ID number (NIN)", type: "nationalId", required: true },
@@ -644,6 +648,7 @@ export default function PaymentsPage() {
           <>
             <Options tenantId={company.tenantId} />
             <StandardTermsEditor tenantId={company.tenantId} />
+            <Withdrawals tenantId={company.tenantId} />
             <Plans tenantId={company.tenantId} />
             <AcademyFund tenantId={company.tenantId} />
           </>
@@ -772,6 +777,60 @@ function StandardTermsEditor({ tenantId }: { tenantId: Id<"tenants"> }) {
           <button type="submit" className="button" disabled={busy}>{busy ? "Saving…" : "Save the standard terms"}</button>
         </div>
       </form>
+    </section>
+  );
+}
+
+/** Save in app: withdrawals customers asked for (free of charge), to pay out by mobile money. */
+function Withdrawals({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const rows = useQuery(api.savings.adminWithdrawals, { tenantId });
+  const settle = useMutation(api.savings.settleWithdrawal);
+  const [refs, setRefs] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+  if (!rows) return null;
+  const waiting = rows.filter((r) => r.status === "pending");
+  async function run(id: Id<"paymentLedger">, outcome: "paid" | "not_paid") {
+    setError("");
+    try {
+      if (outcome === "not_paid" && !window.confirm("Mark this withdrawal as not paid out? The money stays in the customer's savings.")) return;
+      await settle({ tenantId, ledgerId: id, outcome, reference: refs[id] || undefined });
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+  return (
+    <section className="workspace-section">
+      <h2>Save in app: withdrawals</h2>
+      <p className="hint">
+        Customers can withdraw their savings at any time, free of charge. Send the amount to the number shown by mobile money, then enter
+        the transaction reference. &quot;Not paid&quot; puts the money back in their savings.
+      </p>
+      {error ? <p className="auth-message" role="alert">{error}</p> : null}
+      {waiting.length === 0 ? <p className="muted">No withdrawals waiting.</p> : null}
+      <ul className="record-list">
+        {rows.map((r) => (
+          <li key={r.id} className="record-card">
+            <div>
+              <span className="record-title">
+                {money(r.amountMinor, r.currency, r.exponent)} to {r.payoutTo} · {r.customerName} <span className={r.status === "pending" ? "pill pill-warn" : r.status === "succeeded" ? "pill pill-ok" : "pill pill-muted"}>{r.status === "pending" ? "To pay out" : r.status === "succeeded" ? "Paid out" : "Not paid"}</span>{" "}
+                {r.sandbox ? <span className="pill pill-warn">Sandbox</span> : null}
+              </span>
+              <span className="record-meta">
+                Order {r.number} · {r.reference} · asked {new Date(r.createdAt).toLocaleString()}
+                {r.providerReference ? ` · ref ${r.providerReference}` : ""}
+                {r.note && r.status !== "pending" ? ` · ${r.note}` : ""}
+              </span>
+            </div>
+            {r.status === "pending" ? (
+              <div className="record-actions">
+                <input aria-label="Mobile money reference" placeholder="MoMo reference" maxLength={100} value={refs[r.id] ?? ""} onChange={(e) => setRefs({ ...refs, [r.id]: e.target.value })} />
+                <button type="button" className="button button-small" onClick={() => run(r.id, "paid")}>Paid out</button>
+                <button type="button" className="button button-small button-danger-outline" onClick={() => run(r.id, "not_paid")}>Not paid</button>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

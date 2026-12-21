@@ -26,6 +26,7 @@ import { MAX_CONTRIBUTION, MIN_CONTRIBUTION, QUICK_CONTRIBUTIONS, checkContribut
 import { pesapalEnv, pesapalReady } from "./lib/pesapal";
 import { MAX_FIRST_PAYMENT_DAYS, checkPlanShape, maxInstalments, minDeposit, planTotal, scheduleState, ugandaToday } from "./lib/planSchedule";
 import { currentStandardTerms, planChargePercent } from "./lib/planTerms";
+import { SAVE_IN_APP, isSaveInApp, savingsBalance } from "./lib/savings";
 import { ORDER_ARGS, createShopOrder, openShopCompany } from "./shop";
 
 const frequencyArg = v.union(v.literal("weekly"), v.literal("monthly"));
@@ -73,7 +74,8 @@ async function requirePaymentsAdmin(ctx: QueryCtx, tenantId: Id<"tenants">) {
 
 /** Whether a connector has what it needs to take money in this mode (Pesapal: its keys). */
 function connected(connector: string, mode: "sandbox" | "live") {
-  if (connector === "pesapal") return pesapalReady(pesapalEnv(mode, process.env));
+  // Save in app takes its top-ups through Pesapal.
+  if (connector === "pesapal" || connector === SAVE_IN_APP) return pesapalReady(pesapalEnv(mode, process.env));
   return true;
 }
 
@@ -105,6 +107,8 @@ function publicOption(option: Doc<"paymentOptions">) {
     application,
     applicationFee: applicationFeeOf(option),
     payThrough: application ? (connectorInfo(APPLICATION_FEE_GATEWAY)?.name ?? "") : (connectorInfo(option.connector)?.name ?? ""),
+    // Save in app: no fee, nothing paid at checkout; the buyer saves from their wallet.
+    saveInApp: isSaveInApp(option),
     // A placeholder shown greyed out ("Coming soon"); it can never be chosen.
     comingSoon: !usable(option),
     // The provider's colour, to colour-code the boxes.
@@ -229,6 +233,9 @@ export const startCheckout = mutation({
       throw new ConvexError("This payment option is only for customers paying from their own account.");
     }
     if (!fitsTotal(placed.totalMinor, option)) throw new ConvexError("This payment option does not take an order of this amount. Please choose another.");
+    // Save in app: savings belong to the buyer's own account; no fee of any kind.
+    const saving = isSaveInApp(option);
+    if (saving && !placed.account) throw new ConvexError("Save in app is only for customers saving from their own account.");
     let contributionMinor: number | undefined;
     if (option.category === "kattale") {
       const contribution = checkContribution(args.contributionMinor, placed.currency);
@@ -261,7 +268,7 @@ export const startCheckout = mutation({
     const feeRule = applicationFeeOf(option);
     if (application && feeRule === null) throw new ConvexError("This payment option is not available any more. Please choose another.");
     const applicationFeeMinor = application ? applicationFeeFor(placed.totalMinor, feeRule!) : undefined;
-    const feeMinor = application ? 0 : feeFor(placed.totalMinor, option);
+    const feeMinor = application || saving ? 0 : feeFor(placed.totalMinor, option);
     const planId = await ctx.db.insert("paymentPlans", {
       tenantId: option.tenantId,
       orderId: placed.orderId,
@@ -276,7 +283,7 @@ export const startCheckout = mutation({
       feeMinor,
       contributionMinor,
       applicationFeeMinor,
-      payVia: application ? APPLICATION_FEE_GATEWAY : undefined,
+      payVia: application || saving ? APPLICATION_FEE_GATEWAY : undefined,
       amountMinor: applicationFeeMinor ?? placed.totalMinor + feeMinor + (contributionMinor ?? 0),
       status: !application && info.kind === "financier" ? "awaiting_decision" : "awaiting_payment",
       termsVersion: option.termsVersion,
@@ -296,7 +303,8 @@ export const startCheckout = mutation({
       await openPayment(ctx, (await ctx.db.get(planId))!);
     }
     const plan = (await ctx.db.get(planId))!;
-    return { orderId: placed.orderId, number: placed.number, planId, accessKey: plan.accessKey };
+    // Save in app: the buyer goes to their wallet to save.
+    return { orderId: placed.orderId, number: placed.number, planId, accessKey: plan.accessKey, saveInApp: saving };
   }
 });
 
@@ -372,8 +380,11 @@ export const planStatus = query({
     const option = await ctx.db.get(plan.optionId);
     // An approved application: the next payment on its plan; otherwise what is still owed.
     const onPlan = plan.status === "approved" ? planState(plan, ledger, Date.now()) : null;
-    const owed = onPlan ? onPlan.payNextMinor : Math.max(0, plan.amountMinor - paidSoFar(ledger));
+    const saving = isSaveInApp(plan);
+    // Save in app: top-ups start from the wallet, never from here.
+    const owed = saving ? 0 : onPlan ? onPlan.payNextMinor : Math.max(0, plan.amountMinor - paidSoFar(ledger));
     return {
+      savings: saving ? savingsBalance(ledger, plan.status === "paid" ? plan.amountMinor : 0) : null,
       // Checkout with Kattale: the Academy contribution (part of amountMinor).
       contributionMinor: plan.contributionMinor ?? 0,
       // A gateway with its own payment page (Pesapal): the "Pay now" button, and its own service
@@ -442,6 +453,8 @@ export const sandboxSettle = mutation({
  */
 export async function settleIfPaid(ctx: MutationCtx, planId: Id<"paymentPlans">, reference: string) {
   const plan = (await ctx.db.get(planId))!;
+  // Save in app: a top-up only adds to the savings; the buyer chooses when to buy.
+  if (isSaveInApp(plan)) return false;
   const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", planId)).collect();
   const now = Date.now();
   if (plan.applicationFeeMinor !== undefined) {
@@ -953,8 +966,9 @@ export const cancelPlan = mutation({
     if (!plan || plan.tenantId !== args.tenantId) throw new ConvexError("That payment plan no longer exists.");
     if (plan.status === "paid" || plan.status === "cancelled") throw new ConvexError("A paid or cancelled plan cannot be cancelled.");
     const now = Date.now();
+    // Payments not made yet lapse; a Save in app withdrawal still waiting is still owed to the buyer.
     const pending = (await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect()).filter(
-      (row) => row.status === "pending"
+      (row) => row.status === "pending" && row.kind === "payment"
     );
     for (const row of pending) await ctx.db.patch(row._id, { status: "failed", note: "Plan cancelled", settledAt: now });
     await ctx.db.patch(plan._id, { status: "cancelled", updatedAt: now });
