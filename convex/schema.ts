@@ -1644,6 +1644,10 @@ export default defineSchema({
     // The gateway that takes this plan's payments when it is not the option's own connector
     // (an application fee is paid through Pesapal).
     payVia: v.optional(v.string()),
+    // Paid through Pesapal, a bill above the mobile money limit (UGX 5,000,000): true, the buyer
+    // pays by mobile money in parts of at most the limit; false, by card in one payment; unset,
+    // not chosen yet (or not needed).
+    payInParts: v.optional(v.boolean()),
     // What the customer pays in all (order + fee + contribution); an application: its fee; a
     // financier's plan with no fee: what it finances.
     amountMinor: v.number(),

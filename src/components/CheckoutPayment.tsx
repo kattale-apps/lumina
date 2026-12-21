@@ -9,6 +9,7 @@ import { PAYMENT_CATEGORIES, applicationFeeFor, type ApplicationFeeRule } from "
 import { CATEGORY_COLORS, categoryStyle, distinctTones } from "@/lib/paymentCategoryColors";
 import { MAX_FIRST_PAYMENT_DAYS, addDays, buildSchedule, checkPlanShape, maxInstalments, minDeposit, planTotal, ugandaToday, type Frequency, type PlanShape } from "../../convex/lib/planSchedule";
 import { planChargePercent } from "../../convex/lib/planTerms";
+import { MOMO_LIMIT_UGX, momoParts } from "../../convex/lib/momoLimit";
 
 type Checkout = FunctionReturnType<typeof api.payments.checkoutOptions>;
 type Category = Checkout["categories"][number];
@@ -87,6 +88,8 @@ export function CheckoutPayment({
       : contribution > rules.max
         ? t("kattale.tooLarge", { max: money(rules.max) })
         : null;
+  // What is paid now, without an application or saving: above the mobile money limit the buyer is told.
+  const billNow = option ? totalMinor + feeOn(totalMinor, option) + (rules && !contributionProblem ? (contribution ?? 0) : 0) : 0;
   // An application: the proposal, checked as the server will check it.
   const standard = checkout.standardTerms;
   const applying = Boolean(option?.application && standard);
@@ -241,6 +244,11 @@ export function CheckoutPayment({
               totalMinor={totalMinor}
               money={money}
             />
+          ) : null}
+          {!option.application && !option.saveInApp && option.payThrough === "Pesapal" && billNow > MOMO_LIMIT_UGX ? (
+            <p className="momo-note" role="note">
+              📱 {t("pay.momoCheckout", { limit: money(MOMO_LIMIT_UGX), amount: money(billNow), parts: String(momoParts(billNow, MOMO_LIMIT_UGX)) })}
+            </p>
           ) : null}
           {option.questions.length ? (
             <div className="pay-questions">
