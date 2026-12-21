@@ -3,11 +3,17 @@
  * Checkout with Kattale). Pesapal hosts the payment page (mobile money and cards) and adds its own
  * service fee there.
  *
- * Settings (Convex environment variables), one set per mode so the sandbox and live never mix:
- *  - PESAPAL_SANDBOX_CONSUMER_KEY, PESAPAL_SANDBOX_CONSUMER_SECRET, PESAPAL_SANDBOX_IPN_ID
- *  - PESAPAL_LIVE_CONSUMER_KEY, PESAPAL_LIVE_CONSUMER_SECRET, PESAPAL_LIVE_IPN_ID
+ * Settings (Convex environment variables). Sandbox keys never serve a live option, nor live keys a
+ * sandbox one. Either way of naming them works:
+ *  - One key set per deployment (as on the dev deployment): PESAPAL_ENV ("sandbox" or "live") with
+ *    PESAPAL_CONSUMER_KEY, PESAPAL_CONSUMER_SECRET and PESAPAL_IPN_ID. Used only by options in the
+ *    mode PESAPAL_ENV names.
+ *  - A set per mode: PESAPAL_SANDBOX_CONSUMER_KEY / _CONSUMER_SECRET / _IPN_ID and the same with
+ *    PESAPAL_LIVE_. These win over the unprefixed ones for their mode.
  *  The IPN id comes from registering https://<deployment>.convex.site/pesapal/ipn once per key set:
  *  `npx convex run pesapalCheckout:registerIpn '{"mode":"sandbox"}'`.
+ *  Pesapal's address always follows the mode (sandbox: cybqa.pesapal.com, live: pay.pesapal.com);
+ *  PESAPAL_BASE_URL is not read, so a key set can never be sent to the other environment.
  *  - SITE_URL (already set for sign-in): Pesapal sends the customer back to <SITE_URL>/pay/return;
  *    PESAPAL_CALLBACK_URL overrides it.
  *
@@ -24,14 +30,34 @@ export const SANDBOX_URL = "https://cybqa.pesapal.com/pesapalv3";
 export const LIVE_URL = "https://pay.pesapal.com/v3";
 export const DEFAULT_CALLBACK_URL = "https://www.solarswitchapp.com/pay/return";
 
+/** The mode PESAPAL_ENV names, or null when it is empty or not understood. */
+export function envMode(value: string | undefined): PesapalMode | null {
+  const v = (value ?? "").trim().toLowerCase();
+  if (["sandbox", "test", "testing", "demo", "dev", "development"].includes(v)) return "sandbox";
+  if (["live", "production", "prod"].includes(v)) return "live";
+  return null;
+}
+
+/** Which variable holds the IPN id for this mode's key set, for registerIpn's instructions. */
+export function ipnIdName(mode: PesapalMode, env: Env) {
+  const prefix = mode === "live" ? "PESAPAL_LIVE_" : "PESAPAL_SANDBOX_";
+  const own = Boolean(env[`${prefix}CONSUMER_KEY`] || env[`${prefix}CONSUMER_SECRET`] || env[`${prefix}IPN_ID`]);
+  return !own && envMode(env.PESAPAL_ENV) === mode ? "PESAPAL_IPN_ID" : `${prefix}IPN_ID`;
+}
+
 /** The settings for one mode, in the shape the calls below read. */
 export function pesapalEnv(mode: PesapalMode, env: Env): Env {
   const prefix = mode === "live" ? "PESAPAL_LIVE_" : "PESAPAL_SANDBOX_";
   const site = env.SITE_URL?.trim().replace(/\/+$/, "");
+  // A whole key set, never mixed: the mode's own (prefixed) set if it has one, otherwise the
+  // unprefixed set, which belongs to the mode PESAPAL_ENV names and to no other.
+  const own = Boolean(env[`${prefix}CONSUMER_KEY`] || env[`${prefix}CONSUMER_SECRET`] || env[`${prefix}IPN_ID`]);
+  const plain = !own && envMode(env.PESAPAL_ENV) === mode;
+  const pick = (name: string) => (own ? env[`${prefix}${name}`] : plain ? env[`PESAPAL_${name}`] : undefined);
   return {
-    PESAPAL_CONSUMER_KEY: env[`${prefix}CONSUMER_KEY`],
-    PESAPAL_CONSUMER_SECRET: env[`${prefix}CONSUMER_SECRET`],
-    PESAPAL_IPN_ID: env[`${prefix}IPN_ID`],
+    PESAPAL_CONSUMER_KEY: pick("CONSUMER_KEY"),
+    PESAPAL_CONSUMER_SECRET: pick("CONSUMER_SECRET"),
+    PESAPAL_IPN_ID: pick("IPN_ID"),
     PESAPAL_BASE_URL: mode === "live" ? LIVE_URL : SANDBOX_URL,
     PESAPAL_CALLBACK_URL: env.PESAPAL_CALLBACK_URL?.trim() || (site && /^https?:\/\//.test(site) ? `${site}/pay/return` : DEFAULT_CALLBACK_URL)
   };

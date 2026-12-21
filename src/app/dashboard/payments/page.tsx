@@ -182,7 +182,7 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
         <p className={admin.pesapalKeys[d.mode] ? "hint" : "auth-message"}>
           {admin.pesapalKeys[d.mode]
             ? `Pesapal ${d.mode} keys are set.`
-            : `Pesapal ${d.mode} keys are not set yet, so this option stays hidden at checkout. Set PESAPAL_${d.mode.toUpperCase()}_CONSUMER_KEY, _CONSUMER_SECRET and _IPN_ID in Convex.`}
+            : `Pesapal ${d.mode} keys are not set yet, so this option stays hidden at checkout. Set PESAPAL_ENV=${d.mode} with PESAPAL_CONSUMER_KEY, PESAPAL_CONSUMER_SECRET and PESAPAL_IPN_ID in Convex (or PESAPAL_${d.mode.toUpperCase()}_CONSUMER_KEY, _CONSUMER_SECRET and _IPN_ID).`}
         </p>
       ) : null}
       {d.category === "kattale" ? (

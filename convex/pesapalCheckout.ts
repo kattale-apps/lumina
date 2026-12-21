@@ -19,7 +19,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { currencyExponent } from "./lib/money";
-import { majorAmount, pesapalEnv, pesapalReady, registerIpnUrl, submitOrder, transactionStatus, type PesapalMode } from "./lib/pesapal";
+import { ipnIdName, majorAmount, pesapalEnv, pesapalReady, registerIpnUrl, submitOrder, transactionStatus, type PesapalMode } from "./lib/pesapal";
 import { openPayment, planForCustomer, recordReversal, settleIfPaid } from "./payments";
 
 const MAX_TRIES_PER_PLAN = 10;
@@ -205,7 +205,7 @@ export const registerIpn = internalAction({
   handler: async (_ctx, args) => {
     const url = args.url ?? `${process.env.CONVEX_SITE_URL}/pesapal/ipn`;
     const ipnId = await registerIpnUrl(url, { ...pesapalEnv(args.mode, process.env), PESAPAL_IPN_ID: "not needed to register" });
-    const name = args.mode === "live" ? "PESAPAL_LIVE_IPN_ID" : "PESAPAL_SANDBOX_IPN_ID";
+    const name = ipnIdName(args.mode, process.env);
     console.log(`Pesapal (${args.mode}) IPN registered for ${url}: ${ipnId}. Save it: npx convex env set ${name} ${ipnId}`);
     return { url, ipnId, envName: name };
   }

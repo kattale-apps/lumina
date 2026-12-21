@@ -1,5 +1,43 @@
 import { describe, expect, test } from "vitest";
-import { LIVE_URL, SANDBOX_URL, majorAmount, merchantReference, pesapalEnv, pesapalReady, registerIpnUrl, statusFromCode, submitOrder, transactionStatus } from "./pesapal";
+import { LIVE_URL, SANDBOX_URL, envMode, ipnIdName, majorAmount, merchantReference, pesapalEnv, pesapalReady, registerIpnUrl, statusFromCode, submitOrder, transactionStatus } from "./pesapal";
+
+describe("Pesapal settings named as on the dev deployment (PESAPAL_ENV + unprefixed keys)", () => {
+  const dev = {
+    PESAPAL_ENV: "sandbox",
+    PESAPAL_CONSUMER_KEY: "k",
+    PESAPAL_CONSUMER_SECRET: "s",
+    PESAPAL_BASE_URL: "https://pay.pesapal.com/v3",
+    SITE_URL: "https://lumina-git-dev-kattale-apps.vercel.app/"
+  };
+
+  test("the keys serve the mode PESAPAL_ENV names, and only that one", () => {
+    expect(pesapalEnv("sandbox", dev)).toMatchObject({ PESAPAL_CONSUMER_KEY: "k", PESAPAL_CONSUMER_SECRET: "s" });
+    expect(pesapalEnv("live", dev)).toMatchObject({ PESAPAL_CONSUMER_KEY: undefined, PESAPAL_CONSUMER_SECRET: undefined });
+    // Pesapal's address follows the mode, whatever PESAPAL_BASE_URL says.
+    expect(pesapalEnv("sandbox", dev).PESAPAL_BASE_URL).toBe(SANDBOX_URL);
+    expect(pesapalEnv("sandbox", dev).PESAPAL_CALLBACK_URL).toBe("https://lumina-git-dev-kattale-apps.vercel.app/pay/return");
+    // Not ready until the IPN is registered and its id saved as PESAPAL_IPN_ID.
+    expect(pesapalReady(pesapalEnv("sandbox", dev))).toBe(false);
+    expect(ipnIdName("sandbox", dev)).toBe("PESAPAL_IPN_ID");
+    expect(pesapalReady(pesapalEnv("sandbox", { ...dev, PESAPAL_IPN_ID: "i" }))).toBe(true);
+    expect(pesapalReady(pesapalEnv("live", { ...dev, PESAPAL_IPN_ID: "i" }))).toBe(false);
+  });
+
+  test("a mode's own prefixed set wins, whole, never mixed with the unprefixed one", () => {
+    const both = { ...dev, PESAPAL_IPN_ID: "i", PESAPAL_SANDBOX_CONSUMER_KEY: "sk" };
+    expect(pesapalEnv("sandbox", both)).toMatchObject({ PESAPAL_CONSUMER_KEY: "sk", PESAPAL_CONSUMER_SECRET: undefined, PESAPAL_IPN_ID: undefined });
+    expect(ipnIdName("sandbox", both)).toBe("PESAPAL_SANDBOX_IPN_ID");
+  });
+
+  test("PESAPAL_ENV spellings", () => {
+    expect(envMode("Sandbox ")).toBe("sandbox");
+    expect(envMode("test")).toBe("sandbox");
+    expect(envMode("production")).toBe("live");
+    expect(envMode("LIVE")).toBe("live");
+    expect(envMode("")).toBeNull();
+    expect(envMode("staging")).toBeNull();
+  });
+});
 
 const env = {
   PESAPAL_CONSUMER_KEY: "key",
