@@ -175,7 +175,7 @@ export function CheckoutPayment({
                 <span className="pay-option-body">
                   <strong>{o.name}</strong>
                   {/* An application is made to the financier named here: "Offered by 7Hills SACCO". */}
-                  {provider ? <span className="pay-provider">{t(o.application ? "pay.offeredBy" : "pay.byProvider", { name: provider })}</span> : null}
+                  {provider ? <span className="pay-provider">{t("pay.offeredBy", { name: provider })}</span> : null}
                   {o.description ? <span>{o.description}</span> : null}
                   {o.application ? (
                     o.applicationFee ? (
@@ -294,15 +294,6 @@ export function CheckoutPayment({
               })}
             </div>
           ) : null}
-          <TermsPopup
-            title={t("pay.termsTitle")}
-            version={option.termsVersion}
-            text={option.terms}
-            download={`/terms/download?option=${encodeURIComponent(option.id)}`}
-            accepted={accepted}
-            onAccept={setAccepted}
-            acceptLabel={t("pay.acceptTerms")}
-          />
           {applying && standard ? (
             <>
               <p className="pay-subhead">{t("plan.remindersTitle")}</p>
@@ -317,24 +308,42 @@ export function CheckoutPayment({
                 <input type="checkbox" checked disabled />
                 <span>{t("plan.remind.inApp")}</span>
               </label>
-              <TermsPopup
-                title={t("plan.standardTermsTitle")}
-                version={standard.version}
-                summary={
-                  <ul>
-                    <li>{t("plan.chargeLine", { percent: String(planChargePercent(standard, option.category)) })}</li>
-                    <li>{t("plan.graceLine", { days: standard.graceDays, fee: money(standard.lateFeeMinor) })}</li>
-                    <li>{t("plan.cancelLine", { percent: String(standard.cancellationFeePercent), fixed: money(standard.cancellationFeeFixedMinor) })}</li>
-                  </ul>
-                }
-                text={standard.text}
-                download="/terms/download?standard=1"
-                accepted={standardAccepted}
-                onAccept={setStandardAccepted}
-                acceptLabel={t("plan.acceptStandard")}
-              />
             </>
           ) : null}
+          {/* One set of terms to read and accept: an application's own terms and the standard
+              terms for payment plans together, in one pop-up, with one tick. */}
+          <TermsPopup
+            title={t("pay.termsTitle")}
+            version={option.termsVersion}
+            sections={[
+              {
+                title: t("pay.optionTermsTitle", { name: option.providerName || option.name }),
+                version: option.termsVersion,
+                text: option.terms
+              },
+              ...(applying && standard
+                ? [{
+                    title: t("plan.standardTermsTitle"),
+                    version: standard.version,
+                    summary: (
+                      <ul>
+                        <li>{t("plan.chargeLine", { percent: String(planChargePercent(standard, option.category)) })}</li>
+                        <li>{t("plan.graceLine", { days: standard.graceDays, fee: money(standard.lateFeeMinor) })}</li>
+                        <li>{t("plan.cancelLine", { percent: String(standard.cancellationFeePercent), fixed: money(standard.cancellationFeeFixedMinor) })}</li>
+                      </ul>
+                    ),
+                    text: standard.text
+                  }]
+                : [])
+            ]}
+            download={`/terms/download?option=${encodeURIComponent(option.id)}${applying && standard ? "&standard=1" : ""}`}
+            accepted={accepted && (!applying || standardAccepted)}
+            onAccept={(yes) => {
+              setAccepted(yes);
+              setStandardAccepted(yes);
+            }}
+            acceptLabel={t("pay.acceptTerms")}
+          />
         </div>
       ) : null}
     </>
@@ -414,11 +423,13 @@ export function CheckoutPayment({
  * pop-up ticks the box. The version is a small tag, not part of the title. The pop-up goes on the
  * page itself (a portal), so nothing floating (the order button) covers its buttons.
  */
-function TermsPopup({ title, version, summary, text, download, accepted, onAccept, acceptLabel }: {
+type TermsSection = { title: string; version: number; summary?: ReactNode; text: string };
+
+function TermsPopup({ title, version, sections, download, accepted, onAccept, acceptLabel }: {
   title: string;
   version: number;
-  summary?: ReactNode;
-  text: string;
+  // More than one: each under its own small heading, read and accepted together.
+  sections: TermsSection[];
   download: string;
   accepted: boolean;
   onAccept: (yes: boolean) => void;
@@ -436,7 +447,7 @@ function TermsPopup({ title, version, summary, text, download, accepted, onAccep
     <div className="terms-line">
       <div className="terms-line-head">
         <span className="pay-subhead">
-          {title} <span className="terms-version">{t("pay.termsVersion", { version })}</span>
+          {title}{sections.length === 1 ? <> <span className="terms-version">{t("pay.termsVersion", { version })}</span></> : null}
         </span>
         <button type="button" className="button button-small button-secondary" onClick={() => setOpen(true)}>{t("pay.readTerms")}</button>
       </div>
@@ -450,13 +461,22 @@ function TermsPopup({ title, version, summary, text, download, accepted, onAccep
               <div className="terms-sheet">
                 <div className="terms-sheet-head">
                   <h3>
-                    {title} <span className="terms-version">{t("pay.termsVersion", { version })}</span>
+                    {title}{sections.length === 1 ? <> <span className="terms-version">{t("pay.termsVersion", { version })}</span></> : null}
                   </h3>
                   <button type="button" className="product-sheet-close" aria-label={t("pay.closeTerms")} onClick={() => setOpen(false)}>×</button>
                 </div>
                 <div className="terms-sheet-body" tabIndex={0}>
-                  {summary ? <div className="terms-summary">{summary}</div> : null}
-                  {text}
+                  {sections.map((s, i) => (
+                    <section key={i} className="terms-section">
+                      {sections.length > 1 ? (
+                        <h4>
+                          {s.title} <span className="terms-version">{t("pay.termsVersion", { version: s.version })}</span>
+                        </h4>
+                      ) : null}
+                      {s.summary ? <div className="terms-summary">{s.summary}</div> : null}
+                      {s.text}
+                    </section>
+                  ))}
                 </div>
                 <div className="terms-sheet-actions">
                   <button type="button" className="button" onClick={() => { onAccept(true); setOpen(false); }}>{t("pay.acceptAndClose")}</button>

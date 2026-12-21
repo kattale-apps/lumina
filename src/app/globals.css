@@ -2751,6 +2751,8 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
 .terms-sheet-actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .terms-sheet-actions .button { margin: 0; }
 .terms-version { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: #eef1f0; color: var(--muted); font-size: 12px; font-weight: 600; vertical-align: middle; }
+.terms-section + .terms-section { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.terms-section h4 { margin: 0 0 8px; font-size: 16px; white-space: normal; }
 .terms-summary { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: #f3f7f5; white-space: normal; }
 .terms-summary ul { margin: 0; padding-left: 18px; }
 /* Checkout: headings read left to right, never stretched; fields stacked label, box, hint. */
