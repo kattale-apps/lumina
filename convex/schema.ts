@@ -1571,6 +1571,12 @@ export default defineSchema({
     // The provider's own service fee as a % (e.g. Pesapal's), from its rate card. Never added to
     // the bill: the provider adds it on its payment page; checkout only shows the estimate.
     providerFeePercent: v.optional(v.number()),
+    // Instalments, pay as you use, save up for it (application buttons): the non-refundable
+    // application fee, as a % of the order total (and/or the fixed amount below). The buyer pays only this at checkout (through
+    // Pesapal); then the application goes to the provider for approval. Required to switch on.
+    applicationFeePercent: v.optional(v.number()),
+    // ...and/or a fixed application fee (minor units), added to the % part.
+    applicationFeeFixedMinor: v.optional(v.number()),
     // Long-term plans (instalments, wallet): the minimum deposit the customer must pay, when set
     // (otherwise the customer chooses), the longest plan, and when the item is reserved.
     minDepositPercent: v.optional(v.number()),
@@ -1620,7 +1626,15 @@ export default defineSchema({
     // Checkout with Kattale: the buyer's contribution to the Solar Switch App Academy, included in
     // amountMinor. Non-refundable: a refund of this plan never includes it.
     contributionMinor: v.optional(v.number()),
-    // What the customer pays in all (order + fee + contribution); a financier's plan: what it finances.
+    // An application (instalments, pay as you use, save up for it with an outside provider): the
+    // non-refundable application fee, the only amount paid at checkout (then amountMinor is this
+    // fee). Once it is paid the plan waits for the provider's decision; the order is not paid.
+    applicationFeeMinor: v.optional(v.number()),
+    // The gateway that takes this plan's payments when it is not the option's own connector
+    // (an application fee is paid through Pesapal).
+    payVia: v.optional(v.string()),
+    // What the customer pays in all (order + fee + contribution); an application: its fee; a
+    // financier's plan with no fee: what it finances.
     amountMinor: v.number(),
     status: v.union(
       v.literal("awaiting_payment"),

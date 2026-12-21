@@ -6,6 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
+import { takesApplicationFee } from "../../../../convex/lib/paymentConnectors";
 
 type Admin = FunctionReturnType<typeof api.payments.adminOptions>;
 type OptionRow = Admin["options"][number];
@@ -36,8 +37,16 @@ const STATUS_LABEL: Record<PlanRow["status"], string> = {
 
 const REFUNDS = "Refunds take 3 to 5 working days to clear, and the refund fee shown at checkout is deducted.";
 
+const APPLICATION_TERMS =
+  "Application fee: this option is an application to the provider named above, who decides whether to approve it. At checkout you pay only the application fee shown (a % of your order total and/or a fixed amount), by mobile money or card on Pesapal's payment page; Pesapal adds its own service fee there. Once it is paid, Solar Switch sends your order details and answers to the provider for approval. The application fee is non-refundable, including when the application is not approved or is withdrawn.";
+
 /** Starting terms for a new option, to edit before switching it on. */
-function starterTerms(category: Category) {
+function starterTerms(category: Category, application = false) {
+  const base = starterTermsBody(category);
+  return application ? `${APPLICATION_TERMS}\n\n${base}` : base;
+}
+
+function starterTermsBody(category: Category) {
   switch (category) {
     case "full":
       return `1. You pay the full price of your order, plus any fee shown, before it is delivered.\n2. Your order is confirmed once the payment provider confirms your payment.\n3. ${REFUNDS}`;
@@ -84,6 +93,8 @@ type Draft = {
   feeFixed: string;
   refundFee: string;
   providerFeePercent: string;
+  applicationFeePercent: string;
+  applicationFeeFixed: string;
   minDepositPercent: string;
   maxMonths: string;
   accountsOnly: boolean;
@@ -102,6 +113,10 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
   const connectors = admin.connectors.filter((c) => c.categories.includes(d.category) || c.soonCategories?.includes(d.category));
   const connector = admin.connectors.find((c) => c.key === d.connector);
   const longTerm = d.category === "instalments" || d.category === "wallet";
+  // Instalments, pay as you use, save up for it with an outside provider: an application, which
+  // takes only its application fee at checkout, through Pesapal.
+  const application = takesApplicationFee({ category: d.category, connector: d.connector });
+  const payThrough = application ? "Pesapal" : (connector?.name ?? "");
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const minor = (text: string) => (text.trim() === "" ? undefined : Math.round(Number(text.replace(/,/g, "")) * scale));
   const num = (text: string) => (text.trim() === "" ? undefined : Number(text));
@@ -111,7 +126,7 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
     set({
       category,
       connector: first?.key ?? "",
-      terms: d.optionId ? d.terms : starterTerms(category),
+      terms: d.optionId ? d.terms : starterTerms(category, takesApplicationFee({ category, connector: first?.key ?? "" })),
       questions: d.optionId ? d.questions : first?.kind === "financier" ? FINANCIER_QUESTIONS : [],
       accountsOnly: category === "full" || category === "kattale" ? d.accountsOnly : true,
       mode: first?.sandboxOnly ? "sandbox" : d.mode
@@ -143,7 +158,9 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
         feePercent: num(d.feePercent),
         feeFixedMinor: minor(d.feeFixed),
         refundFeeMinor: minor(d.refundFee),
-        providerFeePercent: connector?.kind === "gateway" ? num(d.providerFeePercent) : undefined,
+        providerFeePercent: connector?.kind === "gateway" || application ? num(d.providerFeePercent) : undefined,
+        applicationFeePercent: application ? num(d.applicationFeePercent) : undefined,
+        applicationFeeFixedMinor: application ? minor(d.applicationFeeFixed) : undefined,
         minDepositPercent: longTerm ? num(d.minDepositPercent) : undefined,
         maxMonths: longTerm ? num(d.maxMonths) : undefined,
         accountsOnly: d.accountsOnly,
@@ -226,23 +243,41 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
           <label htmlFor="po-max">Largest order ({admin.currency}, optional)</label>
           <input id="po-max" inputMode="decimal" value={d.maxTotal} onChange={(e) => set({ maxTotal: e.target.value })} />
         </div>
-        <div>
-          <label htmlFor="po-feep">Fee added for the customer (%)</label>
-          <input id="po-feep" inputMode="decimal" value={d.feePercent} onChange={(e) => set({ feePercent: e.target.value })} />
-        </div>
-        <div>
-          <label htmlFor="po-feef">Fixed fee added ({admin.currency})</label>
-          <input id="po-feef" inputMode="decimal" value={d.feeFixed} onChange={(e) => set({ feeFixed: e.target.value })} />
-        </div>
+        {application ? (
+          <>
+            <div>
+              <label htmlFor="po-appfee">Application fee (% of the order total)</label>
+              <input id="po-appfee" inputMode="decimal" value={d.applicationFeePercent} placeholder="e.g. 2" onChange={(e) => set({ applicationFeePercent: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="po-appfix">Application fee (fixed amount, {admin.currency})</label>
+              <input id="po-appfix" inputMode="decimal" value={d.applicationFeeFixed} placeholder="e.g. 20,000" onChange={(e) => set({ applicationFeeFixed: e.target.value })} />
+              <span className="hint">
+                Non-refundable. Use a %, a fixed amount, or both (added together). It is the only amount the buyer pays at checkout, through Pesapal, and is needed before this option can be switched on.
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <label htmlFor="po-feep">Fee added for the customer (%)</label>
+              <input id="po-feep" inputMode="decimal" value={d.feePercent} onChange={(e) => set({ feePercent: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="po-feef">Fixed fee added ({admin.currency})</label>
+              <input id="po-feef" inputMode="decimal" value={d.feeFixed} onChange={(e) => set({ feeFixed: e.target.value })} />
+            </div>
+          </>
+        )}
         <div>
           <label htmlFor="po-ref">Refund fee ({admin.currency})</label>
           <input id="po-ref" inputMode="decimal" value={d.refundFee} onChange={(e) => set({ refundFee: e.target.value })} />
         </div>
-        {connector?.kind === "gateway" ? (
+        {connector?.kind === "gateway" || application ? (
           <div>
-            <label htmlFor="po-pfee">{connector.name}&apos;s service fee (%, from its rate card)</label>
+            <label htmlFor="po-pfee">{payThrough}&apos;s service fee (%, from its rate card)</label>
             <input id="po-pfee" inputMode="decimal" value={d.providerFeePercent} onChange={(e) => set({ providerFeePercent: e.target.value })} />
-            <span className="hint">Not added to the bill: {connector.name} adds it on its payment page. Customers see an estimate from this rate before paying.</span>
+            <span className="hint">Not added to the bill: {payThrough} adds it on its payment page. Customers see an estimate from this rate before paying.</span>
           </div>
         ) : null}
         <div>
@@ -332,6 +367,8 @@ function blankDraft(admin: Admin): Draft {
     feeFixed: "",
     refundFee: "",
     providerFeePercent: "",
+    applicationFeePercent: "",
+    applicationFeeFixed: "",
     minDepositPercent: "",
     maxMonths: "6",
     accountsOnly: false,
@@ -359,6 +396,8 @@ function draftOf(o: OptionRow, exponent: number): Draft {
     feeFixed: major(o.feeFixedMinor),
     refundFee: major(o.refundFeeMinor),
     providerFeePercent: o.providerFeePercent === undefined ? "" : String(o.providerFeePercent),
+    applicationFeePercent: o.applicationFeePercent === undefined ? "" : String(o.applicationFeePercent),
+    applicationFeeFixed: major(o.applicationFeeFixedMinor),
     minDepositPercent: o.minDepositPercent === undefined ? "" : String(o.minDepositPercent),
     maxMonths: o.maxMonths === undefined ? "6" : String(o.maxMonths),
     accountsOnly: o.accountsOnly,
@@ -405,7 +444,7 @@ function Options({ tenantId }: { tenantId: Id<"tenants"> }) {
                       {o.mode === "sandbox" ? <span className="pill pill-info">Sandbox</span> : <span className="pill pill-warn">Live money</span>}
                     </span>
                     <span className="record-meta">
-                      {connectorName(o.connector)}{o.providerName ? ` · ${o.providerName}` : ""} · terms version {o.termsVersion} · {o.questions.length} question{o.questions.length === 1 ? "" : "s"}
+                      {connectorName(o.connector)}{o.providerName ? ` · ${o.providerName}` : ""}{takesApplicationFee(o) ? ` · application fee ${feeText(o, admin.currency, admin.exponent)}` : ""} · terms version {o.termsVersion} · {o.questions.length} question{o.questions.length === 1 ? "" : "s"}
                     </span>
                   </div>
                   <div className="record-actions">
@@ -472,7 +511,7 @@ function PlanDetail({ tenantId, planId, onClose }: { tenantId: Id<"tenants">; pl
           </ul>
         </>
       ) : null}
-      <p>Order {m(plan.orderTotalMinor)} · fee {m(plan.feeMinor)}{plan.contributionMinor ? ` · Academy contribution ${m(plan.contributionMinor)} (non-refundable)` : ""} · to pay {m(plan.amountMinor)} · paid {m(plan.paidMinor)}</p>
+      <p>Order {m(plan.orderTotalMinor)} · fee {m(plan.feeMinor)}{plan.contributionMinor ? ` · Academy contribution ${m(plan.contributionMinor)} (non-refundable)` : ""}{plan.applicationFeeMinor !== undefined ? ` · application fee ${m(plan.applicationFeeMinor)} (non-refundable)` : ""} · to pay {m(plan.amountMinor)} · paid {m(plan.paidMinor)}</p>
       {plan.answers.length ? (
         <>
           <h4>Answers</h4>
@@ -550,7 +589,7 @@ function Plans({ tenantId }: { tenantId: Id<"tenants"> }) {
                 Order {p.number} · {p.customerName} <span className="pill pill-info">{STATUS_LABEL[p.status]}</span> {p.sandbox ? <span className="pill pill-warn">Sandbox</span> : null}
               </span>
               <span className="record-meta">
-                {p.categoryLabel} · {p.optionName} · {money(p.paidMinor, p.currency, p.exponent)} of {money(p.amountMinor, p.currency, p.exponent)} paid{p.contributionMinor ? ` (incl. Academy contribution ${money(p.contributionMinor, p.currency, p.exponent)})` : ""} · {new Date(p.createdAt).toLocaleString()}
+                {p.categoryLabel} · {p.optionName} · {money(p.paidMinor, p.currency, p.exponent)} of {money(p.amountMinor, p.currency, p.exponent)} paid{p.contributionMinor ? ` (incl. Academy contribution ${money(p.contributionMinor, p.currency, p.exponent)})` : ""}{p.applicationFeeMinor !== null ? ` (application fee, non-refundable)` : ""} · {new Date(p.createdAt).toLocaleString()}
               </span>
             </div>
             <button type="button" className="button button-small button-secondary" onClick={() => setOpen(p.id)}>Open</button>
@@ -604,4 +643,12 @@ export default function PaymentsPage() {
       </CompanyPage>
     </ConfiguredOnly>
   );
+}
+
+/** An application option's fee in words: "2% + UGX 20,000", or "not set". */
+function feeText(o: OptionRow, currency: string, exponent: number) {
+  const parts = [];
+  if (o.applicationFeePercent) parts.push(`${o.applicationFeePercent}%`);
+  if (o.applicationFeeFixedMinor) parts.push(money(o.applicationFeeFixedMinor, currency, exponent));
+  return parts.length ? parts.join(" + ") : "not set";
 }

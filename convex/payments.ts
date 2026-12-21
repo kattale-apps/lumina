@@ -10,11 +10,15 @@ import {
   PAYMENT_CATEGORIES,
   checkAnswers,
   checkQuestions,
+  APPLICATION_FEE_GATEWAY,
+  applicationFeeFor,
   canGoLive,
   connectorInfo,
   feeFor,
   fitsTotal,
   placeableIn,
+  takesApplicationFee,
+  type ApplicationFeeRule,
   type PaymentCategory,
   type Question
 } from "./lib/paymentConnectors";
@@ -68,18 +72,34 @@ function connected(connector: string, mode: "sandbox" | "live") {
   return true;
 }
 
+/** How an application option works out its fee (% and/or fixed), or null (not an application, or not set). */
+function applicationFeeOf(option: Doc<"paymentOptions">): ApplicationFeeRule | null {
+  if (!takesApplicationFee(option)) return null;
+  const rule = { percent: option.applicationFeePercent ?? 0, fixedMinor: option.applicationFeeFixedMinor ?? 0 };
+  return rule.percent > 0 || rule.fixedMinor > 0 ? rule : null;
+}
+
 /** Whether an option can be shown to customers right now. */
 function usable(option: Doc<"paymentOptions">) {
   const info = connectorInfo(option.connector);
-  return Boolean(option.enabled && info && canGoLive(info, option.category) && connected(option.connector, option.mode));
+  if (!option.enabled || !info || !canGoLive(info, option.category)) return false;
+  // An application takes only its fee, through Pesapal: it needs the fee set and Pesapal's keys.
+  if (takesApplicationFee(option)) return applicationFeeOf(option) !== null && connected(APPLICATION_FEE_GATEWAY, option.mode);
+  return connected(option.connector, option.mode);
 }
 
 function publicOption(option: Doc<"paymentOptions">) {
+  const application = takesApplicationFee(option);
   return {
     // Checkout with Kattale: the contribution the buyer must add, and the provider's fee rate for
     // the estimate shown before paying (null: no rate set, the buyer is only told a fee applies).
     contribution: option.category === "kattale" ? { min: MIN_CONTRIBUTION, max: MAX_CONTRIBUTION, quick: [...QUICK_CONTRIBUTIONS] } : null,
     providerFeePercent: option.providerFeePercent ?? null,
+    // An application (instalments, pay as you use, save up for it with an outside provider): the
+    // non-refundable application fee %, the only thing paid at checkout, and who takes it.
+    application,
+    applicationFee: applicationFeeOf(option),
+    payThrough: application ? (connectorInfo(APPLICATION_FEE_GATEWAY)?.name ?? "") : (connectorInfo(option.connector)?.name ?? ""),
     // A placeholder shown greyed out ("Coming soon"); it can never be chosen.
     comingSoon: !usable(option),
     // The provider's colour, to colour-code the boxes.
@@ -191,7 +211,13 @@ export const startCheckout = mutation({
 
     const info = connectorInfo(option.connector)!;
     const now = Date.now();
-    const feeMinor = feeFor(placed.totalMinor, option);
+    // An application: the buyer pays only the application fee now (through Pesapal); the order
+    // total is what the provider is asked to approve.
+    const application = takesApplicationFee(option);
+    const feeRule = applicationFeeOf(option);
+    if (application && feeRule === null) throw new ConvexError("This payment option is not available any more. Please choose another.");
+    const applicationFeeMinor = application ? applicationFeeFor(placed.totalMinor, feeRule!) : undefined;
+    const feeMinor = application ? 0 : feeFor(placed.totalMinor, option);
     const planId = await ctx.db.insert("paymentPlans", {
       tenantId: option.tenantId,
       orderId: placed.orderId,
@@ -205,8 +231,10 @@ export const startCheckout = mutation({
       orderTotalMinor: placed.totalMinor,
       feeMinor,
       contributionMinor,
-      amountMinor: placed.totalMinor + feeMinor + (contributionMinor ?? 0),
-      status: info.kind === "financier" ? "awaiting_decision" : "awaiting_payment",
+      applicationFeeMinor,
+      payVia: application ? APPLICATION_FEE_GATEWAY : undefined,
+      amountMinor: applicationFeeMinor ?? placed.totalMinor + feeMinor + (contributionMinor ?? 0),
+      status: !application && info.kind === "financier" ? "awaiting_decision" : "awaiting_payment",
       termsVersion: option.termsVersion,
       termsText: option.terms,
       termsAcceptedAt: now,
@@ -216,7 +244,7 @@ export const startCheckout = mutation({
       updatedAt: now
     });
     await ctx.db.patch(placed.orderId, { paymentPlanId: planId, payment: { status: "awaiting" }, updatedAt: now });
-    if (info.kind === "gateway" || info.kind === "test") {
+    if (application || info.kind === "gateway" || info.kind === "test") {
       await openPayment(ctx, (await ctx.db.get(planId))!);
     }
     const plan = (await ctx.db.get(planId))!;
@@ -239,7 +267,7 @@ export async function openPayment(ctx: MutationCtx, plan: Doc<"paymentPlans">) {
     amountMinor: owed,
     currency: plan.currency,
     status: "pending",
-    connector: plan.connector,
+    connector: plan.payVia ?? plan.connector,
     mode: plan.mode,
     reference: `PAY-${randomKey(10)}`,
     createdAt: Date.now()
@@ -282,8 +310,11 @@ export const planStatus = query({
       contributionMinor: plan.contributionMinor ?? 0,
       // A gateway with its own payment page (Pesapal): the "Pay now" button, and its own service
       // fee, which it adds on that page (not part of the bill): the rate and the likely amount.
-      payOnline: plan.connector === "pesapal" && plan.status === "awaiting_payment" && owed > 0,
-      providerName: connectorInfo(plan.connector)?.name ?? "",
+      payOnline: (plan.payVia ?? plan.connector) === "pesapal" && plan.status === "awaiting_payment" && owed > 0,
+      providerName: connectorInfo(plan.payVia ?? plan.connector)?.name ?? "",
+      // An application: its non-refundable fee (the whole of amountMinor) and who decides on it.
+      applicationFeeMinor: plan.applicationFeeMinor ?? null,
+      financierName: option?.providerName || connectorInfo(plan.connector)?.name || "",
       providerFeePercent: option?.providerFeePercent ?? null,
       providerFeeEstimateMinor: providerFeeEstimate(owed, option?.providerFeePercent),
       number: order?.number ?? null,
@@ -343,6 +374,13 @@ export async function settleIfPaid(ctx: MutationCtx, planId: Id<"paymentPlans">,
   const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", planId)).collect();
   if (paidSoFar(ledger) < plan.amountMinor) return false;
   const now = Date.now();
+  if (plan.applicationFeeMinor !== undefined) {
+    // An application: the fee is paid, so the application goes to the provider for its decision.
+    // The order itself is not paid.
+    if (plan.status !== "awaiting_payment") return false;
+    await ctx.db.patch(planId, { status: "awaiting_decision", updatedAt: now });
+    return true;
+  }
   await ctx.db.patch(planId, { status: "paid", updatedAt: now });
   await ctx.db.patch(plan.orderId, { payment: { status: "paid", paidAt: now, paidBy: "payment plan", reference }, updatedAt: now });
   await creditAcademy(ctx, plan, reference, now);
@@ -396,6 +434,11 @@ export async function recordReversal(ctx: MutationCtx, payment: Doc<"paymentLedg
     settledAt: now
   });
   const plan = await ctx.db.get(payment.planId);
+  if (plan?.applicationFeeMinor !== undefined) {
+    // An application whose fee was reversed waits for the fee again before the provider decides.
+    if (plan.status === "awaiting_decision") await ctx.db.patch(plan._id, { status: "awaiting_payment", updatedAt: now });
+    return true;
+  }
   if (!plan || plan.status !== "paid") return true;
   await ctx.db.patch(plan._id, { status: "awaiting_payment", updatedAt: now });
   await ctx.db.patch(plan.orderId, { payment: { status: "awaiting" }, updatedAt: now });
@@ -436,6 +479,8 @@ const optionFields = {
   feeFixedMinor: v.optional(v.number()),
   refundFeeMinor: v.optional(v.number()),
   providerFeePercent: v.optional(v.number()),
+  applicationFeePercent: v.optional(v.number()),
+  applicationFeeFixedMinor: v.optional(v.number()),
   minDepositPercent: v.optional(v.number()),
   maxMonths: v.optional(v.number()),
   accountsOnly: v.boolean(),
@@ -520,6 +565,8 @@ export const saveOption = mutation({
     const info = connectorInfo(args.connector);
     if (!info) throw new ConvexError("Choose a provider connection.");
     if (!placeableIn(info, args.category)) throw new ConvexError(`${info.name} cannot be used for "${CATEGORY_LABELS[args.category]}".`);
+    // Instalments, pay as you use, save up for it with an outside provider: an application with a fee.
+    const application = takesApplicationFee({ category: args.category, connector: args.connector });
     const name = args.name.trim();
     if (!name || name.length > 80) throw new ConvexError("The option needs a name of up to 80 letters.");
     const terms = args.terms.trim();
@@ -540,12 +587,12 @@ export const saveOption = mutation({
       help: q.help?.trim() || undefined,
       options: q.type === "choice" ? (q.options ?? []).map((o) => o.trim()).filter(Boolean) : undefined
     }));
-    if (info.kind === "financier" && !questions.some((q) => q.key === CONSENT_KEY)) {
+    if ((info.kind === "financier" || application) && !questions.some((q) => q.key === CONSENT_KEY)) {
       questions = [
         ...questions,
         {
           key: CONSENT_KEY,
-          label: `I agree that Solar Switch shares my application and these answers with ${args.providerName?.trim() || "the financier"} so it can decide on it.`,
+          label: `I agree that Solar Switch shares my application and these answers with ${args.providerName?.trim() || (info.kind === "financier" ? "the financier" : info.name)} so it can decide on it.`,
           type: "consent" as const,
           required: true,
           help: undefined,
@@ -568,11 +615,14 @@ export const saveOption = mutation({
       sortOrder: whole(args.sortOrder ?? 0, "Order on the page", 1000) ?? 0,
       minTotalMinor,
       maxTotalMinor,
-      feePercent: percent(args.feePercent, "Fee %"),
-      feeFixedMinor: whole(args.feeFixedMinor, "Fixed fee", 1e12),
+      // An application charges only its application fee at checkout: no other fee on the order.
+      feePercent: application ? undefined : percent(args.feePercent, "Fee %"),
+      feeFixedMinor: application ? undefined : whole(args.feeFixedMinor, "Fixed fee", 1e12),
+      applicationFeePercent: application ? percent(args.applicationFeePercent, "Application fee %") : undefined,
+      applicationFeeFixedMinor: application ? whole(args.applicationFeeFixedMinor, "Fixed application fee", 1e12) : undefined,
       refundFeeMinor: whole(args.refundFeeMinor, "Refund fee", 1e12),
       // Only a gateway that adds its own fee on its page has one to estimate.
-      providerFeePercent: info.kind === "gateway" ? percent(args.providerFeePercent, "Provider's service fee %") : undefined,
+      providerFeePercent: info.kind === "gateway" || application ? percent(args.providerFeePercent, "Provider's service fee %") : undefined,
       minDepositPercent: longTerm ? percent(args.minDepositPercent, "Minimum deposit %") : undefined,
       maxMonths,
       reservePercent: longTerm ? 80 : undefined,
@@ -592,7 +642,7 @@ export const saveOption = mutation({
       if (!existing || existing.tenantId !== args.tenantId) throw new ConvexError("That payment option no longer exists.");
       const termsVersion = existing.terms === terms ? existing.termsVersion : existing.termsVersion + 1;
       // A planned connector, a Coming-soon-only place, or a change of provider cannot stay on.
-      const enabled = existing.enabled && canGoLive(info, args.category);
+      const enabled = existing.enabled && canGoLive(info, args.category) && (!application || (args.applicationFeePercent ?? 0) > 0 || (args.applicationFeeFixedMinor ?? 0) > 0);
       await ctx.db.patch(existing._id, { ...fields, termsVersion, enabled });
       await recordAudit(ctx, profile, {
         tenantId: args.tenantId,
@@ -623,9 +673,18 @@ export const setOptionEnabled = mutation({
     const option = await ctx.db.get(args.optionId);
     if (!option || option.tenantId !== args.tenantId) throw new ConvexError("That payment option no longer exists.");
     const info = connectorInfo(option.connector);
-    if (args.enabled && !info?.ready) throw new ConvexError(`${info?.name ?? "This provider"} is not connected yet, so this option cannot be switched on.`);
-    if (args.enabled && info && !canGoLive(info, option.category)) {
-      throw new ConvexError(`${info.name} is only listed as Coming soon under "${CATEGORY_LABELS[option.category]}" for now, so this option cannot be switched on.`);
+    if (args.enabled) {
+      if (!info) throw new ConvexError("This provider is not connected yet, so this option cannot be switched on.");
+      if (!canGoLive(info, option.category)) {
+        throw new ConvexError(
+          !info.ready && info.categories.includes(option.category)
+            ? `${info.name} is not connected yet, so this option cannot be switched on.`
+            : `${info.name} is only listed as Coming soon under "${CATEGORY_LABELS[option.category]}" for now, so this option cannot be switched on.`
+        );
+      }
+      if (takesApplicationFee(option) && applicationFeeOf(option) === null) {
+        throw new ConvexError("Set the application fee (a % of the order total and/or a fixed amount) on this option before switching it on.");
+      }
     }
     await ctx.db.patch(option._id, { enabled: args.enabled, updatedAt: Date.now() });
     await recordAudit(ctx, profile, {
@@ -643,13 +702,14 @@ export const setOptionEnabled = mutation({
  * The "Coming soon" placeholders checkout shows under each button, as payment options in test
  * mode, switched off, which the super admin can then change on the Payments page.
  */
-const PLACEHOLDERS: { category: PaymentCategory; connector: string; description?: string }[] = [
+const PLACEHOLDERS: { category: PaymentCategory; connector: string; name?: string; description?: string }[] = [
   { category: "full", connector: "pesapal" },
   { category: "full", connector: "micropay" },
   { category: "instalments", connector: "pesapal" },
   { category: "instalments", connector: "micropay" },
   { category: "payg", connector: "payplug" },
-  { category: "wallet", connector: "sevenhills_sacco", description: "Your savings go into your Solar Switch App wallet." }
+  { category: "wallet", connector: "sevenhills_sacco", description: "Your savings go into your Solar Switch App wallet." },
+  { category: "wallet", connector: "solar_switch_wallet", name: "Save in app", description: "Save toward your item in your Solar Switch App wallet, in amounts you choose. No application fee." }
 ];
 
 /**
@@ -679,14 +739,16 @@ export const addPlaceholders = internalMutation({
         mode: "sandbox",
         enabled: false,
         comingSoon: true,
-        name: "By MoMo, by card",
+        name: p.name ?? "By MoMo, by card",
         description: p.description,
         providerName: info.name,
         sortOrder: 10 + i,
         accountsOnly: !(p.category === "full" || p.category === "kattale"),
         ...(LONG_TERM.includes(p.category) ? { maxMonths: 6, reservePercent: 80, priceHoldDays: 30 } : {}),
         termsVersion: 1,
-        terms: `Coming soon: ${CATEGORY_LABELS[p.category]} by mobile money or card, through ${info.name}. The full terms will be published here before this option opens.`,
+        terms: takesApplicationFee(p)
+          ? `Coming soon: ${CATEGORY_LABELS[p.category]} through ${info.name}. This is an application: at checkout you pay only a non-refundable application fee (a % of your order total) by mobile money or card through Pesapal, and we send your order details to ${info.name} for approval. The full terms will be published here before this option opens.`
+          : `Coming soon: ${CATEGORY_LABELS[p.category]} by mobile money or card, through ${info.name}. The full terms will be published here before this option opens.`,
         questions: [],
         createdAt: now,
         updatedAt: now,
@@ -730,6 +792,7 @@ export const adminPlans = query({
         exponent: currencyExponent(plan.currency),
         amountMinor: plan.amountMinor,
         contributionMinor: plan.contributionMinor ?? 0,
+        applicationFeeMinor: plan.applicationFeeMinor ?? null,
         paidMinor: paidSoFar(ledger),
         createdAt: plan.createdAt
       });

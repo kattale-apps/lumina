@@ -44,12 +44,13 @@ describe("Checkout placeholders (Coming soon)", () => {
       "Pay in instalments: Pesapal",
       "Pay in instalments: MicroPay",
       "Pay as you use: PayPlug",
-      "Save up for it: 7Hills SACCO"
+      "Save up for it: 7Hills SACCO",
+      "Save up for it: Solar Switch App wallet"
     ]);
     expect((await t.mutation(internal.payments.addPlaceholders, { slug: "acme" })).added).toEqual([]);
     const rows = await t.run((ctx) => ctx.db.query("paymentOptions").collect());
-    expect(rows).toHaveLength(6);
-    for (const row of rows) expect(row).toMatchObject({ tenantId, mode: "sandbox", enabled: false, comingSoon: true, name: "By MoMo, by card" });
+    expect(rows).toHaveLength(7);
+    for (const row of rows) expect(row).toMatchObject({ tenantId, mode: "sandbox", enabled: false, comingSoon: true, name: row.connector === "solar_switch_wallet" ? "Save in app" : "By MoMo, by card" });
     expect(rows.find((r) => r.connector === "sevenhills_sacco")?.description).toMatch(/Solar Switch App wallet/);
   });
 

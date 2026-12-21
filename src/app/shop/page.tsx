@@ -680,7 +680,9 @@ function Shop() {
                 {busy
                   ? t("requests.sending")
                   : withPayment && payChoice
-                    ? payChoice.kind === "financier"
+                    ? payChoice.applicationFee
+                      ? t("pay.payApplicationFee", { amount: money(payChoice.payMinor, data.exponent, currency) })
+                      : payChoice.kind === "financier"
                       ? t("pay.apply")
                       : t("pay.continue", { amount: money(payChoice.payMinor, data.exponent, currency) })
                     : t("shop.place")}
