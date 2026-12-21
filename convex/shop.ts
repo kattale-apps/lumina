@@ -318,7 +318,9 @@ export const ORDER_ARGS = {
   name: v.optional(v.string()),
   phone: v.optional(v.string()),
   // Real people leave this empty; bots tend to fill every field.
-  website: v.optional(v.string())
+  website: v.optional(v.string()),
+  // Changing an order not paid yet: the new order replaces this one, which is then cancelled.
+  replacesOrderId: v.optional(v.id("shopOrders"))
 };
 
 type OrderInput = {
@@ -327,7 +329,49 @@ type OrderInput = {
   note?: string;
   name?: string;
   phone?: string;
+  replacesOrderId?: Id<"shopOrders">;
 };
+
+/**
+ * Whether its customer can still change an order: it is new (not confirmed or cancelled) and no
+ * money has come in or is on its way (no payment received, none started in the last hour, no
+ * application with a provider).
+ */
+export async function changeableOrder(ctx: QueryCtx, order: Doc<"shopOrders">) {
+  if (order.status !== "new") return false;
+  const plans = await ctx.db.query("paymentPlans").withIndex("by_order", (q) => q.eq("orderId", order._id)).collect();
+  const hourAgo = Date.now() - 60 * 60 * 1000;
+  for (const plan of plans) {
+    if (plan.status === "paid" || plan.status === "approved" || plan.status === "awaiting_decision") return false;
+    const rows = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
+    if (rows.some((r) => r.kind === "payment" && (r.status === "succeeded" || (r.status === "pending" && r.createdAt > hourAgo)))) return false;
+  }
+  return true;
+}
+
+/** The order being replaced by a changed one: the same customer's, and still changeable. */
+async function orderToReplace(ctx: MutationCtx, orderId: Id<"shopOrders">, accountId: Id<"customerAccounts"> | undefined) {
+  const old = await ctx.db.get(orderId);
+  if (!old || !accountId || old.customerAccountId !== accountId) throw new ConvexError("That order was not found in your orders.");
+  if (!(await changeableOrder(ctx, old))) {
+    throw new ConvexError("That order can no longer be changed: it is confirmed, cancelled or already being paid. Contact us to change it.");
+  }
+  return old;
+}
+
+/** The old order is cancelled once its replacement exists; payments not made on it lapse. */
+async function cancelReplaced(ctx: MutationCtx, old: Doc<"shopOrders">, newNumber: string) {
+  const now = Date.now();
+  const note = `Replaced by order ${newNumber}`;
+  await ctx.db.patch(old._id, { status: "cancelled", note: old.note ? `${old.note} · ${note}` : note, updatedAt: now });
+  for (const plan of await ctx.db.query("paymentPlans").withIndex("by_order", (q) => q.eq("orderId", old._id)).collect()) {
+    if (plan.status === "paid" || plan.status === "cancelled") continue;
+    for (const row of await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect()) {
+      if (row.status === "pending" && row.kind === "payment") await ctx.db.patch(row._id, { status: "failed", note: "Order changed", settledAt: now });
+    }
+    await ctx.db.patch(plan._id, { status: "cancelled", updatedAt: now });
+  }
+}
 
 /**
  * Places a shop order: checks the basket against the catalogue and today's prices, and saves the
@@ -354,6 +398,7 @@ export async function createShopOrder(ctx: MutationCtx, args: OrderInput) {
   const customerName = requireText(account?.name ?? args.name ?? "", "Name", 100);
   const customerPhone = validatePhone(account?.phone ?? args.phone ?? "");
 
+  const replaced = args.replacesOrderId ? await orderToReplace(ctx, args.replacesOrderId, account?._id) : null;
   if (args.items.length === 0) throw new ConvexError("Add at least one product to your order.");
   if (args.items.length > MAX_LINES) throw new ConvexError(`An order can have at most ${MAX_LINES} products.`);
   const deliveryLocation = requireText(args.deliveryLocation, "Delivery location", 200);
@@ -416,6 +461,7 @@ export async function createShopOrder(ctx: MutationCtx, args: OrderInput) {
     createdAt: now,
     updatedAt: now
   });
+  if (replaced) await cancelReplaced(ctx, replaced, number);
   return { orderId: id, number, tenant, account, currency: currency!, totalMinor: total, signedIn };
 }
 
@@ -472,7 +518,9 @@ export const myOrders = query({
           model: i.model,
           quantity: i.quantity,
           unitPriceMinor: i.unitPriceMinor,
-          warrantyMonths: product?.warrantyMonths ?? null
+          warrantyMonths: product?.warrantyMonths ?? null,
+          // Cables sold by the metre read "12 m × ...".
+          perMetre: product ? soldByMetre({ ...product, categoryKey: (await ctx.db.get(product.categoryId))?.key }) : false
         });
       }
       out.push({
@@ -484,6 +532,8 @@ export const myOrders = query({
         exponent: currencyExponent(o.currency),
         totalMinor: o.totalMinor,
         deliveryLocation: o.deliveryLocation,
+        // Not paid or confirmed yet: its customer can still change it.
+        changeable: await changeableOrder(ctx, o),
         items
       });
     }
