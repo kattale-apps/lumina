@@ -15,7 +15,31 @@ type Staff = FunctionReturnType<typeof api.staff.listStaff>;
 
 const STATUS_LABEL = { new: "New", confirmed: "Confirmed", cancelled: "Cancelled" } as const;
 const PROGRESS_LABEL = { ready: "Ready", delivered: "Delivered" } as const;
-type Filter = "open" | "unassigned" | "all";
+type Filter = "open" | "unpaid" | "unassigned" | "all";
+
+type Payment = NonNullable<AdminOrder["payment"]>;
+const PAY_LABEL: Record<Payment["state"], string> = {
+  paid: "Paid",
+  not_paid: "Not paid yet",
+  part_paid: "Part paid",
+  fee_unpaid: "Application fee not paid",
+  applying: "Waiting for the financier",
+  on_plan: "Paying off a plan",
+  saving: "Saving up",
+  closed: "Payment closed"
+};
+const PAY_PILL: Record<Payment["state"], string> = {
+  paid: "pill pill-ok",
+  not_paid: "pill pill-warn",
+  part_paid: "pill pill-warn",
+  fee_unpaid: "pill pill-warn",
+  applying: "pill pill-info",
+  on_plan: "pill pill-info",
+  saving: "pill pill-info",
+  closed: "pill pill-muted"
+};
+/** Waiting for the customer to pay (the "Not paid yet" filter). */
+const unpaid = (o: AdminOrder) => o.status !== "cancelled" && o.payment !== null && ["not_paid", "part_paid", "fee_unpaid"].includes(o.payment.state);
 
 const money = (minor: number, currency: string, exponent: number) =>
   `${currency} ${(minor / 10 ** exponent).toLocaleString("en-US", { maximumFractionDigits: exponent })}`;
@@ -197,7 +221,7 @@ function AdminOrders({ tenantId, orders }: { tenantId: Id<"tenants">; orders: Ad
   const staff = (staffAll ?? []).filter((p) => p.status === "active");
 
   const unassigned = (o: AdminOrder) => o.status !== "cancelled" && o.items.some((i) => !i.handler);
-  const shown = orders.filter((o) => (filter === "all" ? true : filter === "unassigned" ? unassigned(o) : o.status === "new"));
+  const shown = orders.filter((o) => (filter === "all" ? true : filter === "unassigned" ? unassigned(o) : filter === "unpaid" ? unpaid(o) : o.status === "new"));
 
   return (
     <section className="workspace-section">
@@ -207,7 +231,7 @@ function AdminOrders({ tenantId, orders }: { tenantId: Id<"tenants">; orders: Ad
         handle. They see only their own items, with the order number and cost, never the shop price or the customer.
       </p>
       <div className="quick-row" role="radiogroup" aria-label="Show orders">
-        {([["open", "New"], ["unassigned", `Items not given out (${orders.filter(unassigned).length})`], ["all", "All"]] as const).map(([value, label]) => (
+        {([["open", "New"], ["unpaid", `Not paid yet (${orders.filter(unpaid).length})`], ["unassigned", `Items not given out (${orders.filter(unassigned).length})`], ["all", "All"]] as const).map(([value, label]) => (
           <button key={value} type="button" role="radio" aria-checked={filter === value} className={`chip ${filter === value ? "chip-on" : ""}`} onClick={() => setFilter(value)}>
             {label}
           </button>
@@ -228,12 +252,24 @@ function AdminOrders({ tenantId, orders }: { tenantId: Id<"tenants">; orders: Ad
                     <span className={o.status === "new" ? "pill pill-warn" : "pill pill-info"}>{STATUS_LABEL[o.status]}</span>
                     {o.source ? <span className="pill pill-info"> Reseller</span> : null}
                     {o.source ? <span className={o.source.paid ? "pill pill-ok" : "pill pill-warn"}> {o.source.paid ? "Paid" : "Awaiting payment"}</span> : null}
+                    {!o.source ? (
+                      o.payment ? <span className={PAY_PILL[o.payment.state]}> {PAY_LABEL[o.payment.state]}</span> : <span className="pill pill-muted"> No online payment</span>
+                    ) : null}
                   </span>
+                  {!o.source && o.payment?.planId ? (
+                    <span className="record-meta order-pay-line">
+                      {o.payment.categoryLabel} · {money(o.payment.paidMinor, o.currency, o.exponent)} of {money(o.payment.amountMinor, o.currency, o.exponent)} paid
+                      {o.payment.dueMinor > 0 && o.payment.state !== "paid" ? ` · ${money(o.payment.dueMinor, o.currency, o.exponent)} due` : ""}
+                      {" · "}<a href={`/dashboard/payments/plan?id=${o.payment.planId}`}>Open payment</a>
+                    </span>
+                  ) : null}
                   <span className="record-meta">
                     {o.source
                       ? `Reseller ${o.source.reseller} buying at the source price${o.source.reference ? ` · payment ref ${o.source.reference}` : ""}`
                       : o.originator.kind === "customer"
                       ? `Customer account${o.originator.email ? ` · ${o.originator.email}` : ""}`
+                      : o.originator.kind === "staff_self"
+                      ? `Bought by ${o.originator.staffName} (staff) for themselves`
                       : o.originator.kind === "staff"
                         ? `Placed by ${o.originator.staffName} (staff) for the customer`
                         : "Guest order (no account)"}
