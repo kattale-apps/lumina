@@ -125,7 +125,7 @@ describe("Save in app", () => {
     expect((await t.run((ctx) => ctx.db.get(planId)))!.status).toBe("awaiting_payment");
     let goal = (await asCustomer.query(api.wallet.myWallet, {}))!.goals[0];
     expect(goal).toMatchObject({ savedMinor: 50_000, availableMinor: 50_000, goalMinor: 125_000, available: true });
-    await expect(asCustomer.mutation(api.savings.buyWithSavings, { planId })).rejects.toThrow(/do not cover/);
+    await expect(asCustomer.mutation(api.savings.buyWithSavings, { planId })).rejects.toThrow(/does not cover/);
 
     // The price goes up (exchange rate): the goal follows it. Nothing was reserved at the old price.
     await asOwner.mutation(api.margins.setMarginRule, { tenantId, scope: "default", marginPercent: 30, floorMarginPercent: 10 });

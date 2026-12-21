@@ -2767,6 +2767,11 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
 .wallet-topup .hint, .wallet-start .hint { margin: 0; text-align: left; }
 .wallet-start .button { justify-self: start; }
 .wallet-goal-topup { justify-self: start; }
+.wallet-goal-note { margin: 0; text-align: left; }
+.wallet-balance .pill { margin-left: 6px; vertical-align: middle; }
+.pay-from-wallet { display: grid; gap: 8px; margin: 12px 0; padding: 14px; border: 1px solid #176b4b; border-left-width: 6px; border-radius: 12px; background: #f0f8f4; }
+.pay-from-wallet .pay-subhead, .pay-from-wallet .hint { margin: 0; text-align: left; }
+.pay-from-wallet .button { justify-self: start; }
 .unpaid-box { display: grid; gap: 8px; margin: 12px 0 16px; padding: 14px; border: 1px solid #a35a00; border-left-width: 6px; border-radius: 12px; background: #fff8ec; }
 .unpaid-box h2 { margin: 0; font-size: 1.1rem; color: #7a4a00; }
 .unpaid-box .hint { margin: 0; text-align: left; }

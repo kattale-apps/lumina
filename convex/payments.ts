@@ -89,7 +89,7 @@ function applicationFeeOf(option: Doc<"paymentOptions">): ApplicationFeeRule | n
 }
 
 /** Whether an option can be shown to customers right now. */
-function usable(option: Doc<"paymentOptions">) {
+export function usable(option: Doc<"paymentOptions">) {
   const info = connectorInfo(option.connector);
   if (!option.enabled || !info || !canGoLive(info, option.category)) return false;
   // An application takes only its fee, through Pesapal: it needs the fee set and Pesapal's keys.

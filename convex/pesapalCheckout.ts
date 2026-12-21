@@ -17,8 +17,9 @@
  */
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { action, internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { viewerAccount } from "./generalWallet";
 import { currencyExponent } from "./lib/money";
 import { ipnIdName, majorAmount, pesapalEnv, pesapalReady, registerIpnUrl, submitOrder, transactionStatus, type PesapalMode } from "./lib/pesapal";
 import { CHANGED_HOW, openPayment, planForCustomer, recordReversal, settleIfPaid } from "./payments";
@@ -123,9 +124,113 @@ export const paymentByTracking = internalQuery({
   args: { trackingId: v.string() },
   handler: async (ctx, args) => {
     const row = await ctx.db.query("paymentLedger").withIndex("by_tracking", (q) => q.eq("trackingId", args.trackingId)).unique();
-    return row ? { mode: row.mode as PesapalMode, planId: row.planId } : null;
+    if (row) return { mode: row.mode as PesapalMode, planId: row.planId as Id<"paymentPlans"> | null };
+    // A wallet top-up (convex/generalWallet.ts).
+    const top = await ctx.db.query("walletLedger").withIndex("by_tracking", (q) => q.eq("trackingId", args.trackingId)).unique();
+    return top ? { mode: top.mode as PesapalMode, planId: null } : null;
   }
 });
+
+/** The wallet top-up to send to Pesapal: the signed-in buyer's own, still waiting. */
+export const prepareWalletTopUp = internalMutation({
+  args: { ledgerId: v.id("walletLedger") },
+  handler: async (ctx, args) => {
+    const account = await viewerAccount(ctx);
+    const row = await ctx.db.get(args.ledgerId);
+    if (!account || !row || row.customerAccountId !== account._id || row.kind !== "top_up") throw new ConvexError("That top-up was not found.");
+    if (row.status !== "pending") throw new ConvexError("This top-up is closed. Start a new one.");
+    if (row.providerUrl) return { reuse: row.providerUrl, payment: null };
+    return {
+      reuse: null,
+      payment: { ledgerId: row._id, reference: row.reference, mode: row.mode, amountMinor: row.amountMinor, currency: row.currency, customerName: account.name, customerPhone: account.phone ?? "" }
+    };
+  }
+});
+
+export const saveWalletPage = internalMutation({
+  args: { ledgerId: v.id("walletLedger"), trackingId: v.string(), providerUrl: v.string() },
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.ledgerId);
+    if (!row || row.status !== "pending") return;
+    await ctx.db.patch(row._id, { trackingId: args.trackingId, providerUrl: args.providerUrl });
+  }
+});
+
+/** The buyer's wallet top-up: Pesapal's payment page for it. */
+export const openWalletPage = action({
+  args: { ledgerId: v.id("walletLedger") },
+  handler: async (ctx, args): Promise<{ url: string }> => {
+    const { reuse, payment } = await ctx.runMutation(internal.pesapalCheckout.prepareWalletTopUp, args);
+    if (reuse) return { url: reuse };
+    if (!payment) throw new ConvexError(NOT_AVAILABLE);
+    const env = pesapalEnv(payment.mode, process.env);
+    if (!pesapalReady(env)) throw new ConvexError(NOT_AVAILABLE);
+    let created: { trackingId: string; redirectUrl: string };
+    try {
+      created = await submitOrder(
+        {
+          reference: payment.reference,
+          currency: payment.currency,
+          amount: majorAmount(payment.amountMinor, currencyExponent(payment.currency)),
+          description: "Solar Switch wallet top-up",
+          customerName: payment.customerName,
+          customerPhone: payment.customerPhone
+        },
+        env
+      );
+    } catch (error) {
+      console.error("Pesapal SubmitOrderRequest (wallet) failed", error);
+      throw new ConvexError(NOT_AVAILABLE);
+    }
+    await ctx.runMutation(internal.pesapalCheckout.saveWalletPage, { ledgerId: payment.ledgerId, trackingId: created.trackingId, providerUrl: created.redirectUrl });
+    return { url: created.redirectUrl };
+  }
+});
+
+/** Pesapal's answer about a wallet top-up: money in, a failed try, or a reversal (chargeback). */
+async function recordWalletStatus(
+  ctx: MutationCtx,
+  row: Doc<"walletLedger">,
+  args: { status: "pending" | "completed" | "failed" | "reversed"; amount: number | null; currency: string | null; method?: string; account?: string; confirmationCode?: string }
+) {
+  const how = [args.method, args.account].filter(Boolean).join(" ");
+  if (args.status === "completed" && (row.status === "pending" || row.status === "failed")) {
+    const paidMinor = args.amount === null ? null : Math.round(args.amount * 10 ** currencyExponent(row.currency));
+    if (paidMinor === null || paidMinor < row.amountMinor || (args.currency ?? "").toUpperCase() !== row.currency.toUpperCase()) {
+      console.error(`Pesapal ${row.reference}: confirmed ${args.currency} ${args.amount}, expected ${row.currency} ${row.amountMinor}. Not settled.`);
+      return { status: "pending" as const, planId: null };
+    }
+    await ctx.db.patch(row._id, { status: "succeeded", providerReference: args.confirmationCode ?? row.trackingId, note: `Pesapal${how ? `: ${how}` : ""}`, settledAt: Date.now() });
+    return { status: "completed" as const, planId: null };
+  }
+  if (args.status === "failed" && row.status === "pending") {
+    await ctx.db.patch(row._id, { status: "failed", note: `Pesapal: payment failed${how ? ` (${how})` : ""}`, settledAt: Date.now() });
+    return { status: "failed" as const, planId: null };
+  }
+  if (args.status === "reversed" && row.status === "succeeded") {
+    const reference = `REV-${row.reference}`;
+    if (!(await ctx.db.query("walletLedger").withIndex("by_reference", (q) => q.eq("reference", reference)).first())) {
+      const now = Date.now();
+      await ctx.db.insert("walletLedger", {
+        tenantId: row.tenantId,
+        customerAccountId: row.customerAccountId,
+        kind: "reversal",
+        amountMinor: row.amountMinor,
+        currency: row.currency,
+        status: "succeeded",
+        connector: row.connector,
+        mode: row.mode,
+        reference,
+        note: "Reversed by Pesapal (chargeback)",
+        createdAt: now,
+        settledAt: now
+      });
+    }
+    return { status: "reversed" as const, planId: null };
+  }
+  const now: "pending" | "completed" | "failed" = row.status === "succeeded" ? "completed" : row.status === "failed" ? "failed" : "pending";
+  return { status: args.status === "reversed" ? ("reversed" as const) : now, planId: null };
+}
 
 const pesapalStatus = v.union(v.literal("pending"), v.literal("completed"), v.literal("failed"), v.literal("reversed"));
 
@@ -142,7 +247,10 @@ export const recordStatus = internalMutation({
   },
   handler: async (ctx, args) => {
     const row = await ctx.db.query("paymentLedger").withIndex("by_tracking", (q) => q.eq("trackingId", args.trackingId)).unique();
-    if (!row) return null;
+    if (!row) {
+      const top = await ctx.db.query("walletLedger").withIndex("by_tracking", (q) => q.eq("trackingId", args.trackingId)).unique();
+      return top ? await recordWalletStatus(ctx, top, args) : null;
+    }
     const how = [args.method, args.account].filter(Boolean).join(" ");
     // A payment first reported failed can still go through on the same Pesapal page: money that
     // arrived is always recorded.
@@ -182,7 +290,7 @@ export const recordStatus = internalMutation({
 /** Asks Pesapal about one payment and records the answer. null: not a payment of ours. */
 export const check = internalAction({
   args: { trackingId: v.string() },
-  handler: async (ctx, args): Promise<{ status: "pending" | "completed" | "failed" | "reversed"; planId: Id<"paymentPlans"> } | null> => {
+  handler: async (ctx, args): Promise<{ status: "pending" | "completed" | "failed" | "reversed"; planId: Id<"paymentPlans"> | null } | null> => {
     const known = await ctx.runQuery(internal.pesapalCheckout.paymentByTracking, args);
     if (!known) return null;
     const result = await transactionStatus(args.trackingId, pesapalEnv(known.mode, process.env));
@@ -205,7 +313,7 @@ export const planLink = internalQuery({
  */
 export const returnTo = action({
   args: { trackingId: v.string() },
-  handler: async (ctx, args): Promise<{ planId: Id<"paymentPlans">; key: string } | null> => {
+  handler: async (ctx, args): Promise<{ planId: Id<"paymentPlans">; key: string } | { wallet: true } | null> => {
     if (!TRACKING_ID.test(args.trackingId)) return null;
     const known = await ctx.runQuery(internal.pesapalCheckout.paymentByTracking, args);
     if (!known) return null;
@@ -215,6 +323,8 @@ export const returnTo = action({
       // The plan's page still shows where things stand; the IPN will settle it.
       console.error("Pesapal status check failed on return", error);
     }
+    // A wallet top-up: back to the wallet.
+    if (!known.planId) return { wallet: true };
     return await ctx.runQuery(internal.pesapalCheckout.planLink, { planId: known.planId });
   }
 });

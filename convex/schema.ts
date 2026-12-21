@@ -1775,6 +1775,35 @@ export default defineSchema({
     .index("by_tracking", ["trackingId"])
     .index("by_tenant_purpose", ["tenantId", "purpose", "createdAt"]),
 
+  // The buyer's wallet (convex/generalWallet.ts): one balance per customer account, not tied to an
+  // order. Top-ups through Pesapal, spending on any order's payment (planId/orderId: what it paid),
+  // withdrawals (free, pending until the super admin pays them out to payoutTo), and a provider's
+  // reversal of a top-up. Sandbox and live money never mix: balances count one mode at a time.
+  walletLedger: defineTable({
+    tenantId: v.id("tenants"),
+    customerAccountId: v.id("customerAccounts"),
+    kind: v.union(v.literal("top_up"), v.literal("spend"), v.literal("withdrawal"), v.literal("reversal")),
+    amountMinor: v.number(),
+    currency: v.string(),
+    status: v.union(v.literal("pending"), v.literal("succeeded"), v.literal("failed")),
+    connector: v.string(),
+    mode: v.union(v.literal("sandbox"), v.literal("live")),
+    reference: v.string(),
+    providerReference: v.optional(v.string()),
+    trackingId: v.optional(v.string()),
+    providerUrl: v.optional(v.string()),
+    note: v.optional(v.string()),
+    planId: v.optional(v.id("paymentPlans")),
+    orderId: v.optional(v.id("shopOrders")),
+    payoutTo: v.optional(v.string()),
+    createdAt: v.number(),
+    settledAt: v.optional(v.number())
+  })
+    .index("by_account_time", ["customerAccountId", "createdAt"])
+    .index("by_tracking", ["trackingId"])
+    .index("by_reference", ["reference"])
+    .index("by_tenant_kind", ["tenantId", "kind", "createdAt"]),
+
   // The Solar Switch App Academy fund: every contribution made through Checkout with Kattale,
   // credited in full once its plan is paid. Append-only, never edited; credits are positive. A
   // contribution is non-refundable, so only a reversal by the payment provider (a chargeback)

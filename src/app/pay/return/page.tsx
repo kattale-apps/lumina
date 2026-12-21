@@ -35,7 +35,8 @@ function Return() {
     returnTo({ trackingId })
       .then((link) => {
         if (stop) return;
-        if (link) router.replace(`/pay/${link.planId}?k=${encodeURIComponent(link.key)}`);
+        if (link && "wallet" in link) router.replace("/wallet");
+        else if (link) router.replace(`/pay/${link.planId}?k=${encodeURIComponent(link.key)}`);
         else setUnknown(true);
       })
       .catch(() => !stop && setUnknown(true));

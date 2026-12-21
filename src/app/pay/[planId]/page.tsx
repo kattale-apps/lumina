@@ -79,6 +79,7 @@ function Status({ planId, accessKey }: { planId: Id<"paymentPlans">; accessKey: 
         </>
       ) : null}
 
+      {plan.payOnline ? <FromWallet planId={planId} accessKey={accessKey} m={m} provider={plan.providerName} /> : null}
       {plan.payOnline && plan.momo && plan.momo.inParts === null ? (
         <MomoChoice planId={planId} accessKey={accessKey} momo={plan.momo} m={m} />
       ) : null}
@@ -208,6 +209,48 @@ function PayOnline({ planId, accessKey, provider, owed, feeEstimate, feePercent 
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The buyer's own wallet balance, used on this payment: all of it when it covers the payment,
+ * else part, with the rest on Pesapal below. Shown only to the buyer, and only with a balance.
+ */
+function FromWallet({ planId, accessKey, m, provider }: { planId: Id<"paymentPlans">; accessKey: string; m: (minor: number) => string; provider: string }) {
+  const t = useT();
+  const wallet = useQuery(api.generalWallet.forPlan, { planId, key: accessKey });
+  const pay = useMutation(api.generalWallet.payFromWallet);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  if (done) return <p className="form-success" role="status">{done}</p>;
+  if (!wallet) return null;
+  const rest = wallet.dueMinor - wallet.useMinor;
+  return (
+    <div className="pay-from-wallet">
+      <p className="pay-subhead">👛 {t("pay.fromWalletTitle", { amount: m(wallet.availableMinor) })}</p>
+      <span className="hint">{rest > 0 ? t("pay.fromWalletRest", { amount: m(wallet.useMinor), rest: m(rest), provider }) : t("pay.fromWalletAll")}</span>
+      {error ? <p className="auth-message" role="alert">{error}</p> : null}
+      <button
+        type="button"
+        className="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError("");
+          try {
+            const paid = await pay({ planId, key: accessKey });
+            setDone(t("pay.fromWalletDone", { amount: m(paid.paidMinor) }));
+          } catch (e) {
+            setError(e instanceof ConvexError && typeof e.data === "string" ? e.data : t("common.genericError"));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {t("pay.fromWallet", { amount: m(wallet.useMinor) })}
+      </button>
     </div>
   );
 }
