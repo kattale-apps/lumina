@@ -29,8 +29,19 @@ export const appRole = v.union(
   v.literal("inventory_admin"),
   v.literal("sales_manager"),
   v.literal("technician"),
-  v.literal("sales_agent")
+  v.literal("sales_agent"),
+  // Reviews the payment-plan applications (instalments, pay as you use, save up for it) the super
+  // admin assigns to them, and approves or declines them (convex/applications.ts). Sees nothing else.
+  v.literal("finance_agent")
 );
+
+/** A payment plan's shape: the buyer's proposal at checkout, or what the finance agent approved. */
+const planShape = {
+  depositMinor: v.number(),
+  instalments: v.number(),
+  frequency: v.union(v.literal("weekly"), v.literal("monthly")),
+  firstDueDate: v.string()
+};
 
 export const specFieldType = v.union(
   v.literal("number"),
@@ -1650,7 +1661,41 @@ export default defineSchema({
     termsText: v.string(),
     termsAcceptedAt: v.number(),
     answers: v.array(v.object({ key: v.string(), label: v.string(), value: v.string() })),
-    // A financier's decision, entered by the super admin (general financier option).
+    // An application: the plan the buyer proposed at checkout (the finance agent may change it).
+    proposal: v.optional(v.object(planShape)),
+    // ...and what it comes to: the order total plus the plan charge of the standard terms.
+    proposedTotalMinor: v.optional(v.number()),
+    // An approved application: the plan as approved, every payment with its due date ("YYYY-MM-DD",
+    // Uganda), the deposit first. totalMinor is what the buyer pays over the plan (the application
+    // fee is separate). Paid through Pesapal from the buyer's wallet (ledger purpose "instalment").
+    schedule: v.optional(v.object({
+      ...planShape,
+      // The plan charge % the agent (or super admin) set: the total is the order total plus this
+      // % of the balance after the deposit.
+      chargePercent: v.number(),
+      totalMinor: v.number(),
+      items: v.array(v.object({ dueDate: v.string(), amountMinor: v.number(), kind: v.union(v.literal("deposit"), v.literal("instalment")) }))
+    })),
+    // An application: the standard terms (reminders, missed payments, cancelling) exactly as
+    // accepted, and the reminders the buyer allowed (in the app always).
+    standardTerms: v.optional(v.object({
+      version: v.number(),
+      text: v.string(),
+      graceDays: v.number(),
+      lateFeeMinor: v.number(),
+      cancellationFeePercent: v.number(),
+      cancellationFeeFixedMinor: v.number(),
+      instalmentsChargePercent: v.number(),
+      paygChargePercent: v.number(),
+      acceptedAt: v.number()
+    })),
+    reminderConsent: v.optional(v.object({ call: v.boolean(), sms: v.boolean(), email: v.boolean(), inApp: v.boolean() })),
+    // The finance agent the super admin gave the application to.
+    assignedTo: v.optional(v.id("userProfiles")),
+    assignedAt: v.optional(v.number()),
+    assignedBy: v.optional(v.string()),
+    // A financier's decision, entered by the super admin (general financier option) or, for an
+    // application, by the super admin or its finance agent.
     decision: v.optional(v.object({
       outcome: v.union(v.literal("approved"), v.literal("declined")),
       note: v.optional(v.string()),
@@ -1664,7 +1709,27 @@ export default defineSchema({
   })
     .index("by_tenant_time", ["tenantId", "createdAt"])
     .index("by_order", ["orderId"])
-    .index("by_customer_time", ["customerAccountId", "createdAt"]),
+    .index("by_customer_time", ["customerAccountId", "createdAt"])
+    .index("by_assignee", ["assignedTo", "createdAt"])
+    .index("by_tenant_status", ["tenantId", "status"]),
+
+  // The standard terms for payment plans (convex/lib/planTerms.ts), one row per version, never
+  // edited: a change is a new version. Until the first is saved the built-in defaults apply.
+  standardPlanTerms: defineTable({
+    tenantId: v.id("tenants"),
+    version: v.number(),
+    text: v.string(),
+    graceDays: v.number(),
+    lateFeeMinor: v.number(),
+    cancellationFeePercent: v.number(),
+    cancellationFeeFixedMinor: v.number(),
+    // Added to a plan's total: a % of the balance paid over time (after the deposit), for pay in
+    // instalments and for pay as you use. Not on save up for it.
+    instalmentsChargePercent: v.number(),
+    paygChargePercent: v.number(),
+    createdAt: v.number(),
+    createdBy: v.string()
+  }).index("by_tenant_version", ["tenantId", "version"]),
 
   // Every amount in or out of a payment plan, one row each, never edited once settled: payments,
   // refunds, fees and financier payouts, with the provider's reference.
@@ -1685,6 +1750,9 @@ export default defineSchema({
     trackingId: v.optional(v.string()),
     providerUrl: v.optional(v.string()),
     note: v.optional(v.string()),
+    // An application's payments: its fee, or a payment toward the approved plan (a reversal keeps
+    // the purpose of the payment it reverses). Unset on other plans.
+    purpose: v.optional(v.union(v.literal("application_fee"), v.literal("instalment"))),
     createdAt: v.number(),
     settledAt: v.optional(v.number())
   })

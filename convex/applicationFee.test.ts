@@ -4,6 +4,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
 import { applicationFeeFor, takesApplicationFee } from "./lib/paymentConnectors";
+import { addDays, ugandaToday } from "./lib/planSchedule";
+
+/** What every application sends with it: the proposed plan, the standard terms, the reminders allowed. */
+const PLAN = () => ({
+  proposal: { depositMinor: 25_000, instalments: 4, frequency: "monthly" as const, firstDueDate: addDays(ugandaToday(Date.now()), 30) },
+  standardTermsVersion: 1,
+  reminderConsent: { call: true, sms: true, email: true }
+});
 
 const modules = import.meta.glob("./**/*.*s");
 type T = ReturnType<typeof convexTest>;
@@ -99,7 +107,7 @@ describe("Application fee (instalments, pay as you use, save up for it)", () => 
     expect(consent.label).toMatch(/with PayPlug/);
 
     // UGX 125,000 order: 2% (2,500) + 10,000 = UGX 12,500.
-    const started = (await asCustomer.mutation(api.payments.startCheckout, { ...order, optionId, termsVersion: shown.termsVersion, answers: [{ key: "share_consent", value: "yes" }] }))!;
+    const started = (await asCustomer.mutation(api.payments.startCheckout, { ...order, optionId, termsVersion: shown.termsVersion, answers: [{ key: "share_consent", value: "yes" }], ...PLAN() }))!;
     const plan = await t.run((ctx) => ctx.db.get(started.planId));
     expect(plan).toMatchObject({ category: "payg", orderTotalMinor: 125_000, feeMinor: 0, applicationFeeMinor: 12_500, amountMinor: 12_500, payVia: "pesapal", status: "awaiting_payment" });
     const link = { planId: started.planId, key: started.accessKey };
@@ -128,7 +136,7 @@ describe("Application fee (instalments, pay as you use, save up for it)", () => 
       tenantId, category: "wallet", connector: "sevenhills_sacco", mode: "sandbox", name: "By MoMo, by card", accountsOnly: true, terms: "T", questions: [], applicationFeeFixedMinor: 20_000
     });
     await asOwner.mutation(api.payments.setOptionEnabled, { tenantId, optionId, enabled: true });
-    const started = (await asCustomer.mutation(api.payments.startCheckout, { ...order, optionId, termsVersion: 1, answers: [{ key: "share_consent", value: "yes" }] }))!;
+    const started = (await asCustomer.mutation(api.payments.startCheckout, { ...order, optionId, termsVersion: 1, answers: [{ key: "share_consent", value: "yes" }], ...PLAN() }))!;
     await t.action(api.pesapalCheckout.openPage, { planId: started.planId, key: started.accessKey });
     pesapal.status = { ...pesapal.status, status_code: 1, amount: 20_000 };
     await t.action(internal.pesapalCheckout.check, { trackingId: "track-0000-0001" });

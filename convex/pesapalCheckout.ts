@@ -35,11 +35,14 @@ export const preparePayment = internalMutation({
     const plan = await planForCustomer(ctx, args.planId, args.key);
     // Checkout with Kattale, or an application fee (paid through Pesapal whoever the provider is).
     if ((plan.payVia ?? plan.connector) !== "pesapal") throw new ConvexError("This plan is not paid through Pesapal.");
-    if (plan.status !== "awaiting_payment") throw new ConvexError("This plan is not waiting for a payment.");
+    // Or an approved application: the payments on its plan, made from the buyer's wallet.
+    const onPlan = plan.status === "approved" && plan.applicationFeeMinor !== undefined && plan.schedule !== undefined;
+    if (plan.status !== "awaiting_payment" && !onPlan) throw new ConvexError("This plan is not waiting for a payment.");
     const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
     const pending = ledger.find((row) => row.kind === "payment" && row.status === "pending");
     if (pending?.providerUrl) return { reuse: pending.providerUrl, payment: null };
-    if (!pending && ledger.filter((row) => row.kind === "payment").length >= MAX_TRIES_PER_PLAN) {
+    // Failed tries only: a plan paid in many instalments makes many payments.
+    if (!pending && ledger.filter((row) => row.kind === "payment" && row.status === "failed").length >= MAX_TRIES_PER_PLAN) {
       throw new ConvexError("Too many tries at paying this order. Please contact us on WhatsApp.");
     }
     const payment = await openPayment(ctx, plan);
@@ -56,7 +59,8 @@ export const preparePayment = internalMutation({
         number: order?.number ?? payment.reference,
         customerName: order?.customerName ?? "",
         customerPhone: order?.customerPhone ?? "",
-        application: plan.applicationFeeMinor !== undefined
+        application: plan.applicationFeeMinor !== undefined,
+        instalment: payment.purpose === "instalment"
       }
     };
   }
@@ -87,7 +91,11 @@ export const openPage = action({
           reference: prepared.reference,
           currency: prepared.currency,
           amount: majorAmount(prepared.amountMinor, currencyExponent(prepared.currency)),
-          description: prepared.application ? `Solar Switch application fee, order ${prepared.number}` : `Solar Switch order ${prepared.number}`,
+          description: prepared.instalment
+            ? `Solar Switch payment plan, order ${prepared.number}`
+            : prepared.application
+              ? `Solar Switch application fee, order ${prepared.number}`
+              : `Solar Switch order ${prepared.number}`,
           customerName: prepared.customerName,
           customerPhone: prepared.customerPhone
         },
@@ -144,7 +152,7 @@ export const recordStatus = internalMutation({
         settledAt: Date.now()
       });
       const plan = await ctx.db.get(row.planId);
-      if (plan?.status === "awaiting_payment") await settleIfPaid(ctx, row.planId, `Pesapal ${args.confirmationCode ?? row.reference}`);
+      if (plan?.status === "awaiting_payment" || (plan?.status === "approved" && row.purpose === "instalment")) await settleIfPaid(ctx, row.planId, `Pesapal ${args.confirmationCode ?? row.reference}`);
       else console.error(`Pesapal ${row.reference}: paid on a plan that is ${plan?.status ?? "gone"}. Recorded; check it on the Payments page.`);
       return { status: "completed" as const, planId: row.planId };
     }

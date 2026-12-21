@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../convex/_generated/api";
@@ -547,8 +548,14 @@ function PlanDetail({ tenantId, planId, onClose }: { tenantId: Id<"tenants">; pl
           <input id="pd-note" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
         </>
       ) : null}
+      {plan.applicationFeeMinor !== undefined && (plan.status === "awaiting_decision" || plan.status === "approved") ? (
+        <p className="hint">
+          This is an application: give it to a finance agent, approve it with its payment plan, or decline it on the{" "}
+          <Link href="/dashboard/applications">Applications</Link> page.
+        </p>
+      ) : null}
       <div className="record-actions">
-        {plan.status === "awaiting_decision" ? (
+        {plan.status === "awaiting_decision" && plan.applicationFeeMinor === undefined ? (
           <>
             <button type="button" className="button button-small" onClick={() => run(() => decide({ tenantId, planId, outcome: "approved", note: note || undefined }))}>Financier approved</button>
             <button type="button" className="button button-small button-danger-outline" onClick={() => run(() => decide({ tenantId, planId, outcome: "declined", note: note || undefined }))}>Financier declined</button>
@@ -636,6 +643,7 @@ export default function PaymentsPage() {
         {(company) => (
           <>
             <Options tenantId={company.tenantId} />
+            <StandardTermsEditor tenantId={company.tenantId} />
             <Plans tenantId={company.tenantId} />
             <AcademyFund tenantId={company.tenantId} />
           </>
@@ -651,4 +659,119 @@ function feeText(o: OptionRow, currency: string, exponent: number) {
   if (o.applicationFeePercent) parts.push(`${o.applicationFeePercent}%`);
   if (o.applicationFeeFixedMinor) parts.push(money(o.applicationFeeFixedMinor, currency, exponent));
   return parts.length ? parts.join(" + ") : "not set";
+}
+
+type TermsDraft = { text: string; graceDays: string; lateFee: string; cancelPercent: string; cancelFixed: string; instalmentsCharge: string; paygCharge: string };
+
+/**
+ * The standard terms every application (instalments, pay as you use, save up for it with an
+ * outside financier) is made under, on top of each option's own terms: the plan charge %,
+ * reminders, missed payments and cancelling. Buyers accept them at checkout; each save is a new
+ * version, and plans keep the version accepted.
+ */
+function StandardTermsEditor({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const current = useQuery(api.applications.standardTerms, { tenantId });
+  const save = useMutation(api.applications.saveStandardTerms);
+  const [draft, setDraft] = useState<TermsDraft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (current && draft === null) {
+      setDraft({
+        text: current.text,
+        graceDays: String(current.graceDays),
+        lateFee: String(current.lateFeeMinor),
+        cancelPercent: String(current.cancellationFeePercent),
+        cancelFixed: String(current.cancellationFeeFixedMinor),
+        instalmentsCharge: String(current.instalmentsChargePercent),
+        paygCharge: String(current.paygChargePercent)
+      });
+    }
+  }, [current, draft]);
+
+  if (!current || !draft) return null;
+  const set = (key: keyof TermsDraft) => (e: { target: { value: string } }) => setDraft({ ...draft, [key]: e.target.value });
+  const num = (text: string) => Number(text.replace(/,/g, "").trim() || "0");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!draft) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const saved = await save({
+        tenantId,
+        text: draft.text,
+        graceDays: num(draft.graceDays),
+        lateFeeMinor: num(draft.lateFee),
+        cancellationFeePercent: num(draft.cancelPercent),
+        cancellationFeeFixedMinor: num(draft.cancelFixed),
+        instalmentsChargePercent: num(draft.instalmentsCharge),
+        paygChargePercent: num(draft.paygCharge)
+      });
+      setMessage(saved.version === current!.version ? "No changes to save." : `Saved as version ${saved.version}. New applications accept this version.`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="workspace-section">
+      <h2>Standard terms for payment plans</h2>
+      <p className="hint">
+        Every application (Pay in instalments, Pay as you use, and Save up for it with an outside financier) is made under these terms as well
+        as the option&apos;s own. Buyers accept them at checkout and choose how they may be reminded (calls, SMS, email; in the app always).
+        Now: version {current.version}. Saving a change makes a new version; plans already made keep the version their buyer accepted.
+      </p>
+      <form className="panel-form" onSubmit={submit}>
+        <p className="pay-subhead">Plan charge (added to the plan&apos;s total)</p>
+        <p className="hint">
+          A % of the balance paid over time (the order total less the deposit). It is the starting point: the finance agent (or you) can set
+          the final % on each application when approving it. Save up for it has none.
+        </p>
+        <div className="form-grid-2">
+          <div>
+            <label htmlFor="st-ic">Pay in instalments: plan charge %</label>
+            <input id="st-ic" inputMode="decimal" value={draft.instalmentsCharge} onChange={set("instalmentsCharge")} />
+          </div>
+          <div>
+            <label htmlFor="st-pc">Pay as you use: plan charge %</label>
+            <input id="st-pc" inputMode="decimal" value={draft.paygCharge} onChange={set("paygCharge")} />
+          </div>
+        </div>
+        <p className="pay-subhead">Missed payments and cancelling</p>
+        <div className="form-grid-2">
+          <div>
+            <label htmlFor="st-grace">Grace period (days after a due date)</label>
+            <input id="st-grace" inputMode="numeric" value={draft.graceDays} onChange={set("graceDays")} />
+          </div>
+          <div>
+            <label htmlFor="st-late">Late fee per missed payment ({current.currency})</label>
+            <input id="st-late" inputMode="numeric" value={draft.lateFee} onChange={set("lateFee")} />
+          </div>
+          <div>
+            <label htmlFor="st-cp">Cancellation fee (% of what is still owed)</label>
+            <input id="st-cp" inputMode="decimal" value={draft.cancelPercent} onChange={set("cancelPercent")} />
+          </div>
+          <div>
+            <label htmlFor="st-cf">Cancellation fee (fixed, {current.currency})</label>
+            <input id="st-cf" inputMode="numeric" value={draft.cancelFixed} onChange={set("cancelFixed")} />
+          </div>
+        </div>
+        <label htmlFor="st-text">The terms (shown in full at checkout and in the buyer&apos;s wallet)</label>
+        <textarea id="st-text" rows={12} maxLength={20000} value={draft.text} onChange={set("text")} />
+        <p className="hint">The late fee is shown to buyers in their terms and wallet; it is not yet charged automatically.</p>
+        {error ? <p className="auth-message" role="alert">{error}</p> : null}
+        {message ? <p className="form-success" role="status">{message}</p> : null}
+        <div className="record-actions">
+          <button type="submit" className="button" disabled={busy}>{busy ? "Saving…" : "Save the standard terms"}</button>
+        </div>
+      </form>
+    </section>
+  );
 }

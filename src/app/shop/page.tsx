@@ -399,7 +399,10 @@ function Shop() {
           optionId: payChoice.optionId,
           termsVersion: payChoice.termsVersion,
           answers: payChoice.answers,
-          contributionMinor: payChoice.contributionMinor
+          contributionMinor: payChoice.contributionMinor,
+          proposal: payChoice.proposal,
+          standardTermsVersion: payChoice.standardTermsVersion,
+          reminderConsent: payChoice.reminderConsent
         });
         if (started) {
           track("order", { label: `${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(total, data!.exponent, currency)}, with payment` });

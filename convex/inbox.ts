@@ -3,6 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { findViewerProfile } from "./lib/auth";
 import { RESPONDERS } from "./responses";
+import { walletReminders } from "./wallet";
 
 /**
  * Unread counts behind the badge on the app icon.
@@ -10,6 +11,8 @@ import { RESPONDERS } from "./responses";
  * Customers: recommendations sent (or updated) since they last opened My recommendations.
  * Technicians and managers: new quote requests, and customers choosing an option, since they
  * last opened Quote requests.
+ * Customers with a payment plan: plans with a payment missed, due, or due within a few days (in-app
+ * reminders, convex/wallet.ts); this one clears only when the payment is made.
  */
 
 type Ctx = QueryCtx | MutationCtx;
@@ -98,15 +101,25 @@ async function newItemRequests(ctx: Ctx, profile: Doc<"userProfiles">) {
   return count;
 }
 
+async function walletCount(ctx: Ctx, profile: Doc<"userProfiles">) {
+  const account = await ctx.db
+    .query("customerAccounts")
+    .withIndex("by_user", (q) => q.eq("userId", profile._id))
+    .first();
+  return account ? await walletReminders(ctx, account._id) : 0;
+}
+
 async function inboxFor(ctx: Ctx, profile: Doc<"userProfiles">) {
   const staff = await staffUnread(ctx, profile);
   const customer = await customerUnread(ctx, profile);
   const items = await newItemRequests(ctx, profile);
+  const wallet = await walletCount(ctx, profile);
   return {
     isStaff: staff !== null || items > 0,
     staff: Math.min(staff ?? 0, CAP),
     items: Math.min(items, CAP),
-    customer: Math.min(customer, CAP)
+    customer: Math.min(customer, CAP),
+    wallet: Math.min(wallet, CAP)
   };
 }
 
@@ -194,7 +207,7 @@ export const forDevice = internalQuery({
     const profile = await ctx.db.get(device.userId);
     if (!profile || profile.status !== "active") return null;
     const inbox = await inboxFor(ctx, profile);
-    const count = inbox.staff + inbox.items + inbox.customer;
+    const count = inbox.staff + inbox.items + inbox.customer + inbox.wallet;
     // Kept generic: the notification can be seen on a locked screen.
     if (inbox.items > 0 && inbox.staff === 0) {
       return {
@@ -212,10 +225,13 @@ export const forDevice = internalQuery({
         path: "/dashboard/leads"
       };
     }
+    if (inbox.wallet > 0 && inbox.customer === 0) {
+      return { count, title: "Solar Switch", body: "A payment on your plan is due. Open your wallet to see it.", path: "/wallet" };
+    }
     return {
       count,
       title: "Solar Switch",
-      body: count === 1 ? "Your solar recommendation is ready" : `${count} recommendations are ready`,
+      body: inbox.customer === 1 ? "Your solar recommendation is ready" : `${inbox.customer} recommendations are ready`,
       path: "/my-requests"
     };
   }

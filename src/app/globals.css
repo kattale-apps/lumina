@@ -2593,3 +2593,18 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 @media (min-width: 760px) { .pay-sheet-backdrop { align-items: center; } .pay-sheet { border-radius: 18px; height: min(760px, 92vh); } }
 .pay-sheet-frame { flex: 1; width: 100%; border: 0; margin-top: 8px; }
 body:has(.pay-sheet-backdrop) .care-float { display: none; }
+
+/* My wallet: payment plans, with a month calendar of payments. */
+.wallet-plan { display: block; margin-bottom: 18px; }
+.wallet-plan-head h2 { margin: 0 0 4px; font-size: 1.15rem; }
+.plan-calendar { margin: 10px 0; }
+.plan-calendar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.plan-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.plan-calendar-weekday { font-size: 0.75rem; text-align: center; color: var(--muted, #6b7280); }
+.plan-calendar-day { min-height: 48px; border: 1px solid var(--line, #e5e7eb); border-radius: 6px; padding: 3px; display: flex; flex-direction: column; font-size: 0.8rem; overflow: hidden; }
+.plan-calendar-day small { font-size: 0.68rem; font-weight: 600; overflow-wrap: anywhere; }
+.plan-calendar-today { outline: 2px solid var(--brand, #1e7a46); }
+.plan-calendar-paid { background: #e6f4ea; }
+.plan-calendar-due { background: #fff4d6; }
+.plan-calendar-missed { background: #fde2e1; }
+.plan-calendar-upcoming { background: #eef2f7; }
