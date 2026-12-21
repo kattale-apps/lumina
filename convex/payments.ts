@@ -16,6 +16,8 @@ import {
   type PaymentCategory,
   type Question
 } from "./lib/paymentConnectors";
+import { MAX_CONTRIBUTION, MIN_CONTRIBUTION, QUICK_CONTRIBUTIONS, checkContribution, kattaleTakes, providerFeeEstimate } from "./lib/kattale";
+import { pesapalEnv, pesapalReady } from "./lib/pesapal";
 import { ORDER_ARGS, createShopOrder, openShopCompany } from "./shop";
 
 /**
@@ -30,7 +32,7 @@ import { ORDER_ARGS, createShopOrder, openShopCompany } from "./shop";
  * confirm it), so this can go to the live site switched off.
  */
 
-const categoryArg = v.union(v.literal("full"), v.literal("instalments"), v.literal("payg"), v.literal("wallet"));
+const categoryArg = v.union(v.literal("full"), v.literal("instalments"), v.literal("payg"), v.literal("wallet"), v.literal("kattale"));
 const questionArg = v.object({
   key: v.string(),
   label: v.string(),
@@ -47,7 +49,7 @@ const MAX_TERMS = 20000;
 const LONG_TERM: readonly PaymentCategory[] = ["instalments", "wallet"];
 const CONSENT_KEY = "share_consent";
 
-function randomKey(length: number) {
+export function randomKey(length: number) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const bytes = new Uint8Array(length);
   crypto.getRandomValues(bytes);
@@ -58,19 +60,30 @@ async function requirePaymentsAdmin(ctx: QueryCtx, tenantId: Id<"tenants">) {
   return await requireTenantMembership(ctx, tenantId, ["super_admin"]);
 }
 
+/** Whether a connector has what it needs to take money in this mode (Pesapal: its keys). */
+function connected(connector: string, mode: "sandbox" | "live") {
+  if (connector === "pesapal") return pesapalReady(pesapalEnv(mode, process.env));
+  return true;
+}
+
 /** Whether an option can be shown to customers right now. */
 function usable(option: Doc<"paymentOptions">) {
   const info = connectorInfo(option.connector);
-  return Boolean(option.enabled && info?.ready && info.categories.includes(option.category));
+  return Boolean(option.enabled && info?.ready && info.categories.includes(option.category) && connected(option.connector, option.mode));
 }
 
 function publicOption(option: Doc<"paymentOptions">) {
   return {
+    // Checkout with Kattale: the contribution the buyer must add, and the provider's fee rate for
+    // the estimate shown before paying (null: no rate set, the buyer is only told a fee applies).
+    contribution: option.category === "kattale" ? { min: MIN_CONTRIBUTION, max: MAX_CONTRIBUTION, quick: [...QUICK_CONTRIBUTIONS] } : null,
+    providerFeePercent: option.providerFeePercent ?? null,
     id: option._id,
     category: option.category,
     name: option.name,
     description: option.description ?? "",
     providerName: option.providerName ?? "",
+    connectorName: connectorInfo(option.connector)?.name ?? "",
     kind: connectorInfo(option.connector)?.kind ?? "gateway",
     sandbox: option.mode === "sandbox",
     feePercent: option.feePercent ?? 0,
@@ -93,6 +106,8 @@ export const checkoutOptions = query({
     if (!tenant) return { categories: [] };
     const categories = [];
     for (const category of PAYMENT_CATEGORIES) {
+      // The Academy contribution is in shillings: no Kattale button for a shop in another currency.
+      if (category === "kattale" && !kattaleTakes(tenant.defaultCurrency)) continue;
       const options = (
         await ctx.db
           .query("paymentOptions")
@@ -126,12 +141,18 @@ export const startCheckout = mutation({
     ...ORDER_ARGS,
     optionId: v.id("paymentOptions"),
     termsVersion: v.number(),
-    answers: v.array(v.object({ key: v.string(), value: v.string() }))
+    answers: v.array(v.object({ key: v.string(), value: v.string() })),
+    // Checkout with Kattale only: the buyer's contribution to the Solar Switch App Academy, in
+    // shillings (UGX has no minor units). Required there, refused anywhere else.
+    contributionMinor: v.optional(v.number())
   },
   handler: async (ctx, args) => {
     if (args.website) return null;
     const option = await ctx.db.get(args.optionId);
     if (!option || !usable(option)) throw new ConvexError("This payment option is not available any more. Please choose another.");
+    if (option.category !== "kattale" && args.contributionMinor !== undefined) {
+      throw new ConvexError("A contribution to the Academy is only taken with Checkout with Kattale.");
+    }
     if (option.termsVersion !== args.termsVersion) {
       throw new ConvexError("The terms for this payment option have just changed. Please read and accept them again.");
     }
@@ -149,6 +170,12 @@ export const startCheckout = mutation({
       throw new ConvexError("This payment option is only for customers paying from their own account.");
     }
     if (!fitsTotal(placed.totalMinor, option)) throw new ConvexError("This payment option does not take an order of this amount. Please choose another.");
+    let contributionMinor: number | undefined;
+    if (option.category === "kattale") {
+      const contribution = checkContribution(args.contributionMinor, placed.currency);
+      if (!contribution.ok) throw new ConvexError(contribution.message);
+      contributionMinor = contribution.amount;
+    }
 
     const info = connectorInfo(option.connector)!;
     const now = Date.now();
@@ -165,7 +192,8 @@ export const startCheckout = mutation({
       currency: placed.currency,
       orderTotalMinor: placed.totalMinor,
       feeMinor,
-      amountMinor: placed.totalMinor + feeMinor,
+      contributionMinor,
+      amountMinor: placed.totalMinor + feeMinor + (contributionMinor ?? 0),
       status: info.kind === "financier" ? "awaiting_decision" : "awaiting_payment",
       termsVersion: option.termsVersion,
       termsText: option.terms,
@@ -185,7 +213,7 @@ export const startCheckout = mutation({
 });
 
 /** A pending payment of what is still owed, for a gateway to take (sandbox: the test page). */
-async function openPayment(ctx: MutationCtx, plan: Doc<"paymentPlans">) {
+export async function openPayment(ctx: MutationCtx, plan: Doc<"paymentPlans">) {
   const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
   const pending = ledger.find((row) => row.kind === "payment" && row.status === "pending");
   if (pending) return pending;
@@ -207,7 +235,7 @@ async function openPayment(ctx: MutationCtx, plan: Doc<"paymentPlans">) {
   return await ctx.db.get(id);
 }
 
-function paidSoFar(ledger: Doc<"paymentLedger">[]) {
+export function paidSoFar(ledger: Doc<"paymentLedger">[]) {
   let paid = 0;
   for (const row of ledger) {
     if (row.status !== "succeeded") continue;
@@ -217,7 +245,7 @@ function paidSoFar(ledger: Doc<"paymentLedger">[]) {
   return paid;
 }
 
-async function planForCustomer(ctx: QueryCtx, planId: Id<"paymentPlans">, key: string) {
+export async function planForCustomer(ctx: QueryCtx, planId: Id<"paymentPlans">, key: string) {
   const plan = await ctx.db.get(planId);
   // The key is the plan's secret: the same answer for a missing plan and a wrong key.
   if (!plan || key.length !== plan.accessKey.length || key !== plan.accessKey) throw new ConvexError("This payment link is not valid.");
@@ -235,7 +263,17 @@ export const planStatus = query({
       .query("publicEstimatorSettings")
       .withIndex("by_tenant", (q) => q.eq("tenantId", plan.tenantId))
       .unique();
+    const option = await ctx.db.get(plan.optionId);
+    const owed = Math.max(0, plan.amountMinor - paidSoFar(ledger));
     return {
+      // Checkout with Kattale: the Academy contribution (part of amountMinor).
+      contributionMinor: plan.contributionMinor ?? 0,
+      // A gateway with its own payment page (Pesapal): the "Pay now" button, and its own service
+      // fee, which it adds on that page (not part of the bill): the rate and the likely amount.
+      payOnline: plan.connector === "pesapal" && plan.status === "awaiting_payment" && owed > 0,
+      providerName: connectorInfo(plan.connector)?.name ?? "",
+      providerFeePercent: option?.providerFeePercent ?? null,
+      providerFeeEstimateMinor: providerFeeEstimate(owed, option?.providerFeePercent),
       number: order?.number ?? null,
       category: plan.category,
       categoryLabel: CATEGORY_LABELS[plan.category],
@@ -284,14 +322,88 @@ export const sandboxSettle = mutation({
   }
 });
 
-/** Marks the plan and its order paid once the ledger covers the whole amount. */
-async function settleIfPaid(ctx: MutationCtx, planId: Id<"paymentPlans">, reference: string) {
+/**
+ * Marks the plan and its order paid once the ledger covers the whole amount. A plan with an
+ * Academy contribution (Checkout with Kattale) credits it, in full, to the Academy fund.
+ */
+export async function settleIfPaid(ctx: MutationCtx, planId: Id<"paymentPlans">, reference: string) {
   const plan = (await ctx.db.get(planId))!;
   const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", planId)).collect();
   if (paidSoFar(ledger) < plan.amountMinor) return false;
   const now = Date.now();
   await ctx.db.patch(planId, { status: "paid", updatedAt: now });
   await ctx.db.patch(plan.orderId, { payment: { status: "paid", paidAt: now, paidBy: "payment plan", reference }, updatedAt: now });
+  await creditAcademy(ctx, plan, reference, now);
+  return true;
+}
+
+/** The plan's contribution, credited to the Academy fund once (whatever confirms it twice). */
+async function creditAcademy(ctx: MutationCtx, plan: Doc<"paymentPlans">, reference: string, now: number) {
+  if (!plan.contributionMinor) return;
+  const entries = await ctx.db.query("academyFund").withIndex("by_plan", (q) => q.eq("planId", plan._id)).collect();
+  if (entries.some((e) => e.kind === "contribution")) return;
+  const order = await ctx.db.get(plan.orderId);
+  await ctx.db.insert("academyFund", {
+    tenantId: plan.tenantId,
+    kind: "contribution",
+    amountMinor: plan.contributionMinor,
+    currency: plan.currency,
+    planId: plan._id,
+    orderId: plan.orderId,
+    orderNumber: order?.number ?? "",
+    contributorName: order?.customerName ?? "",
+    customerAccountId: plan.customerAccountId,
+    reference,
+    createdAt: now
+  });
+}
+
+/**
+ * A payment the provider reversed (a chargeback): the money left, so the ledger gets a refund row
+ * and, if the plan had been paid, it waits for payment again and the Academy fund records the
+ * contribution leaving. Contributions are never refunded by us; this only follows the provider.
+ */
+export async function recordReversal(ctx: MutationCtx, payment: Doc<"paymentLedger">, note: string) {
+  const reference = `REV-${payment.reference}`;
+  if (await ctx.db.query("paymentLedger").withIndex("by_reference", (q) => q.eq("reference", reference)).first()) return false;
+  const now = Date.now();
+  await ctx.db.insert("paymentLedger", {
+    tenantId: payment.tenantId,
+    planId: payment.planId,
+    orderId: payment.orderId,
+    kind: "refund",
+    amountMinor: payment.amountMinor,
+    currency: payment.currency,
+    status: "succeeded",
+    connector: payment.connector,
+    mode: payment.mode,
+    reference,
+    providerReference: payment.providerReference,
+    note,
+    createdAt: now,
+    settledAt: now
+  });
+  const plan = await ctx.db.get(payment.planId);
+  if (!plan || plan.status !== "paid") return true;
+  await ctx.db.patch(plan._id, { status: "awaiting_payment", updatedAt: now });
+  await ctx.db.patch(plan.orderId, { payment: { status: "awaiting" }, updatedAt: now });
+  const credited = (await ctx.db.query("academyFund").withIndex("by_plan", (q) => q.eq("planId", plan._id)).collect()).reduce((sum, e) => sum + e.amountMinor, 0);
+  if (credited > 0) {
+    const order = await ctx.db.get(plan.orderId);
+    await ctx.db.insert("academyFund", {
+      tenantId: plan.tenantId,
+      kind: "reversal",
+      amountMinor: -credited,
+      currency: plan.currency,
+      planId: plan._id,
+      orderId: plan.orderId,
+      orderNumber: order?.number ?? "",
+      contributorName: order?.customerName ?? "",
+      customerAccountId: plan.customerAccountId,
+      reference,
+      createdAt: now
+    });
+  }
   return true;
 }
 
@@ -311,6 +423,7 @@ const optionFields = {
   feePercent: v.optional(v.number()),
   feeFixedMinor: v.optional(v.number()),
   refundFeeMinor: v.optional(v.number()),
+  providerFeePercent: v.optional(v.number()),
   minDepositPercent: v.optional(v.number()),
   maxMonths: v.optional(v.number()),
   accountsOnly: v.boolean(),
@@ -337,8 +450,40 @@ export const adminOptions = query({
       exponent: currencyExponent(tenant?.defaultCurrency ?? "UGX"),
       categories: PAYMENT_CATEGORIES.map((c) => ({ key: c, label: CATEGORY_LABELS[c] })),
       connectors: CONNECTORS,
+      // Which Pesapal key sets are in place (Convex environment variables, see convex/lib/pesapal.ts).
+      pesapalKeys: { sandbox: connected("pesapal", "sandbox"), live: connected("pesapal", "live") },
       options: options.map((o) => ({ ...o, live: usable(o) }))
     };
+  }
+});
+
+/** Super admin: the Solar Switch App Academy fund: its balance and every entry, newest first. */
+export const academyFund = query({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    await requirePaymentsAdmin(ctx, args.tenantId);
+    const tenant = await ctx.db.get(args.tenantId);
+    const currency = tenant?.defaultCurrency ?? "UGX";
+    let balanceMinor = 0;
+    let contributions = 0;
+    const entries = [];
+    for await (const e of ctx.db.query("academyFund").withIndex("by_tenant_time", (q) => q.eq("tenantId", args.tenantId)).order("desc")) {
+      if (e.currency === currency) balanceMinor += e.amountMinor;
+      if (e.kind === "contribution") contributions += 1;
+      if (entries.length < 200) {
+        entries.push({
+          id: e._id,
+          kind: e.kind,
+          amountMinor: e.amountMinor,
+          currency: e.currency,
+          orderNumber: e.orderNumber,
+          contributorName: e.contributorName,
+          reference: e.reference,
+          at: e.createdAt
+        });
+      }
+    }
+    return { currency, exponent: currencyExponent(currency), balanceMinor, contributions, entries };
   }
 });
 
@@ -413,12 +558,15 @@ export const saveOption = mutation({
       feePercent: percent(args.feePercent, "Fee %"),
       feeFixedMinor: whole(args.feeFixedMinor, "Fixed fee", 1e12),
       refundFeeMinor: whole(args.refundFeeMinor, "Refund fee", 1e12),
+      // Only a gateway that adds its own fee on its page has one to estimate.
+      providerFeePercent: info.kind === "gateway" ? percent(args.providerFeePercent, "Provider's service fee %") : undefined,
       minDepositPercent: longTerm ? percent(args.minDepositPercent, "Minimum deposit %") : undefined,
       maxMonths,
       reservePercent: longTerm ? 80 : undefined,
       priceHoldDays: longTerm ? 30 : undefined,
-      // Long-term plans and financing belong to a customer's own account.
-      accountsOnly: args.category === "full" ? args.accountsOnly : true,
+      // Long-term plans and financing belong to a customer's own account; paying in full and
+      // Checkout with Kattale are one payment, open to guests unless the option says otherwise.
+      accountsOnly: args.category === "full" || args.category === "kattale" ? args.accountsOnly : true,
       terms,
       questions,
       updatedAt: now,
@@ -505,6 +653,7 @@ export const adminPlans = query({
         currency: plan.currency,
         exponent: currencyExponent(plan.currency),
         amountMinor: plan.amountMinor,
+        contributionMinor: plan.contributionMinor ?? 0,
         paidMinor: paidSoFar(ledger),
         createdAt: plan.createdAt
       });

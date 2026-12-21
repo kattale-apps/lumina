@@ -43,4 +43,35 @@ http.route({ path: "/request-photo", method: "OPTIONS", handler: photoPreflight 
 // Whether SMS codes reached the phone, from Africa's Talking (see convex/smsReports.ts).
 http.route({ path: "/sms/delivery-report", method: "POST", handler: deliveryReport });
 
+// Pesapal's payment notifications (IPN), registered as GET by pesapalCheckout:registerIpn. The
+// call proves nothing by itself: pesapalCheckout.check asks Pesapal for the payment's real status.
+const pesapalIpn = httpAction(async (ctx, request) => {
+  const fields: Record<string, string> = Object.fromEntries(new URL(request.url).searchParams);
+  if (request.method === "POST") {
+    try {
+      Object.assign(fields, (await request.json()) as Record<string, string>);
+    } catch {
+      // Query parameters only.
+    }
+  }
+  const trackingId = String(fields.OrderTrackingId ?? "");
+  const reply = (status: 200 | 500) =>
+    Response.json({
+      orderNotificationType: String(fields.OrderNotificationType ?? "IPNCHANGE"),
+      orderTrackingId: trackingId,
+      orderMerchantReference: String(fields.OrderMerchantReference ?? ""),
+      status
+    });
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(trackingId)) return reply(500);
+  try {
+    await ctx.runAction(internal.pesapalCheckout.check, { trackingId });
+    return reply(200);
+  } catch (error) {
+    console.error("Pesapal IPN: status check failed", error);
+    return reply(500);
+  }
+});
+http.route({ path: "/pesapal/ipn", method: "GET", handler: pesapalIpn });
+http.route({ path: "/pesapal/ipn", method: "POST", handler: pesapalIpn });
+
 export default http;

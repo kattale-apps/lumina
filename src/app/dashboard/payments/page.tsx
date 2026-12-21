@@ -47,6 +47,8 @@ function starterTerms(category: Category) {
       return `1. This is an application to a financier, who decides whether to approve it on its own terms.\n2. Solar Switch shares your application and answers only with this financier.\n3. If approved, you pay the deposit and the financier's repayments on the financier's terms; Solar Switch delivers once the financier confirms.\n4. If declined, you can choose another way to pay.`;
     case "wallet":
       return `1. You save toward the item you chose by topping up your shopping wallet from your account, in amounts you choose.\n2. Prices can change: your goal follows the item's latest shop price until the item is reserved.\n3. Your item is reserved only when 80% of its price is in your wallet; the price is then held for 30 days for the rest.\n4. Wallet savings are held in trust with Solar Switch's payment processors and can only be spent on items you are saving for.\n5. ${REFUNDS}`;
+    case "kattale":
+      return `1. Checkout with Kattale is part of our social enterprise. With your order you make a contribution to the Solar Switch App Academy, to help it keep growing and teach more people about solar.\n2. You choose the amount of your contribution; the smallest is UGX 5,000. It is added to your bill, and the whole contribution goes to the Academy.\n3. Your contribution is non-refundable, including when an order is cancelled or refunded.\n4. You pay the whole bill (your order, any fee shown, and your contribution) in one payment on Pesapal's payment page, by mobile money or card. Your order is confirmed once Pesapal confirms your payment.\n5. Pesapal adds its own service fee on its payment page. It is not part of this bill and does not go to Solar Switch or the Academy; checkout shows what it will most likely be.\n6. ${REFUNDS} The refund never includes your Academy contribution.`;
   }
 }
 
@@ -81,6 +83,7 @@ type Draft = {
   feePercent: string;
   feeFixed: string;
   refundFee: string;
+  providerFeePercent: string;
   minDepositPercent: string;
   maxMonths: string;
   accountsOnly: boolean;
@@ -108,7 +111,7 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
       connector: first?.key ?? "",
       terms: d.optionId ? d.terms : starterTerms(category),
       questions: d.optionId ? d.questions : first?.kind === "financier" ? FINANCIER_QUESTIONS : [],
-      accountsOnly: category === "full" ? d.accountsOnly : true,
+      accountsOnly: category === "full" || category === "kattale" ? d.accountsOnly : true,
       mode: first?.sandboxOnly ? "sandbox" : d.mode
     });
   }
@@ -138,6 +141,7 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
         feePercent: num(d.feePercent),
         feeFixedMinor: minor(d.feeFixed),
         refundFeeMinor: minor(d.refundFee),
+        providerFeePercent: connector?.kind === "gateway" ? num(d.providerFeePercent) : undefined,
         minDepositPercent: longTerm ? num(d.minDepositPercent) : undefined,
         maxMonths: longTerm ? num(d.maxMonths) : undefined,
         accountsOnly: d.accountsOnly,
@@ -174,6 +178,18 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
         {connectors.map((c) => <option key={c.key} value={c.key}>{c.name}{c.ready ? "" : " (coming later, cannot be switched on yet)"}</option>)}
       </select>
       {connector ? <p className="hint">{connector.description}</p> : null}
+      {connector?.key === "pesapal" ? (
+        <p className={admin.pesapalKeys[d.mode] ? "hint" : "auth-message"}>
+          {admin.pesapalKeys[d.mode]
+            ? `Pesapal ${d.mode} keys are set.`
+            : `Pesapal ${d.mode} keys are not set yet, so this option stays hidden at checkout. Set PESAPAL_ENV=${d.mode} with PESAPAL_CONSUMER_KEY, PESAPAL_CONSUMER_SECRET and PESAPAL_IPN_ID in Convex (or PESAPAL_${d.mode.toUpperCase()}_CONSUMER_KEY, _CONSUMER_SECRET and _IPN_ID).`}
+        </p>
+      ) : null}
+      {d.category === "kattale" ? (
+        <p className="hint">
+          Checkout with Kattale asks every buyer for a contribution to the Solar Switch App Academy (at least UGX 5,000, non-refundable), adds it to the bill, and credits it in full to the Academy fund once the payment is confirmed.
+        </p>
+      ) : null}
 
       <label htmlFor="po-name">Name customers see</label>
       <input id="po-name" required maxLength={80} value={d.name} placeholder={d.category === "payg" ? "e.g. Solar on credit with ABC Finance" : "e.g. Mobile money or card"} onChange={(e) => set({ name: e.target.value })} />
@@ -215,6 +231,13 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
           <label htmlFor="po-ref">Refund fee ({admin.currency})</label>
           <input id="po-ref" inputMode="decimal" value={d.refundFee} onChange={(e) => set({ refundFee: e.target.value })} />
         </div>
+        {connector?.kind === "gateway" ? (
+          <div>
+            <label htmlFor="po-pfee">{connector.name}&apos;s service fee (%, from its rate card)</label>
+            <input id="po-pfee" inputMode="decimal" value={d.providerFeePercent} onChange={(e) => set({ providerFeePercent: e.target.value })} />
+            <span className="hint">Not added to the bill: {connector.name} adds it on its payment page. Customers see an estimate from this rate before paying.</span>
+          </div>
+        ) : null}
         <div>
           <label htmlFor="po-sort">Order on the page (0 first)</label>
           <input id="po-sort" inputMode="numeric" value={d.sortOrder} onChange={(e) => set({ sortOrder: e.target.value })} />
@@ -232,7 +255,7 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
           </>
         ) : null}
       </div>
-      {d.category === "full" ? (
+      {d.category === "full" || d.category === "kattale" ? (
         <label className="checkbox-row">
           <input type="checkbox" checked={d.accountsOnly} onChange={(e) => set({ accountsOnly: e.target.checked })} />
           <span>Signed-in customers only (otherwise guests can use it too)</span>
@@ -296,6 +319,7 @@ function blankDraft(admin: Admin): Draft {
     feePercent: "",
     feeFixed: "",
     refundFee: "",
+    providerFeePercent: "",
     minDepositPercent: "",
     maxMonths: "6",
     accountsOnly: false,
@@ -321,6 +345,7 @@ function draftOf(o: OptionRow, exponent: number): Draft {
     feePercent: o.feePercent === undefined ? "" : String(o.feePercent),
     feeFixed: major(o.feeFixedMinor),
     refundFee: major(o.refundFeeMinor),
+    providerFeePercent: o.providerFeePercent === undefined ? "" : String(o.providerFeePercent),
     minDepositPercent: o.minDepositPercent === undefined ? "" : String(o.minDepositPercent),
     maxMonths: o.maxMonths === undefined ? "6" : String(o.maxMonths),
     accountsOnly: o.accountsOnly,
@@ -432,7 +457,7 @@ function PlanDetail({ tenantId, planId, onClose }: { tenantId: Id<"tenants">; pl
           </ul>
         </>
       ) : null}
-      <p>Order {m(plan.orderTotalMinor)} · fee {m(plan.feeMinor)} · to pay {m(plan.amountMinor)} · paid {m(plan.paidMinor)}</p>
+      <p>Order {m(plan.orderTotalMinor)} · fee {m(plan.feeMinor)}{plan.contributionMinor ? ` · Academy contribution ${m(plan.contributionMinor)} (non-refundable)` : ""} · to pay {m(plan.amountMinor)} · paid {m(plan.paidMinor)}</p>
       {plan.answers.length ? (
         <>
           <h4>Answers</h4>
@@ -510,10 +535,39 @@ function Plans({ tenantId }: { tenantId: Id<"tenants"> }) {
                 Order {p.number} · {p.customerName} <span className="pill pill-info">{STATUS_LABEL[p.status]}</span> {p.sandbox ? <span className="pill pill-warn">Sandbox</span> : null}
               </span>
               <span className="record-meta">
-                {p.categoryLabel} · {p.optionName} · {money(p.paidMinor, p.currency, p.exponent)} of {money(p.amountMinor, p.currency, p.exponent)} paid · {new Date(p.createdAt).toLocaleString()}
+                {p.categoryLabel} · {p.optionName} · {money(p.paidMinor, p.currency, p.exponent)} of {money(p.amountMinor, p.currency, p.exponent)} paid{p.contributionMinor ? ` (incl. Academy contribution ${money(p.contributionMinor, p.currency, p.exponent)})` : ""} · {new Date(p.createdAt).toLocaleString()}
               </span>
             </div>
             <button type="button" className="button button-small button-secondary" onClick={() => setOpen(p.id)}>Open</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The Solar Switch App Academy fund: contributions from Checkout with Kattale, never refunded. */
+function AcademyFund({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const fund = useQuery(api.payments.academyFund, { tenantId });
+  if (!fund) return null;
+  const m = (minor: number) => money(minor, fund.currency, fund.exponent);
+  return (
+    <section className="workspace-section">
+      <h2>Solar Switch App Academy fund</h2>
+      <p className="hint">
+        Contributions made with Checkout with Kattale, credited in full once the payment is confirmed. They are non-refundable; only a
+        payment the provider reverses (a chargeback) takes one out, as its own line.
+      </p>
+      <p className="stat-value">{m(fund.balanceMinor)}</p>
+      <p className="muted">{fund.contributions} contribution{fund.contributions === 1 ? "" : "s"}</p>
+      {fund.entries.length === 0 ? <p className="muted">No contributions yet.</p> : null}
+      <ul className="record-list">
+        {fund.entries.map((e) => (
+          <li key={e.id} className="record-card">
+            <span className="record-title">
+              {e.kind === "contribution" ? "Contribution" : "Reversed by the provider"} · {money(e.amountMinor, e.currency, fund.exponent)}
+            </span>
+            <span className="record-meta">Order {e.orderNumber} · {e.contributorName} · {e.reference} · {new Date(e.at).toLocaleString()}</span>
           </li>
         ))}
       </ul>
@@ -529,6 +583,7 @@ export default function PaymentsPage() {
           <>
             <Options tenantId={company.tenantId} />
             <Plans tenantId={company.tenantId} />
+            <AcademyFund tenantId={company.tenantId} />
           </>
         )}
       </CompanyPage>
