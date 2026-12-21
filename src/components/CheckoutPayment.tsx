@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { parseContribution, providerFeeEstimate } from "../../convex/lib/kattale";
+import { PAYMENT_CATEGORIES } from "../../convex/lib/paymentConnectors";
 
 type Checkout = FunctionReturnType<typeof api.payments.checkoutOptions>;
 type Category = Checkout["categories"][number];
@@ -31,9 +32,11 @@ export function feeOn(totalMinor: number, option: Pick<Option, "feePercent" | "f
 const LONG_TERM = new Set(["instalments", "wallet"]);
 
 /**
- * "How would you like to pay?": the payment categories as large buttons, then the options of the
- * chosen category, then the chosen option's terms (to accept) and questions. Reports the choice
- * to the basket through onChange (null until an option is chosen).
+ * "How would you like to pay?": every payment category as a large button (those with nothing
+ * switched on yet show as "Coming soon" and cannot be chosen), then, once the buyer taps one, the
+ * options of that category, then the chosen option's terms (to accept) and questions. Nothing is
+ * chosen up front. Reports the choice to the basket through onChange (null until an option is
+ * chosen).
  */
 export function CheckoutPayment({
   checkout,
@@ -49,7 +52,8 @@ export function CheckoutPayment({
   onChange: (choice: PaymentChoice | null) => void;
 }) {
   const t = useT();
-  const [category, setCategory] = useState<Category["category"] | "">(checkout.categories.length === 1 ? checkout.categories[0].category : "");
+  // Nothing chosen up front: the options of a category show once the buyer taps it.
+  const [category, setCategory] = useState<Category["category"] | "">("");
   const [optionId, setOptionId] = useState<string>("");
   const [accepted, setAccepted] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -109,22 +113,35 @@ export function CheckoutPayment({
     <fieldset className="pay-step">
       <legend>{t("pay.howToPay")}</legend>
       <div className="pay-categories" role="radiogroup" aria-label={t("pay.howToPay")}>
-        {checkout.categories.map((c) => (
-          <button
-            key={c.category}
-            type="button"
-            role="radio"
-            aria-checked={category === c.category}
-            className={category === c.category ? "pay-category pay-category-on" : "pay-category"}
-            onClick={() => {
-              setCategory(c.category);
-              choose("");
-            }}
-          >
-            <strong>{t(`pay.cat.${c.category}` as MessageKey)}</strong>
-            <span>{t(`pay.cat.${c.category}.hint` as MessageKey)}</span>
-          </button>
-        ))}
+        {PAYMENT_CATEGORIES.map((key) => {
+          const open = checkout.categories.some((c) => c.category === key);
+          if (!open) {
+            // Not switched on yet: shown so buyers know it is coming, but it cannot be chosen.
+            return (
+              <button key={key} type="button" role="radio" aria-checked={false} aria-disabled="true" disabled className="pay-category pay-category-soon">
+                <strong>{t(`pay.cat.${key}` as MessageKey)}</strong>
+                <span>{t(`pay.cat.${key}.hint` as MessageKey)}</span>
+                <span className="pay-soon">{t("pay.comingSoon")}</span>
+              </button>
+            );
+          }
+          return (
+            <button
+              key={key}
+              type="button"
+              role="radio"
+              aria-checked={category === key}
+              className={category === key ? "pay-category pay-category-on" : "pay-category"}
+              onClick={() => {
+                setCategory(key);
+                choose("");
+              }}
+            >
+              <strong>{t(`pay.cat.${key}` as MessageKey)}</strong>
+              <span>{t(`pay.cat.${key}.hint` as MessageKey)}</span>
+            </button>
+          );
+        })}
       </div>
 
       {category ? (
