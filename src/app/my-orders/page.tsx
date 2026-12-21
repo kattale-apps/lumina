@@ -14,6 +14,53 @@ import { LogoLoader } from "@/components/LogoLoader";
 
 type Order = FunctionReturnType<typeof api.shop.myOrders>[number];
 type Item = Order["items"][number];
+type PayState = NonNullable<Order["payment"]>["state"];
+
+const PAY_PILL: Record<PayState, string> = {
+  paid: "pill pill-ok",
+  not_paid: "pill pill-warn",
+  part_paid: "pill pill-warn",
+  fee_unpaid: "pill pill-warn",
+  applying: "pill pill-info",
+  on_plan: "pill pill-info",
+  saving: "pill pill-info",
+  closed: "pill pill-muted"
+};
+
+/** Still waiting for the buyer to pay, with somewhere to go to pay. */
+const toFinish = (o: Order) => o.status !== "cancelled" && Boolean(o.payment?.link) && o.payment!.state !== "paid" && o.payment!.state !== "applying";
+
+/** Not paid yet: one line each, how much is due, and the button to finish paying. */
+function NotPaid({ orders }: { orders: Order[] }) {
+  const t = useT();
+  if (!orders.length) return null;
+  return (
+    <section className="unpaid-box" aria-labelledby="unpaid-title">
+      <h2 id="unpaid-title">{t("orders.unpaidTitle")}</h2>
+      <p className="hint">{t("orders.unpaidHint")}</p>
+      <ul className="unpaid-list">
+        {orders.map((o) => {
+          const pay = o.payment!;
+          const due = pay.state === "saving" ? 0 : pay.dueMinor;
+          return (
+            <li key={o.id} className="unpaid-row">
+              <span className="unpaid-what">
+                <strong>{t("orders.number", { number: o.number })}</strong>
+                <span className="record-meta">
+                  {t(`orders.pay.${pay.state}` as MessageKey)}
+                  {o.placedFor ? ` · ${t("orders.placedFor", { name: o.placedFor })}` : ""}
+                </span>
+              </span>
+              <Link className="button button-small" href={pay.link!}>
+                {pay.state === "saving" ? t("orders.toWallet") : t("orders.continuePay", { amount: money(due, o.currency, o.exponent) })}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
 
 function Page({ children, signedIn }: { children: ReactNode; signedIn?: boolean }) {
   return <CustomerShell signedIn={signedIn}>{children}</CustomerShell>;
@@ -102,6 +149,15 @@ function OrderCard({ order }: { order: Order }) {
           <span className={order.status === "confirmed" ? "pill pill-info" : order.status === "cancelled" ? "pill pill-muted" : "pill pill-warn"}>{t(`orders.status.${order.status}` as MessageKey)}</span>
         </div>
         <span className="record-meta">{new Date(order.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+        {order.placedFor ? <span className="record-meta">{t("orders.placedFor", { name: order.placedFor })}</span> : null}
+        {order.payment && order.status !== "cancelled" ? (
+          <span className="order-pay">
+            <span className={PAY_PILL[order.payment.state]}>{t(`orders.pay.${order.payment.state}` as MessageKey)}</span>
+            {order.payment.state === "part_paid" ? (
+              <span className="record-meta">{t("orders.paidOf", { paid: money(order.payment.paidMinor, order.currency, order.exponent), total: money(order.payment.amountMinor, order.currency, order.exponent) })}</span>
+            ) : null}
+          </span>
+        ) : null}
         <ul className="order-items">
           {order.items.map((item) => (
             <li key={item.productId}>
@@ -133,7 +189,12 @@ function OrderCard({ order }: { order: Order }) {
         <p className="order-total">{t("orders.total", { amount: money(order.totalMinor, order.currency, order.exponent) })}</p>
         <span className="record-meta">{t("orders.deliverTo", { place: order.deliveryLocation })}</span>
         <div className="record-actions">
-          <button type="button" className="button button-small" onClick={() => toBasket(false)}>{t("orders.orderAgain")}</button>
+          {toFinish(order) ? (
+            <Link className="button button-small" href={order.payment!.link!}>
+              {order.payment!.state === "saving" ? t("orders.toWallet") : t("orders.continuePay", { amount: money(order.payment!.dueMinor, order.currency, order.exponent) })}
+            </Link>
+          ) : null}
+          <button type="button" className={toFinish(order) ? "button button-small button-secondary" : "button button-small"} onClick={() => toBasket(false)}>{t("orders.orderAgain")}</button>
           {order.changeable ? <button type="button" className="button button-small button-secondary" onClick={() => toBasket(true)}>{t("orders.change")}</button> : null}
         </div>
         {order.changeable ? <p className="hint">{t("orders.changeHint")}</p> : null}
@@ -171,7 +232,8 @@ function Problems() {
 function MyOrders() {
   const t = useT();
   const me = useQuery(api.shop.myAccount, {});
-  const ready = Boolean(me?.signedIn && me.account);
+  // Staff without a customer account still see the orders they placed.
+  const ready = Boolean(me?.signedIn);
   const orders = useQuery(api.shop.myOrders, ready ? {} : "skip");
 
   if (me === undefined) return <Page><LogoLoader /></Page>;
@@ -196,7 +258,10 @@ function MyOrders() {
         </>
       ) : null}
       {orders && orders.length > 0 ? (
-        <ul className="record-list">{orders.map((o) => <OrderCard key={o.id} order={o} />)}</ul>
+        <>
+          <NotPaid orders={orders.filter(toFinish)} />
+          <ul className="record-list">{orders.map((o) => <OrderCard key={o.id} order={o} />)}</ul>
+        </>
       ) : null}
       {ready ? <Problems /> : null}
     </Page>

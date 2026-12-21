@@ -145,6 +145,9 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     // The super admin sees every order; anyone can be given items of an order to handle.
     { group: "Sales", href: "/dashboard/orders", label: role === "super_admin" ? "Orders" : "My order items", show: role !== undefined },
     { group: "Sales", href: "/dashboard/payments", label: "Payments", show: role === "super_admin" },
+    // Staff buy too: their own orders (and those they placed for customers) and their wallet.
+    { group: "Sales", href: "/my-orders", label: "My orders", show: role !== undefined },
+    { group: "Sales", href: "/wallet", label: "My wallet", show: role !== undefined },
     { group: "Sales", href: "/dashboard/applications", label: "Applications", show: role === "super_admin" || role === "finance_agent" },
     { group: "Sales", href: "/dashboard/issues", label: "Product problems", show: sales || role === "technician" },
     { group: "Sales", href: "/dashboard/invoices", label: "Invoices & receipts", show: role === "super_admin" || role === "sales_manager" || role === "sales_agent" },

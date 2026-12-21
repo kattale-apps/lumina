@@ -22,6 +22,7 @@ import { Pager, pageFor } from "@/components/Pager";
 import { SearchSuggest } from "@/components/SearchSuggest";
 import { ConnectionDiag } from "@/components/ConnectionDiag";
 import { CheckoutPayment, type PaymentChoice } from "@/components/CheckoutPayment";
+import { useStaffRole } from "@/components/StaffFrame";
 import { requestReference, WhatsAppSend } from "@/components/WhatsAppSend";
 import { NEAREST_STEPS, countInto, hasSize, searchItems, searchWords, sizeDistance, type Suggestion } from "@/lib/search";
 import { byPartOrder } from "../../../convex/lib/shopParts";
@@ -192,6 +193,14 @@ function Shop() {
   const me = useQuery(api.shop.myAccount, {});
   const account = me?.signedIn ? me.account : null;
   const [guest, setGuest] = useState({ name: "", phone: "", website: "" });
+  // Staff buy for a customer or for themselves (their own orders and wallet): they choose.
+  const staff = Boolean(useStaffRole());
+  const [forWho, setForWho] = useState<"" | "me" | "customer">("");
+  const forCustomer = staff && forWho === "customer";
+  const forSelf = staff && forWho === "me" ? true : undefined;
+  // Typed details: a customer's (staff ordering for one), or the buyer's own when not on their account.
+  const typedName = forCustomer || !account ? guest.name : undefined;
+  const typedPhone = forCustomer || !account?.phone ? guest.phone : undefined;
   const [busy, setBusy] = useState(false);
   const [paging, setPaging] = useState({ key: "", page: 1 });
   const [known, setKnown] = useState<Record<string, Detail>>({});
@@ -402,6 +411,7 @@ function Shop() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
+    if (staff && !forWho) return setError(t("shop.forWhoFirst"));
     if (withPayment) {
       if (!payChoice) return setError(t("pay.chooseFirst"));
       if (payChoice.problem) return setError(payChoice.problem);
@@ -414,8 +424,9 @@ function Shop() {
           items: lines.map((l) => ({ productId: l.id as Id<"products">, quantity: l.qty })),
           deliveryLocation: location,
           note: note || undefined,
-          name: account ? undefined : guest.name,
-          phone: account?.phone ? undefined : guest.phone,
+          name: typedName,
+          phone: typedPhone,
+          forSelf,
           website: guest.website || undefined,
           optionId: payChoice.optionId,
           termsVersion: payChoice.termsVersion,
@@ -439,14 +450,15 @@ function Shop() {
         items: lines.map((l) => ({ productId: l.id as Id<"products">, quantity: l.qty })),
         deliveryLocation: location,
         note: note || undefined,
-        name: account ? undefined : guest.name,
+        name: typedName,
         // An account made with an email has no phone yet: the one typed here is saved to it.
-        phone: account?.phone ? undefined : guest.phone,
+        phone: typedPhone,
+        forSelf,
         website: guest.website || undefined,
         replacesOrderId: (replacing?.orderId as Id<"shopOrders"> | undefined) ?? undefined
       });
       if (sent.orderId) stopReplacing();
-      const who = account ? { name: account.name, phone: account.phone ?? guest.phone } : guest;
+      const who = account && !forCustomer ? { name: account.name, phone: account.phone ?? guest.phone } : guest;
       const text = sent.orderId
         ? [
             `Hello ${data!.companyName}, I have placed an order:`,
@@ -700,13 +712,32 @@ function Shop() {
                 </button>
               </div>
               <p className="stat-value">{t("shop.total", { amount: money(total, data.exponent, currency) })}</p>
-              {account && !account.phone ? (
+              {staff ? (
+                <div className="for-who" role="radiogroup" aria-label={t("shop.forWho")}>
+                  <span className="pay-subhead">{t("shop.forWho")}</span>
+                  <div className="quick-row">
+                    {(["me", "customer"] as const).map((who) => (
+                      <button key={who} type="button" role="radio" aria-checked={forWho === who} className={forWho === who ? "chip chip-on" : "chip"} onClick={() => setForWho(who)}>
+                        {t(who === "me" ? "shop.forMe" : "shop.forCustomer")}
+                      </button>
+                    ))}
+                  </div>
+                  {forWho === "me" ? <span className="hint">{t("shop.forMeHint")}</span> : null}
+                </div>
+              ) : null}
+              {staff && !forWho ? null : forCustomer ? (
+                <>
+                  <label htmlFor="o-name">{t("shop.customerName")}</label>
+                  <input id="o-name" required maxLength={100} autoComplete="off" value={guest.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} />
+                  <label htmlFor="o-phone">{t("shop.customerPhone")}</label>
+                  <input id="o-phone" required type="tel" maxLength={20} autoComplete="off" placeholder="+256 700 000000" value={guest.phone} onChange={(e) => setGuest({ ...guest, phone: e.target.value })} />
+                </>
+              ) : account && !account.phone ? (
                 <>
                   <label htmlFor="o-phone">{t("estimate.phone")}</label>
                   <input id="o-phone" required type="tel" maxLength={20} autoComplete="tel" placeholder="+256 700 000000" value={guest.phone} onChange={(e) => setGuest({ ...guest, phone: e.target.value })} />
                 </>
-              ) : null}
-              {account ? null : (
+              ) : account ? null : (
                 <>
                   <label htmlFor="o-name">{t("estimate.yourName")}</label>
                   <input id="o-name" required maxLength={100} autoComplete="name" value={guest.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} />

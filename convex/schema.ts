@@ -1232,6 +1232,7 @@ export default defineSchema({
     .index("by_tenant_time", ["tenantId", "createdAt"])
     .index("by_reseller_time", ["resellerUserId", "createdAt"])
     .index("by_customer_time", ["customerAccountId", "createdAt"])
+    .index("by_placer_time", ["placedByUserId", "createdAt"])
     .index("by_tenant_phone_time", ["tenantId", "customerPhone", "createdAt"]),
   // A brand's logo, shown on its shop buttons and store. Set by the super admin or the brand's manager.
   brandLogos: defineTable({

@@ -21,6 +21,31 @@ import { orderStatusChanged, recordReferral } from "./lib/referral";
 import { hiddenShopBrands, shownInShop } from "./shopBrands";
 import { offerBook, type Offer } from "./suppliers";
 import { rankSourceOffers, type SourceTier } from "./lib/sourcing";
+import { WAITING_ON_BUYER, orderPayment } from "./lib/orderPayment";
+
+type OrderPay = NonNullable<Awaited<ReturnType<typeof orderPayment>>>;
+
+/** Where the buyer finishes paying: the order's payment page, or the wallet when saving up. */
+function payLink(pay: OrderPay) {
+  if (!pay.plan) return null;
+  if (pay.state === "saving") return "/wallet";
+  if (!WAITING_ON_BUYER.includes(pay.state) || (pay.state !== "on_plan" && pay.plan.dueMinor <= 0)) return null;
+  return `/pay/${pay.plan.id}?k=${encodeURIComponent(pay.plan.accessKey)}`;
+}
+
+/** The super admin's view of an order's payment: never the plan's secret key. */
+async function adminPayment(ctx: QueryCtx, order: Doc<"shopOrders">, now: number) {
+  const pay = await orderPayment(ctx, order, now);
+  if (!pay) return null;
+  return {
+    state: pay.state,
+    planId: pay.plan?.id ?? null,
+    categoryLabel: pay.plan?.categoryLabel ?? null,
+    paidMinor: pay.plan?.paidMinor ?? 0,
+    amountMinor: pay.plan?.amountMinor ?? order.totalMinor,
+    dueMinor: pay.plan?.dueMinor ?? 0
+  };
+}
 
 const MAX_LISTED = 3000;
 // Prices and photos are looked up for one page of cards (plus the basket) at a time.
@@ -320,7 +345,10 @@ export const ORDER_ARGS = {
   // Real people leave this empty; bots tend to fill every field.
   website: v.optional(v.string()),
   // Changing an order not paid yet: the new order replaces this one, which is then cancelled.
-  replacesOrderId: v.optional(v.id("shopOrders"))
+  replacesOrderId: v.optional(v.id("shopOrders")),
+  // A member of staff buying for themselves: the order (and its payments, wallet and savings) is
+  // theirs, under their own customer account, made from the name and phone typed the first time.
+  forSelf: v.optional(v.boolean())
 };
 
 type OrderInput = {
@@ -330,6 +358,7 @@ type OrderInput = {
   name?: string;
   phone?: string;
   replacesOrderId?: Id<"shopOrders">;
+  forSelf?: boolean;
 };
 
 /**
@@ -393,7 +422,7 @@ export async function createShopOrder(ctx: MutationCtx, args: OrderInput) {
         .withIndex("by_user_tenant", (q) => q.eq("userId", signedIn._id).eq("tenantId", tenant._id))
         .unique()
     : null;
-  const forCustomer = staffMembership?.status === "active" && Boolean(args.name?.trim() && args.phone?.trim());
+  const forCustomer = staffMembership?.status === "active" && !args.forSelf && Boolean(args.name?.trim() && args.phone?.trim());
   const account = forCustomer ? null : await requesterAccount(ctx, tenant._id, signedIn, { name: args.name, phone: args.phone });
   const customerName = requireText(account?.name ?? args.name ?? "", "Name", 100);
   const customerPhone = validatePhone(account?.phone ?? args.phone ?? "");
@@ -483,18 +512,33 @@ export const placeOrder = mutation({
 export const myOrders = query({
   args: {},
   handler: async (ctx) => {
+    const viewer = await findViewerProfile(ctx);
+    if (!viewer?.profile || viewer.profile.status !== "active") return [];
+    const profile = viewer.profile;
     const found = await viewerCustomer(ctx);
-    if (!found) return [];
-    const rows = await ctx.db
+    const own = found
+      ? await ctx.db
+          .query("shopOrders")
+          .withIndex("by_customer_time", (q) => q.eq("customerAccountId", found.account._id))
+          .order("desc")
+          .take(50)
+      : [];
+    // Staff (the super admin too) also see the orders they placed for customers, to follow them
+    // up and finish paying.
+    const placed = await ctx.db
       .query("shopOrders")
-      .withIndex("by_customer_time", (q) => q.eq("customerAccountId", found.account._id))
+      .withIndex("by_placer_time", (q) => q.eq("placedByUserId", profile._id))
       .order("desc")
       .take(50);
+    const seen = new Set(own.map((o) => o._id));
+    const rows = [...own, ...placed.filter((o) => !seen.has(o._id))].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
+    const tenantId = found?.account.tenantId ?? rows[0]?.tenantId;
+    if (!tenantId) return [];
     // Where a problem with each purchased item goes: Solar Switch customer care on WhatsApp, if
     // its number is set (never a brand's own technicians).
     const settings = await ctx.db
       .query("publicEstimatorSettings")
-      .withIndex("by_tenant", (q) => q.eq("tenantId", found.account.tenantId))
+      .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
       .unique();
     const care = Boolean(settings?.supportWhatsappNumber ?? settings?.whatsappNumber);
     const supportByBrand = new Map<string, "technician" | "care" | null>();
@@ -506,7 +550,10 @@ export const myOrders = query({
       return supportByBrand.get(key)!;
     };
     const out = [];
+    const now = Date.now();
     for (const o of rows) {
+      const mine = Boolean(found && o.customerAccountId === found.account._id);
+      const pay = await orderPayment(ctx, o, now);
       const items = [];
       for (const i of o.items) {
         const product = await ctx.db.get(i.productId);
@@ -532,8 +579,14 @@ export const myOrders = query({
         exponent: currencyExponent(o.currency),
         totalMinor: o.totalMinor,
         deliveryLocation: o.deliveryLocation,
+        // Placed by this member of staff for a customer: who it is for. Only the customer's own
+        // orders can be changed here.
+        placedFor: mine ? null : o.customerName,
         // Not paid or confirmed yet: its customer can still change it.
-        changeable: await changeableOrder(ctx, o),
+        changeable: mine && (await changeableOrder(ctx, o)),
+        // Where its payment stands, and the link to finish paying (the order's payment page, or
+        // the wallet for saving up).
+        payment: pay ? { state: pay.state, dueMinor: pay.plan?.dueMinor ?? 0, paidMinor: pay.plan?.paidMinor ?? 0, amountMinor: pay.plan?.amountMinor ?? o.totalMinor, link: payLink(pay) } : null,
         items
       });
     }
@@ -672,13 +725,17 @@ export const listOrders = query({
       return locations.get(id) || null;
     };
     const orders = [];
+    const now = Date.now();
     for (const o of rows) {
       // Who placed it: a customer with an account, a member of staff for a customer, or a guest.
       const account = o.customerAccountId ? await ctx.db.get(o.customerAccountId) : null;
       const accountProfile = account ? await ctx.db.get(account.userId) : null;
       const placedBy = o.placedByUserId ? await ctx.db.get(o.placedByUserId) : null;
       // Staff who order get a customer account of their own, so tell them apart by membership.
-      const byStaff = placedBy ? await isStaff(placedBy._id) : false;
+      // A member of staff buying for themselves: their own account, so a customer order (theirs).
+      const forThemselves = Boolean(account && placedBy && account.userId === placedBy._id);
+      const byStaff = placedBy && !forThemselves ? await isStaff(placedBy._id) : false;
+      const staffSelf = forThemselves && placedBy ? await isStaff(placedBy._id) : false;
       const items = [];
       for (const i of o.items) {
         items.push({
@@ -707,18 +764,20 @@ export const listOrders = query({
         number: orderNumber(o),
         createdAt: o.createdAt,
         status: o.status,
+        // Where the customer's payment stands (null: no online payment), and its plan.
+        payment: await adminPayment(ctx, o, now),
         // A reseller buying at the source price: paid up front before it is assigned.
         source: o.kind === "source"
           ? { reseller: o.resellerUserId ? await nameOf(o.resellerUserId) : o.customerName, paid: o.payment?.status === "paid", reference: o.payment?.reference ?? null }
           : null,
         originator: {
-          kind: byStaff ? ("staff" as const) : account ? ("customer" as const) : ("guest" as const),
+          kind: byStaff ? ("staff" as const) : staffSelf ? ("staff_self" as const) : account ? ("customer" as const) : ("guest" as const),
           name: o.customerName,
           // Masked: the full number comes from contacts.reveal, which is logged.
           phone: maskPhone(o.customerPhone),
           contactRef: contactRef("order", o._id),
           email: accountProfile?.email ? maskEmail(accountProfile.email) : null,
-          staffName: byStaff && placedBy ? placedBy.displayName || placedBy.email || "Staff" : null
+          staffName: (byStaff || staffSelf) && placedBy ? placedBy.displayName || placedBy.email || "Staff" : null
         },
         deliveryLocation: o.deliveryLocation,
         note: o.note ?? null,
