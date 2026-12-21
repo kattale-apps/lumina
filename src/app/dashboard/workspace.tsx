@@ -143,7 +143,8 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     // Resellers buy at the source price; the super admin sees it and sets the source margin.
     { group: "Sales", href: "/dashboard/sourcing", label: "Sourcing shop", show: role === "reseller" || role === "super_admin" },
     // The super admin sees every order; anyone can be given items of an order to handle.
-    { group: "Sales", href: "/dashboard/orders", label: role === "super_admin" ? "Orders" : "My order items", show: role !== undefined },
+    // App orders: everyone's orders in the app (super admin). My orders: the ones you placed yourself.
+    { group: "Sales", href: "/dashboard/orders", label: role === "super_admin" ? "App orders" : "My order items", show: role !== undefined },
     { group: "Sales", href: "/dashboard/payments", label: "Payments", show: role === "super_admin" },
     // Staff buy too: their own orders (and those they placed for customers) and their wallet.
     { group: "Sales", href: "/my-orders", label: "My orders", show: role !== undefined },

@@ -2778,6 +2778,10 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
 .unpaid-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .unpaid-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border-radius: 10px; background: #fff; }
 .unpaid-what { display: grid; gap: 2px; }
+.unpaid-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pay-change-items { display: grid; gap: 4px; margin: 8px 0; }
+.pay-change-items .button { justify-self: start; }
+.pay-change-items .hint { margin: 0; text-align: left; }
 .order-pay { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .order-pay-line a { font-weight: 700; }
 .for-who { display: grid; gap: 6px; margin: 4px 0; }

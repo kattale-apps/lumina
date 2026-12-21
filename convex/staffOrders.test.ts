@@ -80,7 +80,13 @@ describe("Staff buy too, and every order shows where its payment stands", () => 
     expect(admin.payment).toMatchObject({ state: "not_paid", planId: started.planId, dueMinor: 125_000, categoryLabel: expect.any(String) });
     expect(JSON.stringify(admin.payment)).not.toContain(started.accessKey);
 
+    // Not paid yet: its items can still change, from the payment page too (only for its buyer).
+    const link = { planId: started.planId, key: started.accessKey };
+    expect(await asOwner.query(api.payments.changeInfo, link)).toMatchObject({ orderId: started.orderId, items: [{ productId, quantity: 1 }] });
+    expect(await t.query(api.payments.changeInfo, link)).toBeNull();
+
     await asOwner.mutation(api.payments.sandboxSettle, { planId: started.planId, key: started.accessKey, outcome: "succeeded" });
+    expect(await asOwner.query(api.payments.changeInfo, link)).toBeNull();
     const [paid] = await asOwner.query(api.shop.myOrders, {});
     expect(paid.payment).toMatchObject({ state: "paid", link: null });
     // The wallet is theirs too (the plan is on their own account).

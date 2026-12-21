@@ -373,7 +373,9 @@ export async function changeableOrder(ctx: QueryCtx, order: Doc<"shopOrders">) {
   for (const plan of plans) {
     if (plan.status === "paid" || plan.status === "approved" || plan.status === "awaiting_decision") return false;
     const rows = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
-    if (rows.some((r) => r.kind === "payment" && (r.status === "succeeded" || (r.status === "pending" && r.createdAt > hourAgo)))) return false;
+    // Money on its way: a payment page opened at the provider (Pesapal) in the last hour. A payment
+    // only prepared at checkout, with no page opened yet, does not stop a change.
+    if (rows.some((r) => r.kind === "payment" && (r.status === "succeeded" || (r.status === "pending" && Boolean(r.providerUrl) && r.createdAt > hourAgo)))) return false;
   }
   return true;
 }

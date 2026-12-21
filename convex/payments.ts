@@ -29,7 +29,7 @@ import { currentStandardTerms, planChargePercent } from "./lib/planTerms";
 import { SAVE_IN_APP, isSaveInApp, savingsBalance } from "./lib/savings";
 import { momoLimitMinor, momoParts, partAmount } from "./lib/momoLimit";
 import { starterTerms } from "./lib/starterTerms";
-import { ORDER_ARGS, createShopOrder, openShopCompany } from "./shop";
+import { ORDER_ARGS, changeableOrder, createShopOrder, openShopCompany } from "./shop";
 
 const frequencyArg = v.union(v.literal("weekly"), v.literal("monthly"));
 export const planShapeArg = v.object({ depositMinor: v.number(), instalments: v.number(), frequency: frequencyArg, firstDueDate: v.string() });
@@ -432,6 +432,30 @@ export const planStatus = query({
         .map((row) => ({ reference: row.reference, kind: row.kind, amountMinor: row.amountMinor, status: row.status, at: row.settledAt ?? row.createdAt })),
       canTest: plan.connector === "test" && plan.mode === "sandbox" && plan.status === "awaiting_payment",
       whatsappNumber: settings?.supportWhatsappNumber ?? settings?.whatsappNumber ?? null
+    };
+  }
+});
+
+/**
+ * On the payment page: the order's items, when the signed-in buyer can still change them (their
+ * own order, nothing paid or on its way). Null otherwise.
+ */
+export const changeInfo = query({
+  args: { planId: v.id("paymentPlans"), key: v.string() },
+  handler: async (ctx, args) => {
+    const plan = await planForCustomer(ctx, args.planId, args.key);
+    const order = await ctx.db.get(plan.orderId);
+    const viewer = await findViewerProfile(ctx);
+    if (!order || !viewer?.profile || !order.customerAccountId) return null;
+    const account = await ctx.db.get(order.customerAccountId);
+    if (!account || account.userId !== viewer.profile._id) return null;
+    if (!(await changeableOrder(ctx, order))) return null;
+    return {
+      orderId: order._id,
+      number: order.number ?? "",
+      deliveryLocation: order.deliveryLocation,
+      note: order.note ?? "",
+      items: order.items.map((i) => ({ productId: i.productId, quantity: i.quantity }))
     };
   }
 });
