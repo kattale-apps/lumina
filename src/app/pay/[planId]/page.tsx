@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import { loadIntoBasket } from "@/lib/basket";
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -79,6 +80,7 @@ function Status({ planId, accessKey }: { planId: Id<"paymentPlans">; accessKey: 
         </>
       ) : null}
 
+      <ChangeItems planId={planId} accessKey={accessKey} />
       {plan.payOnline ? <FromWallet planId={planId} accessKey={accessKey} m={m} provider={plan.providerName} /> : null}
       {plan.payOnline && plan.momo && plan.momo.inParts === null ? (
         <MomoChoice planId={planId} accessKey={accessKey} momo={plan.momo} m={m} />
@@ -210,6 +212,29 @@ function PayOnline({ planId, accessKey, provider, owed, feeEstimate, feePercent 
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Not paid yet and the buyer's own order: change its items (the basket opens with them). */
+function ChangeItems({ planId, accessKey }: { planId: Id<"paymentPlans">; accessKey: string }) {
+  const t = useT();
+  const router = useRouter();
+  const info = useQuery(api.payments.changeInfo, { planId, key: accessKey });
+  if (!info) return null;
+  return (
+    <p className="pay-change-items">
+      <button
+        type="button"
+        className="button button-small button-secondary"
+        onClick={() => {
+          loadIntoBasket(info.items, { orderId: info.orderId, number: info.number, deliveryLocation: info.deliveryLocation, note: info.note });
+          router.push("/shop?basket=open");
+        }}
+      >
+        ✏️ {t("orders.change")}
+      </button>
+      <span className="hint">{t("orders.changeHint")}</span>
+    </p>
   );
 }
 

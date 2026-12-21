@@ -31,7 +31,7 @@ const PAY_PILL: Record<PayState, string> = {
 const toFinish = (o: Order) => o.status !== "cancelled" && Boolean(o.payment?.link) && o.payment!.state !== "paid" && o.payment!.state !== "applying";
 
 /** Not paid yet: one line each, how much is due, and the button to finish paying. */
-function NotPaid({ orders }: { orders: Order[] }) {
+function NotPaid({ orders, onChange }: { orders: Order[]; onChange: (order: Order) => void }) {
   const t = useT();
   if (!orders.length) return null;
   return (
@@ -51,9 +51,12 @@ function NotPaid({ orders }: { orders: Order[] }) {
                   {o.placedFor ? ` · ${t("orders.placedFor", { name: o.placedFor })}` : ""}
                 </span>
               </span>
-              <Link className="button button-small" href={pay.link!}>
-                {pay.state === "saving" ? t("orders.toWallet") : t("orders.continuePay", { amount: money(due, o.currency, o.exponent) })}
-              </Link>
+              <span className="unpaid-actions">
+                <Link className="button button-small" href={pay.link!}>
+                  {pay.state === "saving" ? t("orders.toWallet") : t("orders.continuePay", { amount: money(due, o.currency, o.exponent) })}
+                </Link>
+                {o.changeable ? <button type="button" className="button button-small button-secondary" onClick={() => onChange(o)}>✏️ {t("orders.change")}</button> : null}
+              </span>
             </li>
           );
         })}
@@ -129,18 +132,28 @@ function ReportProblem({ order, item, onDone }: { order: Order; item: Item; onDo
   );
 }
 
-function OrderCard({ order }: { order: Order }) {
-  const t = useT();
+/**
+ * Puts an order's items in the shop basket, which opens: to change an order not finished yet (the
+ * changed order replaces it), or to order again (add, remove or change amounts first).
+ */
+function useToBasket() {
   const router = useRouter();
-  const [reporting, setReporting] = useState<string | null>(null);
-  // Puts this order's items in the shop basket: to order them again, or to change this order.
-  function toBasket(change: boolean) {
+  return (order: Order, change: boolean) => {
     loadIntoBasket(
       order.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
       change ? { orderId: order.id, number: order.number, deliveryLocation: order.deliveryLocation, note: "" } : null
     );
     router.push("/shop?basket=open");
-  }
+  };
+}
+
+function OrderCard({ order }: { order: Order }) {
+  const t = useT();
+  const send = useToBasket();
+  const [reporting, setReporting] = useState<string | null>(null);
+  const toBasket = (change: boolean) => send(order, change);
+  // Not finished (not paid, or paying): its items can change. Finished: order it again instead.
+  const unfinished = order.changeable || toFinish(order);
   return (
     <li className="record-card order-card">
       <div className="order-card-body">
@@ -194,10 +207,11 @@ function OrderCard({ order }: { order: Order }) {
               {order.payment!.state === "saving" ? t("orders.toWallet") : t("orders.continuePay", { amount: money(order.payment!.dueMinor, order.currency, order.exponent) })}
             </Link>
           ) : null}
-          <button type="button" className={toFinish(order) ? "button button-small button-secondary" : "button button-small"} onClick={() => toBasket(false)}>{t("orders.orderAgain")}</button>
-          {order.changeable ? <button type="button" className="button button-small button-secondary" onClick={() => toBasket(true)}>{t("orders.change")}</button> : null}
+          {order.changeable ? <button type="button" className="button button-small button-secondary" onClick={() => toBasket(true)}>✏️ {t("orders.change")}</button> : null}
+          {!unfinished ? <button type="button" className="button button-small" onClick={() => toBasket(false)}>🔁 {t("orders.orderAgain")}</button> : null}
         </div>
         {order.changeable ? <p className="hint">{t("orders.changeHint")}</p> : null}
+        {!unfinished ? <p className="hint">{t("orders.againHint")}</p> : null}
       </div>
     </li>
   );
@@ -235,6 +249,7 @@ function MyOrders() {
   // Staff without a customer account still see the orders they placed.
   const ready = Boolean(me?.signedIn);
   const orders = useQuery(api.shop.myOrders, ready ? {} : "skip");
+  const toBasket = useToBasket();
 
   if (me === undefined) return <Page><LogoLoader /></Page>;
   if (!me.signedIn) {
@@ -259,7 +274,7 @@ function MyOrders() {
       ) : null}
       {orders && orders.length > 0 ? (
         <>
-          <NotPaid orders={orders.filter(toFinish)} />
+          <NotPaid orders={orders.filter(toFinish)} onChange={(o) => toBasket(o, true)} />
           <ul className="record-list">{orders.map((o) => <OrderCard key={o.id} order={o} />)}</ul>
         </>
       ) : null}

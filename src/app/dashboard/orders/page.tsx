@@ -7,6 +7,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, ROLE_LABELS, errorMessage } from "../workspace";
 import { ContactNumber } from "@/components/ContactReveal";
+import { useStaffRole } from "@/components/StaffFrame";
 
 type Listing = FunctionReturnType<typeof api.shop.listOrders>;
 type AdminOrder = Extract<Listing, { admin: true }>["orders"][number];
@@ -225,9 +226,9 @@ function AdminOrders({ tenantId, orders }: { tenantId: Id<"tenants">; orders: Ad
 
   return (
     <section className="workspace-section">
-      <h2>Shop orders</h2>
+      <h2>App orders</h2>
       <p className="hint">
-        Every order placed in the shop. Compare suppliers&apos; costs for each item, choose where it comes from, and give each item to someone to
+        Every order placed in the app, by anyone (your own are also under Menu → My orders). Compare suppliers&apos; costs for each item, choose where it comes from, and give each item to someone to
         handle. They see only their own items, with the order number and cost, never the shop price or the customer.
       </p>
       <div className="quick-row" role="radiogroup" aria-label="Show orders">
@@ -372,9 +373,10 @@ function Orders({ tenantId }: { tenantId: Id<"tenants"> }) {
 }
 
 export default function OrdersPage() {
+  const role = useStaffRole();
   return (
     <ConfiguredOnly>
-      <CompanyPage title="Orders">
+      <CompanyPage title={role === "super_admin" ? "App orders" : "My order items"}>
         {(company) => <Orders tenantId={company.tenantId} />}
       </CompanyPage>
     </ConfiguredOnly>
