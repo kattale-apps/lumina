@@ -48,7 +48,7 @@ function starterTerms(category: Category) {
     case "wallet":
       return `1. You save toward the item you chose by topping up your shopping wallet from your account, in amounts you choose.\n2. Prices can change: your goal follows the item's latest shop price until the item is reserved.\n3. Your item is reserved only when 80% of its price is in your wallet; the price is then held for 30 days for the rest.\n4. Wallet savings are held in trust with Solar Switch's payment processors and can only be spent on items you are saving for.\n5. ${REFUNDS}`;
     case "kattale":
-      return `1. Checkout with Kattale is part of our social enterprise. With your order you make a contribution to the Solar Switch App Academy, to help it keep growing and teach more people about solar.\n2. You choose the amount of your contribution; the smallest is UGX 5,000. It is added to your bill, and the whole contribution goes to the Academy.\n3. Your contribution is non-refundable, including when an order is cancelled or refunded.\n4. You pay the whole bill (your order, any fee shown, and your contribution) in one payment on Pesapal's payment page, by mobile money or card. Your order is confirmed once Pesapal confirms your payment.\n5. Pesapal adds its own service fee on its payment page. It is not part of this bill and does not go to Solar Switch or the Academy; checkout shows what it will most likely be.\n6. ${REFUNDS} The refund never includes your Academy contribution.`;
+      return `1. Checkout with Kattale is part of our social enterprise. With your order you make a contribution to the Solar Switch App Academy, to help it keep growing and teach more people about solar.\n2. You choose the amount of your contribution. It is added to your bill, and the whole contribution goes to the Academy.\n3. Your contribution is non-refundable, including when an order is cancelled or refunded.\n4. You pay the whole bill (your order, any fee shown, and your contribution) in one payment on Pesapal's payment page, by mobile money or card. Your order is confirmed once Pesapal confirms your payment.\n5. Pesapal adds its own service fee on its payment page. It is not part of this bill and does not go to Solar Switch or the Academy; checkout shows what it will most likely be.\n6. ${REFUNDS} The refund never includes your Academy contribution.`;
   }
 }
 
@@ -187,7 +187,7 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
       ) : null}
       {d.category === "kattale" ? (
         <p className="hint">
-          Checkout with Kattale asks every buyer for a contribution to the Solar Switch App Academy (at least UGX 5,000, non-refundable), adds it to the bill, and credits it in full to the Academy fund once the payment is confirmed.
+          Checkout with Kattale asks every buyer for a contribution to the Solar Switch App Academy (any amount they choose, non-refundable), adds it to the bill, and credits it in full to the Academy fund once the payment is confirmed.
         </p>
       ) : null}
 

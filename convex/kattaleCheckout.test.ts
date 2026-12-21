@@ -84,17 +84,17 @@ describe("Checkout with Kattale (Academy contribution, Pesapal sandbox)", () => 
     const shown = await t.query(api.payments.checkoutOptions, {});
     expect(shown.categories.map((c) => c.category)).toEqual(["full", "kattale"]);
     const kattale = shown.categories.find((c) => c.category === "kattale")!.options[0];
-    expect(kattale).toMatchObject({ contribution: { min: 5_000 }, providerFeePercent: 3.5, sandbox: true });
+    expect(kattale).toMatchObject({ contribution: { min: 1 }, providerFeePercent: 3.5, sandbox: true });
     expect(shown.categories.find((c) => c.category === "full")!.options[0].contribution).toBeNull();
 
     vi.stubEnv("PESAPAL_SANDBOX_IPN_ID", "");
     expect((await t.query(api.payments.checkoutOptions, {})).categories.map((c) => c.category)).toEqual(["full"]);
   });
 
-  test("the contribution is required, at least UGX 5,000, added to the bill; refused on other buttons", async () => {
+  test("the contribution is required (any amount above zero), added to the bill; refused on other buttons", async () => {
     const { t, asOwner, tenantId, option, order, checkout } = await setup();
-    await expect(checkout()).rejects.toThrow(/at least UGX 5,000/);
-    await expect(checkout(4_999)).rejects.toThrow(/smallest contribution/);
+    await expect(checkout()).rejects.toThrow(/any amount you choose/);
+    await expect(checkout(0)).rejects.toThrow(/above zero/);
     const started = (await checkout(10_000))!;
     const plan = await t.run((ctx) => ctx.db.get(started.planId));
     expect(plan).toMatchObject({ category: "kattale", orderTotalMinor: 125_000, contributionMinor: 10_000, feeMinor: 0, amountMinor: 135_000, status: "awaiting_payment" });

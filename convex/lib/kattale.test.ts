@@ -2,12 +2,14 @@ import { describe, expect, test } from "vitest";
 import { MAX_CONTRIBUTION, MIN_CONTRIBUTION, checkContribution, kattaleTakes, parseContribution, providerFeeEstimate } from "./kattale";
 
 describe("Checkout with Kattale: the Academy contribution", () => {
-  test("required, whole shillings, at least UGX 5,000, with a typo cap", () => {
-    expect(MIN_CONTRIBUTION).toBe(5_000);
+  test("required, whole shillings, any amount above zero, with a typo cap", () => {
+    expect(MIN_CONTRIBUTION).toBe(1);
+    expect(checkContribution(1, "UGX")).toEqual({ ok: true, amount: 1 });
+    expect(checkContribution(500, "UGX")).toEqual({ ok: true, amount: 500 });
     expect(checkContribution(5_000, "UGX")).toEqual({ ok: true, amount: 5_000 });
     expect(checkContribution(25_000, "ugx")).toEqual({ ok: true, amount: 25_000 });
-    expect(checkContribution(undefined, "UGX")).toMatchObject({ ok: false, message: expect.stringMatching(/at least UGX 5,000/) });
-    expect(checkContribution(4_999, "UGX")).toMatchObject({ ok: false, message: expect.stringMatching(/smallest contribution/) });
+    expect(checkContribution(undefined, "UGX")).toMatchObject({ ok: false, message: expect.stringMatching(/any amount you choose/) });
+    expect(checkContribution(0, "UGX")).toMatchObject({ ok: false, message: expect.stringMatching(/above zero/) });
     expect(checkContribution(0, "UGX")).toMatchObject({ ok: false });
     expect(checkContribution(5_000.5, "UGX")).toMatchObject({ ok: false });
     expect(checkContribution(MAX_CONTRIBUTION + 1, "UGX")).toMatchObject({ ok: false, message: expect.stringMatching(/check the amount/) });
