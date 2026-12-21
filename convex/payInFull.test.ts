@@ -88,3 +88,29 @@ describe("Pay in full with Pesapal (sandbox)", () => {
     expect(await t.run((ctx) => ctx.db.query("academyFund").collect())).toEqual([]);
   });
 });
+
+describe("Operator command (command line only)", () => {
+  test("switches an option on with the same checks and swaps placeholder terms for the starter terms", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await registerUser(t, "owner@acme.ug");
+    const { tenantId } = await t.mutation(internal.admin.bootstrapTenant, { companyName: "Acme Solar", slug: "acme", adminEmail: "owner@acme.ug" });
+    const asOwner = t.withIdentity({ subject: owner.subject });
+    const { optionId } = await asOwner.mutation(api.payments.saveOption, {
+      tenantId, category: "full", connector: "pesapal", mode: "sandbox", name: "By MoMo, by card", providerName: "Pesapal",
+      accountsOnly: false, terms: "Coming soon.", questions: []
+    });
+    const done = await t.mutation(internal.payments.operatorSetOption, { optionId, enabled: true, terms: "starter" });
+    expect(done).toMatchObject({ enabled: true, termsVersion: 2 });
+    const option = (await t.run((ctx) => ctx.db.get(optionId)))!;
+    expect(option.terms).toContain("You pay the full price of your order");
+    // Same terms again: no new version.
+    expect(await t.mutation(internal.payments.operatorSetOption, { optionId, terms: "starter" })).toMatchObject({ termsVersion: 2 });
+
+    // A financier option without its application fee cannot be switched on, as on the Payments page.
+    const { optionId: plan } = await asOwner.mutation(api.payments.saveOption, {
+      tenantId, category: "instalments", connector: "manual_financier", mode: "sandbox", name: "Plan", providerName: "Partner",
+      accountsOnly: true, terms: "Coming soon.", questions: []
+    });
+    await expect(t.mutation(internal.payments.operatorSetOption, { optionId: plan, enabled: true })).rejects.toThrow(/application fee/);
+  });
+});

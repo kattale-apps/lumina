@@ -93,6 +93,7 @@ import type * as lib_requester from "../lib/requester.js";
 import type * as lib_search from "../lib/search.js";
 import type * as lib_shopParts from "../lib/shopParts.js";
 import type * as lib_sourcing from "../lib/sourcing.js";
+import type * as lib_starterTerms from "../lib/starterTerms.js";
 import type * as lib_signup from "../lib/signup.js";
 import type * as lib_sizing from "../lib/sizing.js";
 import type * as lib_specEstimate from "../lib/specEstimate.js";
@@ -233,6 +234,7 @@ declare const fullApi: ApiFromModules<{
   "lib/search": typeof lib_search;
   "lib/shopParts": typeof lib_shopParts;
   "lib/sourcing": typeof lib_sourcing;
+  "lib/starterTerms": typeof lib_starterTerms;
   "lib/signup": typeof lib_signup;
   "lib/sizing": typeof lib_sizing;
   "lib/specEstimate": typeof lib_specEstimate;

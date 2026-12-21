@@ -27,6 +27,7 @@ import { pesapalEnv, pesapalReady } from "./lib/pesapal";
 import { MAX_FIRST_PAYMENT_DAYS, checkPlanShape, maxInstalments, minDeposit, planTotal, scheduleState, ugandaToday } from "./lib/planSchedule";
 import { currentStandardTerms, planChargePercent } from "./lib/planTerms";
 import { SAVE_IN_APP, isSaveInApp, savingsBalance } from "./lib/savings";
+import { starterTerms } from "./lib/starterTerms";
 import { ORDER_ARGS, createShopOrder, openShopCompany } from "./shop";
 
 const frequencyArg = v.union(v.literal("weekly"), v.literal("monthly"));
@@ -772,20 +773,7 @@ export const setOptionEnabled = mutation({
     const { profile } = await requirePaymentsAdmin(ctx, args.tenantId);
     const option = await ctx.db.get(args.optionId);
     if (!option || option.tenantId !== args.tenantId) throw new ConvexError("That payment option no longer exists.");
-    const info = connectorInfo(option.connector);
-    if (args.enabled) {
-      if (!info) throw new ConvexError("This provider is not connected yet, so this option cannot be switched on.");
-      if (!canGoLive(info, option.category)) {
-        throw new ConvexError(
-          !info.ready && info.categories.includes(option.category)
-            ? `${info.name} is not connected yet, so this option cannot be switched on.`
-            : `${info.name} is only listed as Coming soon under "${CATEGORY_LABELS[option.category]}" for now, so this option cannot be switched on.`
-        );
-      }
-      if (takesApplicationFee(option) && applicationFeeOf(option) === null) {
-        throw new ConvexError("Set the application fee (a % of the order total and/or a fixed amount) on this option before switching it on.");
-      }
-    }
+    if (args.enabled) checkCanSwitchOn(option);
     await ctx.db.patch(option._id, { enabled: args.enabled, updatedAt: Date.now() });
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId,
@@ -795,6 +783,76 @@ export const setOptionEnabled = mutation({
       summary: `${args.enabled ? "Switched on" : "Switched off"} payment option "${option.name}"`
     });
     return { ok: true };
+  }
+});
+
+/** Throws, in words, when an option cannot be switched on. */
+function checkCanSwitchOn(option: Doc<"paymentOptions">) {
+  const info = connectorInfo(option.connector);
+  if (!info) throw new ConvexError("This provider is not connected yet, so this option cannot be switched on.");
+  if (!canGoLive(info, option.category)) {
+    throw new ConvexError(
+      !info.ready && info.categories.includes(option.category)
+        ? `${info.name} is not connected yet, so this option cannot be switched on.`
+        : `${info.name} is only listed as Coming soon under "${CATEGORY_LABELS[option.category]}" for now, so this option cannot be switched on.`
+    );
+  }
+  if (takesApplicationFee(option) && applicationFeeOf(option) === null) {
+    throw new ConvexError("Set the application fee (a % of the order total and/or a fixed amount) on this option before switching it on.");
+  }
+}
+
+/**
+ * Operator only (run from the command line with the deploy key, never from the site): switches
+ * an option on or off and/or gives it new terms ("starter": the starting terms of its category,
+ * as the Payments page would, e.g. to replace a placeholder's "Coming soon" text). The same checks
+ * as the Payments page; a change of terms is a new version. Recorded in the activity log.
+ *
+ *   npx convex run payments:operatorSetOption '{"optionId":"…","enabled":true,"terms":"starter"}'
+ */
+export const operatorSetOption = internalMutation({
+  args: {
+    optionId: v.id("paymentOptions"),
+    enabled: v.optional(v.boolean()),
+    terms: v.optional(v.string()),
+    comingSoon: v.optional(v.boolean())
+  },
+  handler: async (ctx, args) => {
+    const option = await ctx.db.get(args.optionId);
+    if (!option) throw new ConvexError("That payment option no longer exists.");
+    const patch: Partial<Doc<"paymentOptions">> = { updatedAt: Date.now(), updatedBy: "operator" };
+    if (args.terms !== undefined) {
+      const terms = (args.terms === "starter" ? starterTerms(option.category, takesApplicationFee(option)) : args.terms).trim();
+      if (!terms || terms.length > MAX_TERMS) throw new ConvexError("Write the terms (at most 20,000 characters).");
+      if (terms !== option.terms) Object.assign(patch, { terms, termsVersion: option.termsVersion + 1 });
+    }
+    if (args.comingSoon !== undefined) patch.comingSoon = args.comingSoon;
+    if (args.enabled !== undefined) {
+      if (args.enabled) checkCanSwitchOn(option);
+      patch.enabled = args.enabled;
+    }
+    await ctx.db.patch(option._id, patch);
+    const admin = await ctx.db
+      .query("memberships")
+      .withIndex("by_tenant", (q) => q.eq("tenantId", option.tenantId))
+      .filter((q) => q.eq(q.field("role"), "super_admin"))
+      .first();
+    const actor = admin ? await ctx.db.get(admin.userId) : null;
+    if (actor) {
+      await recordAudit(ctx, actor, {
+        tenantId: option.tenantId,
+        action: "paymentOption.operator",
+        entityType: "paymentOptions",
+        entityId: option._id,
+        summary: `Operator (command line) updated payment option "${option.name}": ${[
+          args.enabled !== undefined ? (args.enabled ? "switched on" : "switched off") : null,
+          patch.termsVersion ? `terms version ${patch.termsVersion}` : null,
+          args.comingSoon !== undefined ? `Coming soon ${args.comingSoon ? "on" : "off"}` : null
+        ].filter(Boolean).join(", ") || "no change"}`
+      });
+    }
+    const updated = (await ctx.db.get(option._id))!;
+    return { name: updated.name, category: updated.category, enabled: updated.enabled, termsVersion: updated.termsVersion, live: usable(updated) };
   }
 });
 
