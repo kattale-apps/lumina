@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { CONNECTORS, PAYMENT_CATEGORIES } from "../../convex/lib/paymentConnectors";
-import { CATEGORY_COLORS, distinctTones } from "./paymentCategoryColors";
+import { CATEGORY_COLORS, distinctTones, reddish } from "./paymentCategoryColors";
 
 describe("option box colours under a payment button", () => {
   test("keep the provider's colour when it stands out", () => {
@@ -15,6 +15,16 @@ describe("option box colours under a payment button", () => {
       const tones = distinctTones(category, [...colors, ...colors]);
       expect(new Set(tones).size).toBe(tones.length);
       expect(tones).not.toContain(CATEGORY_COLORS[category].color);
+    }
+  });
+
+  test("never red or pink: red reads as a failed payment", () => {
+    expect(reddish("#b91c1c")).toBe(true);
+    expect(reddish("#be185d")).toBe(true);
+    expect(reddish("#1d64c4")).toBe(false);
+    for (const category of PAYMENT_CATEGORIES) {
+      const tones = distinctTones(category, ["#dc2626", "#e11d48", "#c2570c", ...CONNECTORS.map((c) => c.color)]);
+      for (const tone of tones) expect(reddish(tone)).toBe(false);
     }
   });
 

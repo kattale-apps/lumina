@@ -285,12 +285,14 @@ export function CheckoutPayment({
               })}
             </div>
           ) : null}
-          <p className="pay-subhead">{t("pay.terms", { version: option.termsVersion })}</p>
-          <div className="pay-terms" tabIndex={0}>{option.terms}</div>
-          <label className="checkbox-row">
-            <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-            <span>{t("pay.acceptTerms")}</span>
-          </label>
+          <TermsPopup
+            title={t("pay.terms", { version: option.termsVersion })}
+            text={option.terms}
+            download={`/terms/download?option=${encodeURIComponent(option.id)}`}
+            accepted={accepted}
+            onAccept={setAccepted}
+            acceptLabel={t("pay.acceptTerms")}
+          />
           {applying && standard ? (
             <>
               <p className="pay-subhead">{t("plan.standardTerms", { version: standard.version })}</p>
@@ -299,7 +301,6 @@ export function CheckoutPayment({
                 <li>{t("plan.graceLine", { days: standard.graceDays, fee: money(standard.lateFeeMinor) })}</li>
                 <li>{t("plan.cancelLine", { percent: String(standard.cancellationFeePercent), fixed: money(standard.cancellationFeeFixedMinor) })}</li>
               </ul>
-              <div className="pay-terms" tabIndex={0}>{standard.text}</div>
               <p className="pay-subhead">{t("plan.remindersTitle")}</p>
               <p className="hint">{t("plan.remindersHint")}</p>
               {(["call", "sms", "email"] as const).map((channel) => (
@@ -312,10 +313,14 @@ export function CheckoutPayment({
                 <input type="checkbox" checked disabled />
                 <span>{t("plan.remind.inApp")}</span>
               </label>
-              <label className="checkbox-row">
-                <input type="checkbox" checked={standardAccepted} onChange={(e) => setStandardAccepted(e.target.checked)} />
-                <span>{t("plan.acceptStandard")}</span>
-              </label>
+              <TermsPopup
+                title={t("plan.standardTerms", { version: standard.version })}
+                text={standard.text}
+                download="/terms/download?standard=1"
+                accepted={standardAccepted}
+                onAccept={setStandardAccepted}
+                acceptLabel={t("plan.acceptStandard")}
+              />
             </>
           ) : null}
         </div>
@@ -329,6 +334,8 @@ export function CheckoutPayment({
       <div className="pay-categories" role="radiogroup" aria-label={t("pay.howToPay")}>
         {PAYMENT_CATEGORIES.map((key) => {
           const open = checkout.categories.some((c) => c.category === key);
+          // Once a button is chosen the others step aside (one thing at a time); "Change" brings them back.
+          if (category && category !== key) return null;
           if (!open) {
             // Not switched on yet: shown so buyers know it is coming, but it cannot be chosen.
             return (
@@ -366,12 +373,69 @@ export function CheckoutPayment({
                 </span>
                 <span className="pay-category-chevron" aria-hidden="true">{on ? "▾" : "▸"}</span>
               </button>
-              {on ? <div className="pay-category-panel">{chosen}</div> : null}
+              {on ? (
+                <div className="pay-category-panel">
+                  <button
+                    type="button"
+                    className="link-button pay-category-change"
+                    onClick={() => {
+                      setCategory("");
+                      choose("");
+                    }}
+                  >
+                    {t("pay.changeHow")}
+                  </button>
+                  {chosen}
+                </div>
+              ) : null}
             </div>
           );
         })}
       </div>
     </fieldset>
+  );
+}
+
+/**
+ * Terms and conditions, one thing at a time: a short line with "Read the terms", which opens them
+ * on their own (a pop-up over checkout, with Download), and the acceptance box. Accepting in the
+ * pop-up ticks the box.
+ */
+function TermsPopup({ title, text, download, accepted, onAccept, acceptLabel }: { title: string; text: string; download: string; accepted: boolean; onAccept: (yes: boolean) => void; acceptLabel: string }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [open]);
+  return (
+    <div className="terms-line">
+      <div className="terms-line-head">
+        <span className="pay-subhead">{title}</span>
+        <button type="button" className="button button-small button-secondary" onClick={() => setOpen(true)}>{t("pay.readTerms")}</button>
+      </div>
+      <label className="checkbox-row">
+        <input type="checkbox" checked={accepted} onChange={(e) => onAccept(e.target.checked)} />
+        <span>{acceptLabel}</span>
+      </label>
+      {open ? (
+        <div className="terms-backdrop" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
+          <div className="terms-sheet">
+            <div className="terms-sheet-head">
+              <h3>{title}</h3>
+              <button type="button" className="product-sheet-close" aria-label={t("pay.closeTerms")} onClick={() => setOpen(false)}>×</button>
+            </div>
+            <div className="terms-sheet-body" tabIndex={0}>{text}</div>
+            <div className="terms-sheet-actions">
+              <button type="button" className="button" onClick={() => { onAccept(true); setOpen(false); }}>{t("pay.acceptAndClose")}</button>
+              <a className="button button-secondary" href={download} download>{t("pay.downloadTerms")}</a>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

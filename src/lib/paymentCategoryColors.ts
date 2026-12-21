@@ -19,8 +19,22 @@ export function categoryStyle(category: PaymentCategory): CSSProperties {
   return { "--cat": look.color, "--cat-tint": look.tint } as CSSProperties;
 }
 
-/** Spare colours for option boxes, none of them close to the five button colours. */
-const SPARE_TONES = ["#0e7490", "#c2410c", "#4338ca", "#be185d", "#4d7c0f", "#7c3aed", "#b91c1c", "#0369a1", "#a16207"];
+/**
+ * Spare colours for option boxes: calm, encouraging ones (teals, blues, greens, violet, gold).
+ * Never red or pink: red reads as a failed payment.
+ */
+const SPARE_TONES = ["#0e7490", "#4338ca", "#4d7c0f", "#7c3aed", "#0369a1", "#a16207", "#047857", "#1e40af", "#0f766e"];
+
+/** Red, pink or red-orange (hue within 20° of red, or pink), with real colour in it. Orange is fine. */
+export function reddish(hex: string) {
+  const [r, g, b] = rgb(hex).map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max - min < 0.2) return false;
+  let hue = max === r ? ((g - b) / (max - min)) * 60 : max === g ? (2 + (b - r) / (max - min)) * 60 : (4 + (r - g) / (max - min)) * 60;
+  if (hue < 0) hue += 360;
+  return hue < 20 || hue > 320;
+}
 
 function rgb(hex: string) {
   const n = parseInt(hex.replace("#", "").slice(0, 6), 16);
@@ -41,14 +55,14 @@ function alike(a: string, b: string) {
 export function distinctTones(category: PaymentCategory, providerColors: string[]): string[] {
   const used = [CATEGORY_COLORS[category].color];
   return providerColors.map((wanted) => {
-    const candidates = [wanted, ...SPARE_TONES].filter((c) => /^#[0-9a-f]{6}$/i.test(c) && !used.includes(c));
+    const candidates = [wanted, ...SPARE_TONES].filter((c) => /^#[0-9a-f]{6}$/i.test(c) && !reddish(c) && !used.includes(c));
     // The first that stands out from everything above it; with many boxes, the unused colour
     // furthest from all of them.
     const spread = (c: string) => Math.min(...used.map((u) => Math.hypot(...rgb(c).map((v, i) => v - rgb(u)[i]))));
     const tone =
       candidates.find((c) => !used.some((u) => alike(u, c))) ??
       [...candidates].sort((a, b) => spread(b) - spread(a))[0] ??
-      wanted;
+      SPARE_TONES[0];
     used.push(tone);
     return tone;
   });
