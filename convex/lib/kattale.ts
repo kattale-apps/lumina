@@ -3,7 +3,8 @@
  *
  * The buyer adds a contribution to the Solar Switch App Academy (to teach more people about
  * solar) to the bill. Rules, as decided on 2026-12-21:
- *  - The contribution is required, at least UGX 5,000, and is added to the bill.
+ *  - The contribution is required (any amount the buyer chooses; no set minimum) and is added
+ *    to the bill. (Until 2026-12-21 the smallest was UGX 5,000; removed at the owner's request.)
  *  - It goes in full to the Academy fund (the academyFund ledger) once the payment is confirmed.
  *  - It is non-refundable.
  *  - The payment provider's service fee (Pesapal) is not part of the bill: the provider adds it
@@ -17,10 +18,11 @@ export const ACADEMY_NAME = "Solar Switch App Academy";
 
 /** Contributions are in Uganda shillings, which have no minor units. */
 export const CONTRIBUTION_CURRENCY = "UGX";
-export const MIN_CONTRIBUTION = 5_000;
+/** No set minimum: one whole shilling is the smallest amount that counts as a contribution. */
+export const MIN_CONTRIBUTION = 1;
 /** Guards against a typo (an extra zero or two) on a payment that cannot be refunded. */
 export const MAX_CONTRIBUTION = 10_000_000;
-/** Amounts offered as one-tap choices beside the contribution box. */
+/** Amounts offered as one-tap suggestions beside the contribution box (not a minimum). */
 export const QUICK_CONTRIBUTIONS = [5_000, 10_000, 20_000, 50_000] as const;
 
 /** Whether Checkout with Kattale can take an order in this currency. */
@@ -35,11 +37,11 @@ export function kattaleTakes(currency: string) {
 export function checkContribution(amount: number | undefined, currency: string): { ok: true; amount: number } | { ok: false; message: string } {
   if (!kattaleTakes(currency)) return { ok: false, message: "Checkout with Kattale takes Uganda shillings only." };
   if (amount === undefined || !Number.isFinite(amount)) {
-    return { ok: false, message: `Please enter your contribution to the ${ACADEMY_NAME} (at least UGX ${MIN_CONTRIBUTION.toLocaleString("en-US")}).` };
+    return { ok: false, message: `Please enter your contribution to the ${ACADEMY_NAME} (any amount you choose).` };
   }
   if (Math.round(amount) !== amount) return { ok: false, message: "Enter the contribution in whole shillings." };
   if (amount < MIN_CONTRIBUTION) {
-    return { ok: false, message: `The smallest contribution to the ${ACADEMY_NAME} is UGX ${MIN_CONTRIBUTION.toLocaleString("en-US")}.` };
+    return { ok: false, message: `Please enter a contribution to the ${ACADEMY_NAME} above zero.` };
   }
   if (amount > MAX_CONTRIBUTION) {
     return { ok: false, message: `The largest contribution at checkout is UGX ${MAX_CONTRIBUTION.toLocaleString("en-US")}. Please check the amount.` };

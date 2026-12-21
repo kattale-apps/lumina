@@ -63,7 +63,7 @@ export function CheckoutPayment({
   const contributionProblem = !rules
     ? null
     : contribution === undefined || contribution < rules.min
-      ? t("kattale.tooSmall", { min: money(rules.min) })
+      ? t("kattale.tooSmall")
       : contribution > rules.max
         ? t("kattale.tooLarge", { max: money(rules.max) })
         : null;
@@ -252,7 +252,7 @@ function KattaleContribution({
       <p className="pay-subhead">{t("kattale.title")}</p>
       <div className="kattale-helper" role="note">
         <span aria-hidden="true">🎓</span>
-        <p>{t("kattale.why")} {t("kattale.rules", { min: money(rules.min) })}</p>
+        <p>{t("kattale.why")} {t("kattale.rules")}</p>
       </div>
       <label htmlFor="kattale-amount">{t("kattale.amount", { currency: "UGX" })} *</label>
       <input
@@ -260,7 +260,7 @@ function KattaleContribution({
         inputMode="numeric"
         autoComplete="off"
         required
-        placeholder={rules.min.toLocaleString("en-US")}
+        placeholder={(rules.quick[1] ?? rules.quick[0] ?? 10_000).toLocaleString("en-US")}
         value={text}
         aria-invalid={Boolean(problem)}
         aria-describedby={problem ? "kattale-problem" : undefined}
