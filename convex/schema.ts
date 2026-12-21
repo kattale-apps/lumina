@@ -1579,6 +1579,9 @@ export default defineSchema({
     priceHoldDays: v.optional(v.number()),
     // Who may use it: signed-in customers only (long-term plans always), or guests too.
     accountsOnly: v.boolean(),
+    // A placeholder: while it is not switched on, checkout still shows it (greyed out, "Coming
+    // soon") under its category, so buyers can see what is coming. It can never be chosen.
+    comingSoon: v.optional(v.boolean()),
     // The option's terms; each change makes a new version, and a plan keeps the one accepted.
     termsVersion: v.number(),
     terms: v.string(),

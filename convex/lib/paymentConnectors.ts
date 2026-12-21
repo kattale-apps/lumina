@@ -31,6 +31,13 @@ export type ConnectorInfo = {
   categories: readonly PaymentCategory[];
   /** Built and usable now; false = planned for a later phase. */
   ready: boolean;
+  /**
+   * Categories where it may only be listed as "Coming soon" (shown at checkout, cannot be chosen
+   * or switched on), e.g. Pesapal under Pay in full before that flow is built.
+   */
+  soonCategories?: readonly PaymentCategory[];
+  /** Colour that marks this provider's boxes at checkout (colour coding). */
+  color: string;
   /** Only ever runs with test money (never live). */
   sandboxOnly: boolean;
   description: string;
@@ -43,6 +50,7 @@ export const CONNECTORS: readonly ConnectorInfo[] = [
     kind: "test",
     categories: ["full"],
     ready: true,
+    color: "#6b7280",
     sandboxOnly: true,
     description: "Pretends to be a payment provider: on the payment page you choose whether the payment succeeds, fails or stays pending. Test money only."
   },
@@ -52,18 +60,21 @@ export const CONNECTORS: readonly ConnectorInfo[] = [
     kind: "financier",
     categories: ["payg"],
     ready: true,
+    color: "#8a5a00",
     sandboxOnly: false,
     description:
       "For a financier or credit provider without a direct connection: the customer's application is listed under Payment plans, the super admin shares it with the financier as its workflow says, and records the financier's approve or decline decision here."
   },
   {
-    // Connected for Checkout with Kattale. Pesapal for the other categories comes on their own
-    // branches, each with its own connector entry.
+    // Connected for Checkout with Kattale. Under Pay in full and Pay in instalments it can only be
+    // listed as Coming soon until those flows are built (each on its own branch).
     key: "pesapal",
     name: "Pesapal",
     kind: "gateway",
     categories: ["kattale"],
     ready: true,
+    soonCategories: ["full", "instalments"],
+    color: "#1d64c4",
     sandboxOnly: false,
     description:
       "Mobile money and card payments through Pesapal's payment page. Sandbox and live each need their own Pesapal keys (convex/lib/pesapal.ts); Pesapal adds its own service fee on its page."
@@ -74,6 +85,7 @@ export const CONNECTORS: readonly ConnectorInfo[] = [
     kind: "gateway",
     categories: ["full", "instalments", "wallet"],
     ready: false,
+    color: "#c2570c",
     sandboxOnly: false,
     description: "Mobile money and card payments through MicroPay (phase 2)."
   },
@@ -83,6 +95,7 @@ export const CONNECTORS: readonly ConnectorInfo[] = [
     kind: "plan",
     categories: ["instalments"],
     ready: false,
+    color: "#1e7a46",
     sandboxOnly: false,
     description: "Solar Switch's own instalment plans: deposit, schedule, reminders, handover at 100% (phase 4)."
   },
@@ -92,13 +105,44 @@ export const CONNECTORS: readonly ConnectorInfo[] = [
     kind: "plan",
     categories: ["wallet"],
     ready: false,
+    color: "#1e7a46",
     sandboxOnly: false,
     description: "Savings toward a chosen item, reserved at 80% (phase 3)."
+  },
+  {
+    key: "payplug",
+    name: "PayPlug",
+    kind: "gateway",
+    categories: ["payg"],
+    ready: false,
+    color: "#7a3db8",
+    sandboxOnly: false,
+    description: "Pay-as-you-use payments by mobile money and card through PayPlug (planned; not connected yet)."
+  },
+  {
+    key: "sevenhills_sacco",
+    name: "7Hills SACCO",
+    kind: "gateway",
+    categories: ["wallet"],
+    ready: false,
+    color: "#0f7f73",
+    sandboxOnly: false,
+    description: "Save up for it: top-ups by mobile money and card through 7Hills SACCO, saved into the customer's Solar Switch App wallet (planned; not connected yet)."
   }
 ];
 
 export function connectorInfo(key: string) {
   return CONNECTORS.find((c) => c.key === key) ?? null;
+}
+
+/** Whether an option of this connector may be placed in this category (live, or Coming soon only). */
+export function placeableIn(info: ConnectorInfo, category: PaymentCategory) {
+  return info.categories.includes(category) || Boolean(info.soonCategories?.includes(category));
+}
+
+/** Whether an option of this connector can be switched on (take money) in this category. */
+export function canGoLive(info: ConnectorInfo, category: PaymentCategory) {
+  return info.ready && info.categories.includes(category);
 }
 
 export const QUESTION_TYPES = ["text", "number", "date", "phone", "nationalId", "choice", "address", "consent"] as const;

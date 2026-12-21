@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import { useT, type MessageKey } from "@/lib/i18n";
@@ -72,6 +72,7 @@ export function CheckoutPayment({
         ? t("kattale.tooLarge", { max: money(rules.max) })
         : null;
   const blockedReason = (o: Option): MessageKey | null => {
+    if (o.comingSoon) return "pay.comingSoon";
     if (o.accountsOnly && !signedIn) return "pay.signInFirst";
     if ((o.minTotalMinor !== null && totalMinor < o.minTotalMinor) || (o.maxTotalMinor !== null && totalMinor > o.maxTotalMinor)) return "pay.notThisAmount";
     return null;
@@ -149,16 +150,19 @@ export function CheckoutPayment({
           {options.map((o) => {
             const blocked = blockedReason(o);
             const fee = feeOn(totalMinor, o);
+            const provider = o.providerName || o.connectorName;
+            const look = o.comingSoon ? "pay-option pay-option-off pay-option-soon" : o.id === optionId ? "pay-option pay-option-on" : blocked ? "pay-option pay-option-off" : "pay-option";
             return (
-              <label key={o.id} className={o.id === optionId ? "pay-option pay-option-on" : blocked ? "pay-option pay-option-off" : "pay-option"}>
+              // The provider's colour marks the box (colour coding), e.g. Pesapal blue, MicroPay orange.
+              <label key={o.id} className={`${look} pay-option-tone`} style={{ "--pay-tone": o.color } as CSSProperties}>
                 <input type="radio" name="pay-option" value={o.id} checked={o.id === optionId} disabled={Boolean(blocked)} onChange={() => choose(o.id)} />
                 <span className="pay-option-body">
                   <strong>{o.name}</strong>
-                  {o.providerName ? <span className="muted">{o.providerName}</span> : null}
+                  {provider ? <span className="pay-provider">{t("pay.byProvider", { name: provider })}</span> : null}
                   {o.description ? <span>{o.description}</span> : null}
-                  {fee > 0 ? <span>{t("pay.fee", { amount: money(fee) })} · {t("pay.youPay", { amount: money(totalMinor + fee) })}</span> : null}
-                  {o.sandbox ? <span className="pill pill-warn">{t("pay.sandbox")}</span> : null}
-                  {blocked ? <span className="muted">{t(blocked)}</span> : null}
+                  {!o.comingSoon && fee > 0 ? <span>{t("pay.fee", { amount: money(fee) })} · {t("pay.youPay", { amount: money(totalMinor + fee) })}</span> : null}
+                  {o.comingSoon ? <span className="pay-soon">{t("pay.comingSoon")}</span> : o.sandbox ? <span className="pill pill-warn">{t("pay.sandbox")}</span> : null}
+                  {blocked && !o.comingSoon ? <span className="muted">{t(blocked)}</span> : null}
                 </span>
               </label>
             );

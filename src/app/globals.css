@@ -2535,7 +2535,7 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .pay-category-on { border: 2px solid var(--green); background: #f3f8f5; padding: 13px 15px; }
 .pay-category-soon { cursor: not-allowed; background: #f6f7f6; border-style: dashed; }
 .pay-category-soon strong, .pay-category-soon span { color: var(--muted); }
-.pay-category .pay-soon { justify-self: start; margin-top: 4px; padding: 2px 10px; border-radius: 999px; background: #e9ecea; color: #4a524d; font-size: 0.8rem; font-weight: 700; }
+.pay-category .pay-soon, .pay-option .pay-soon { justify-self: start; margin-top: 4px; padding: 2px 10px; border-radius: 999px; background: #e9ecea; color: #4a524d; font-size: 0.8rem; font-weight: 700; }
 .pay-options { display: grid; gap: 8px; }
 .pay-option { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .pay-option input { margin-top: 3px; }
@@ -2543,6 +2543,10 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 .pay-option-off { opacity: 0.6; cursor: not-allowed; }
 .pay-option-body { display: grid; gap: 2px; }
 .pay-option-body .pill { justify-self: start; }
+/* Colour coding: each provider's boxes carry its colour (Pesapal blue, MicroPay orange, ...). */
+.pay-option-tone { border-left: 5px solid var(--pay-tone, var(--line)); }
+.pay-provider { justify-self: start; padding: 1px 9px; border-radius: 999px; background: var(--pay-tone, #6b7280); color: #fff; font-size: 0.8rem; font-weight: 700; }
+.pay-option-soon { background: #f6f7f6; border-top-style: dashed; border-right-style: dashed; border-bottom-style: dashed; }
 .pay-details { display: grid; gap: 10px; }
 .pay-subhead { font-weight: 700; margin: 4px 0 0; }
 .pay-questions { display: grid; gap: 10px; }
