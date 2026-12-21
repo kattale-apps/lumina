@@ -7,6 +7,15 @@
 - Preserve form progress; show sync state and data freshness.
 - Support keyboard access and accessible labels.
 
+## Declutter and minimalism
+- One thing at a time: each screen asks for one decision; show only what that decision needs.
+- Once a choice is made, hide the alternatives (with a clear "Change" to go back) instead of leaving them all on screen.
+- Long reading (terms and conditions, policies, full specs) opens on its own (a pop-up or its own page) and can be downloaded; never squeeze it into a small scroll box inside a form.
+- Put each item, amount or fact on its own line rather than packing several into one sentence.
+- Prefer fewer, larger elements: no repeated labels, no decorative clutter, no more than one primary button per step.
+- Colours carry meaning: red only for errors and failures, never for payment choices; payment options use calm, encouraging colours.
+- Before adding anything to a screen, ask what can be removed instead.
+
 ## Technical correctness
 - Solar calculations must be deterministic, unit-aware, documented and independently testable.
 - Distinguish power (W/kW), energy (Wh/kWh), apparent power (VA), voltage (V), current (A), and surge demand.

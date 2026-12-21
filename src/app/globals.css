@@ -2726,3 +2726,17 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
 .pay-category-group-on .pay-category-on { border-bottom-left-radius: 0; border-bottom-right-radius: 0; box-shadow: none; }
 .pay-category .pay-category-chevron { margin-left: auto; flex: none; color: var(--cat, var(--muted)); font-size: 18px; }
 .pay-category-panel { display: grid; gap: 12px; min-width: 0; padding: 12px; border: 2px solid var(--cat, var(--green)); border-top: 0; border-left-width: 6px; border-radius: 0 0 8px 8px; background: #fff; }
+
+/* Terms: a short line with "Read the terms"; the text opens on its own, over checkout. */
+.terms-line { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fafcfb; }
+.terms-line-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.terms-backdrop { position: fixed; inset: 0; z-index: 140; display: flex; align-items: flex-end; justify-content: center; background: rgba(16, 37, 31, 0.55); }
+.terms-sheet { display: flex; flex-direction: column; width: min(680px, 100%); max-height: 92vh; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; background: #fff; }
+.terms-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.terms-sheet-head h3 { margin: 4px 0 8px; font-size: 18px; }
+.terms-sheet-body { flex: 1; overflow-y: auto; white-space: pre-wrap; padding: 4px 2px 12px; font-size: 16px; line-height: 1.6; color: var(--ink); }
+.terms-sheet-body:focus-visible { outline: 3px solid #26a269; outline-offset: 2px; }
+.terms-sheet-actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.terms-sheet-actions .button { margin: 0; }
+@media (min-width: 760px) { .terms-backdrop { align-items: center; } .terms-sheet { border-radius: 18px; } }
+.pay-category-change { justify-self: start; font-size: 14px; }

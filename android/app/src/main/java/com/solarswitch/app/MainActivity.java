@@ -20,6 +20,10 @@ public class MainActivity extends BridgeActivity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && getBridge() != null) {
             getBridge().getWebView().setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         }
+        // Files the website offers (such as checkout terms) are saved to Downloads.
+        if (getBridge() != null) {
+            getBridge().getWebView().setDownloadListener((url, userAgent, disposition, mimeType, length) -> FileDownloads.save(this, url, disposition, mimeType));
+        }
         // Keep the background check for the app-icon badge running after updates and restarts.
         if (InboxWorker.prefs(this).getString("key", null) != null) {
             InboxWorker.schedule(this);
