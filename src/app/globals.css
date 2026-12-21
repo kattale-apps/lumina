@@ -2750,6 +2750,23 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
 .terms-sheet-body:focus-visible { outline: 3px solid #26a269; outline-offset: 2px; }
 .terms-sheet-actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .terms-sheet-actions .button { margin: 0; }
+.wallet-summary { display: grid; gap: 14px; margin: 8px 0 18px; padding: 16px; border: 1px solid #c9e2d6; border-radius: 16px; background: #f4faf7; }
+.wallet-balance { display: grid; gap: 2px; padding: 16px; border-radius: 12px; background: #12302a; color: #fff; }
+.wallet-balance span:first-child { font-size: 14px; font-weight: 600; opacity: .85; }
+.wallet-balance strong { font-size: 2rem; line-height: 1.15; color: #ffd300; }
+.wallet-balance-hint { font-size: 13px; opacity: .8; }
+.wallet-due ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.wallet-due li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid #a35a00; border-left-width: 5px; border-radius: 10px; background: #fff8ec; }
+.wallet-topup, .wallet-start { display: grid; gap: 8px; }
+.wallet-topup .pay-subhead, .wallet-start .pay-subhead, .wallet-due .pay-subhead { margin: 0; text-align: left; }
+.wallet-topup .button { justify-self: start; }
+.wallet-topup label { font-size: 14px; font-weight: 700; }
+.wallet-topup input, .wallet-topup select { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid #c9d6cf; border-radius: 10px; background: #fff; color: var(--ink); font: inherit; font-size: 18px; font-weight: 600; }
+.wallet-topup select { font-size: 16px; font-weight: 400; }
+.wallet-topup input:focus-visible, .wallet-topup select:focus-visible { outline: 3px solid #26a269; outline-offset: 2px; }
+.wallet-topup .hint, .wallet-start .hint { margin: 0; text-align: left; }
+.wallet-start .button { justify-self: start; }
+.wallet-goal-topup { justify-self: start; }
 .unpaid-box { display: grid; gap: 8px; margin: 12px 0 16px; padding: 14px; border: 1px solid #a35a00; border-left-width: 6px; border-radius: 12px; background: #fff8ec; }
 .unpaid-box h2 { margin: 0; font-size: 1.1rem; color: #7a4a00; }
 .unpaid-box .hint { margin: 0; text-align: left; }
