@@ -38,6 +38,17 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             if (keystoreFile.exists()) signingConfig signingConfigs.release
         }
+        // The dev test app: shows the dev website (lumina-git-dev-kattale-apps.vercel.app, dev
+        // Convex) with its own app id, name ("Solar Switch DEV") and dark icon, so it installs beside
+        // the real app. Its files are in src/dev (assets/capacitor.config.json sets the address;
+        // the icon comes from scripts/generate_dev_icon.ps1). It never offers app updates.
+        // Build: ./gradlew.bat assembleDev  ->  app/build/outputs/apk/dev/app-dev.apk
+        dev {
+            initWith release
+            applicationIdSuffix ".dev"
+            versionNameSuffix "-dev"
+            matchingFallbacks = ['release']
+        }
     }
 }
 

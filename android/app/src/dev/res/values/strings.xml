@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The dev test app: its own name on the phone, beside the real Solar Switch app. -->
+<resources>
+    <string name="app_name">Solar Switch DEV</string>
+    <string name="title_activity_main">Solar Switch DEV</string>
+    <string name="package_name">com.solarswitch.app.dev</string>
+    <string name="custom_url_scheme">com.solarswitch.app.dev</string>
+</resources>
