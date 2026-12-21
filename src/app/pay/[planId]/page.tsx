@@ -79,7 +79,16 @@ function Status({ planId, accessKey }: { planId: Id<"paymentPlans">; accessKey: 
         </>
       ) : null}
 
-      {plan.payOnline ? (
+      {plan.payOnline && plan.momo && plan.momo.inParts === null ? (
+        <MomoChoice planId={planId} accessKey={accessKey} momo={plan.momo} m={m} />
+      ) : null}
+      {plan.payOnline && plan.momo && plan.momo.inParts !== null ? (
+        <p className="momo-chosen">
+          <span>{plan.momo.inParts ? t("pay.momoChosenParts", { amount: m(plan.payNowMinor), due: m(plan.momo.dueMinor) }) : t("pay.momoChosenCard")}</span>
+          <ChangeHow planId={planId} accessKey={accessKey} />
+        </p>
+      ) : null}
+      {plan.payOnline && !(plan.momo && plan.momo.inParts === null) ? (
         <PayOnline
           planId={planId}
           accessKey={accessKey}
@@ -200,6 +209,80 @@ function PayOnline({ planId, accessKey, provider, owed, feeEstimate, feePercent 
         </div>
       ) : null}
     </div>
+  );
+}
+
+type Momo = { limitMinor: number; dueMinor: number; parts: number; inParts: boolean | null };
+
+/**
+ * Above the mobile money limit (UGX 5,000,000 in one payment): card in one payment, or mobile
+ * money in parts, which the buyer accepts may cost more (Pesapal's fee on each part).
+ */
+function MomoChoice({ planId, accessKey, momo, m }: { planId: Id<"paymentPlans">; accessKey: string; momo: Momo; m: (minor: number) => string }) {
+  const t = useT();
+  const choose = useMutation(api.payments.choosePayInParts);
+  const [pick, setPick] = useState<"card" | "parts" | null>(null);
+  const [accepted, setAccepted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const ready = pick === "card" || (pick === "parts" && accepted);
+
+  async function go() {
+    setBusy(true);
+    setError("");
+    try {
+      await choose({ planId, key: accessKey, inParts: pick === "parts" });
+    } catch (e) {
+      setError(e instanceof ConvexError && typeof e.data === "string" ? e.data : t("common.genericError"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="momo-choice" role="group" aria-labelledby="momo-title">
+      <h2 id="momo-title">📱 {t("pay.momoTitle", { limit: m(momo.limitMinor) })}</h2>
+      <p>{t("pay.momoWhy", { amount: m(momo.dueMinor) })}</p>
+      <label className={pick === "card" ? "momo-option momo-option-on" : "momo-option"}>
+        <input type="radio" name="momo" checked={pick === "card"} onChange={() => setPick("card")} />
+        <strong>💳 {t("pay.momoCard")}</strong>
+        <span className="hint">{t("pay.momoCardHint", { amount: m(momo.dueMinor) })}</span>
+      </label>
+      <label className={pick === "parts" ? "momo-option momo-option-on" : "momo-option"}>
+        <input type="radio" name="momo" checked={pick === "parts"} onChange={() => setPick("parts")} />
+        <strong>📱 {t("pay.momoParts", { parts: String(momo.parts) })}</strong>
+        <span className="hint">{t("pay.momoPartsHint", { limit: m(momo.limitMinor) })}</span>
+      </label>
+      {pick === "parts" ? (
+        <label className="checkbox-row">
+          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+          <span>{t("pay.momoAccept")}</span>
+        </label>
+      ) : null}
+      {error ? <p className="auth-message" role="alert">{error}</p> : null}
+      <button type="button" className="button" disabled={!ready || busy} onClick={go}>{t("pay.momoContinue")}</button>
+    </div>
+  );
+}
+
+/** Back to the card or mobile money choice. */
+function ChangeHow({ planId, accessKey }: { planId: Id<"paymentPlans">; accessKey: string }) {
+  const t = useT();
+  const choose = useMutation(api.payments.choosePayInParts);
+  const [busy, setBusy] = useState(false);
+  return (
+    <button type="button" className="link-button" disabled={busy} onClick={async () => {
+      setBusy(true);
+      try {
+        await choose({ planId, key: accessKey, inParts: null });
+      } catch {
+        // The page shows the plan as it stands.
+      } finally {
+        setBusy(false);
+      }
+    }}>
+      {t("pay.momoChange")}
+    </button>
   );
 }
 

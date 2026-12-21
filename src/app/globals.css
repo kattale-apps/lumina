@@ -2583,6 +2583,18 @@ body:has(.product-sheet-backdrop) .care-float { display: none; }
 
 /* A payment provider's page (Pesapal) in a sheet over the payment page. */
 .pay-online { display: grid; gap: 8px; margin: 12px 0; }
+.momo-choice { display: grid; gap: 10px; margin: 12px 0; padding: 14px; border: 1px solid #1d5fa8; border-left-width: 6px; border-radius: 12px; background: #eef4fb; }
+.momo-choice h2 { margin: 0; font-size: 1.05rem; color: #1d5fa8; }
+.momo-choice p { margin: 0; }
+.momo-option { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: start; padding: 12px; border: 2px solid #c9d7e8; border-radius: 10px; background: #fff; cursor: pointer; }
+.momo-option input { margin-top: 3px; }
+.momo-option strong { display: block; }
+.momo-option .hint { grid-column: 2; margin: 0; }
+.momo-option-on { border-color: #176b4b; background: #f0f8f4; }
+.momo-choice .checkbox-row { margin: 0; }
+.momo-choice .button { justify-self: start; }
+.momo-chosen { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; margin: 8px 0 0; }
+.momo-note { margin: 8px 0; padding: 10px 12px; border-left: 4px solid #1d5fa8; border-radius: 8px; background: #eef4fb; }
 .pay-online .button { justify-self: start; }
 .pay-sheet-backdrop { position: fixed; inset: 0; z-index: 130; display: flex; align-items: flex-end; justify-content: center; background: rgba(16, 37, 31, 0.45); }
 .pay-sheet {

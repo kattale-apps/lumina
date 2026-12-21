@@ -27,6 +27,7 @@ import { pesapalEnv, pesapalReady } from "./lib/pesapal";
 import { MAX_FIRST_PAYMENT_DAYS, checkPlanShape, maxInstalments, minDeposit, planTotal, scheduleState, ugandaToday } from "./lib/planSchedule";
 import { currentStandardTerms, planChargePercent } from "./lib/planTerms";
 import { SAVE_IN_APP, isSaveInApp, savingsBalance } from "./lib/savings";
+import { momoLimitMinor, momoParts, partAmount } from "./lib/momoLimit";
 import { starterTerms } from "./lib/starterTerms";
 import { ORDER_ARGS, createShopOrder, openShopCompany } from "./shop";
 
@@ -320,8 +321,10 @@ export async function openPayment(ctx: MutationCtx, plan: Doc<"paymentPlans">) {
   if (pending) return pending;
   const application = plan.applicationFeeMinor !== undefined;
   const onPlan = application && plan.status === "approved" && plan.schedule !== undefined;
-  const owed = onPlan ? planState(plan, ledger, Date.now())!.payNextMinor : plan.amountMinor - paidSoFar(ledger);
-  if (owed <= 0) return null;
+  const due = onPlan ? planState(plan, ledger, Date.now())!.payNextMinor : plan.amountMinor - paidSoFar(ledger);
+  if (due <= 0) return null;
+  // Mobile money in parts: at most the limit in one payment.
+  const owed = partAmount(due, momoLimitMinor(plan.currency), plan.payInParts === true);
   const id = await ctx.db.insert("paymentLedger", {
     tenantId: plan.tenantId,
     planId: plan._id,
@@ -383,15 +386,24 @@ export const planStatus = query({
     const onPlan = plan.status === "approved" ? planState(plan, ledger, Date.now()) : null;
     const saving = isSaveInApp(plan);
     // Save in app: top-ups start from the wallet, never from here.
-    const owed = saving ? 0 : onPlan ? onPlan.payNextMinor : Math.max(0, plan.amountMinor - paidSoFar(ledger));
+    const due = saving ? 0 : onPlan ? onPlan.payNextMinor : Math.max(0, plan.amountMinor - paidSoFar(ledger));
+    const payOnline = (plan.payVia ?? plan.connector) === "pesapal" && (plan.status === "awaiting_payment" || onPlan !== null) && due > 0;
+    // Mobile money takes at most UGX 5,000,000 in one payment: above that the buyer chooses card
+    // (one payment) or mobile money in parts.
+    const limit = momoLimitMinor(plan.currency);
+    const overLimit = payOnline && limit !== null && due > limit;
+    const owed = partAmount(due, limit, overLimit && plan.payInParts === true);
     return {
       savings: saving ? savingsBalance(ledger, plan.status === "paid" ? plan.amountMinor : 0) : null,
       // Checkout with Kattale: the Academy contribution (part of amountMinor).
       contributionMinor: plan.contributionMinor ?? 0,
       // A gateway with its own payment page (Pesapal): the "Pay now" button, and its own service
       // fee, which it adds on that page (not part of the bill): the rate and the likely amount.
-      payOnline: (plan.payVia ?? plan.connector) === "pesapal" && (plan.status === "awaiting_payment" || onPlan !== null) && owed > 0,
+      payOnline,
       payNowMinor: owed,
+      // Above the mobile money limit: the limit, what is due in all, how many parts it takes, and
+      // the buyer's choice (null: not chosen yet; Pay now waits for it).
+      momo: overLimit ? { limitMinor: limit, dueMinor: due, parts: momoParts(due, limit), inParts: plan.payInParts ?? null } : null,
       // An approved application's plan: its total, what is paid toward it, and the next payment.
       onPlan: onPlan ? { totalMinor: onPlan.totalMinor, paidMinor: onPlan.paidMinor, remainingMinor: onPlan.remainingMinor, next: onPlan.next, missedCount: onPlan.missedCount } : null,
       providerName: connectorInfo(plan.payVia ?? plan.connector)?.name ?? "",
@@ -416,11 +428,38 @@ export const planStatus = query({
       termsVersion: plan.termsVersion,
       decision: plan.decision ? plan.decision.outcome : null,
       payments: ledger
-        .filter((row) => row.kind === "payment" || row.kind === "refund")
+        .filter((row) => (row.kind === "payment" || row.kind === "refund") && row.note !== CHANGED_HOW)
         .map((row) => ({ reference: row.reference, kind: row.kind, amountMinor: row.amountMinor, status: row.status, at: row.settledAt ?? row.createdAt })),
       canTest: plan.connector === "test" && plan.mode === "sandbox" && plan.status === "awaiting_payment",
       whatsappNumber: settings?.supportWhatsappNumber ?? settings?.whatsappNumber ?? null
     };
+  }
+});
+
+/**
+ * Above the mobile money limit: the buyer pays by mobile money in parts (true) or by card in one
+ * payment (false). A payment opened for the other amount and not paid yet is closed, so the next
+ * "Pay now" asks for the right amount (money that still arrives on its page is recorded).
+ */
+/** The note on a payment closed because the buyer changed how to pay: not a failed try. */
+export const CHANGED_HOW = "Changed how to pay";
+
+export const choosePayInParts = mutation({
+  // null: back to choosing.
+  args: { planId: v.id("paymentPlans"), key: v.string(), inParts: v.union(v.boolean(), v.null()) },
+  handler: async (ctx, args) => {
+    const plan = await planForCustomer(ctx, args.planId, args.key);
+    if ((plan.payVia ?? plan.connector) !== "pesapal") throw new ConvexError("This plan is not paid through Pesapal.");
+    const onPlan = plan.status === "approved" && plan.applicationFeeMinor !== undefined && plan.schedule !== undefined;
+    if (plan.status !== "awaiting_payment" && !onPlan) throw new ConvexError("This plan is not waiting for a payment.");
+    const inParts = args.inParts ?? undefined;
+    if (plan.payInParts === inParts) return { ok: true };
+    const now = Date.now();
+    await ctx.db.patch(plan._id, { payInParts: inParts, updatedAt: now });
+    const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
+    const pending = ledger.find((row) => row.kind === "payment" && row.status === "pending");
+    if (pending) await ctx.db.patch(pending._id, { status: "failed", note: CHANGED_HOW, settledAt: now });
+    return { ok: true };
   }
 });
 

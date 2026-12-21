@@ -21,7 +21,7 @@ import type { Id } from "./_generated/dataModel";
 import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { currencyExponent } from "./lib/money";
 import { ipnIdName, majorAmount, pesapalEnv, pesapalReady, registerIpnUrl, submitOrder, transactionStatus, type PesapalMode } from "./lib/pesapal";
-import { openPayment, planForCustomer, recordReversal, settleIfPaid } from "./payments";
+import { CHANGED_HOW, openPayment, planForCustomer, recordReversal, settleIfPaid } from "./payments";
 
 const MAX_TRIES_PER_PLAN = 10;
 const TRACKING_ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -45,7 +45,7 @@ export const preparePayment = internalMutation({
     const saving = plan.connector === "solar_switch_wallet";
     if (saving && !pending) throw new ConvexError("Choose how much to save first, in your wallet.");
     // Failed tries only: a plan paid in many instalments makes many payments.
-    if (!saving && !pending && ledger.filter((row) => row.kind === "payment" && row.status === "failed").length >= MAX_TRIES_PER_PLAN) {
+    if (!saving && !pending && ledger.filter((row) => row.kind === "payment" && row.status === "failed" && row.note !== CHANGED_HOW).length >= MAX_TRIES_PER_PLAN) {
       throw new ConvexError("Too many tries at paying this order. Please contact us on WhatsApp.");
     }
     const payment = await openPayment(ctx, plan);
@@ -64,7 +64,8 @@ export const preparePayment = internalMutation({
         customerPhone: order?.customerPhone ?? "",
         application: plan.applicationFeeMinor !== undefined,
         instalment: payment.purpose === "instalment",
-        saving: payment.purpose === "saving"
+        saving: payment.purpose === "saving",
+        part: plan.payInParts === true
       }
     };
   }
@@ -101,7 +102,9 @@ export const openPage = action({
             ? `Solar Switch payment plan, order ${prepared.number}`
             : prepared.application
               ? `Solar Switch application fee, order ${prepared.number}`
-              : `Solar Switch order ${prepared.number}`,
+              : prepared.part
+                ? `Solar Switch order ${prepared.number}, part payment`
+                : `Solar Switch order ${prepared.number}`,
           customerName: prepared.customerName,
           customerPhone: prepared.customerPhone
         },
