@@ -1,0 +1,16 @@
+{
+	"appId": "com.solarswitch.app.dev",
+	"appName": "Solar Switch DEV",
+	"webDir": "capacitor-www",
+	"server": {
+		"url": "https://lumina-git-dev-kattale-apps.vercel.app/",
+		"cleartext": false,
+		"allowNavigation": []
+	},
+	"backgroundColor": "#ffffff",
+	"android": {
+		"allowMixedContent": false,
+		"webContentsDebuggingEnabled": true,
+		"adjustMarginsForEdgeToEdge": "auto"
+	}
+}

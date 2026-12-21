@@ -96,6 +96,9 @@ final class AppUpdater {
 
     static Latest fetchLatest(Context context) throws Exception {
         String site = site(context);
+        // The dev test app (com.solarswitch.app.dev) is installed by hand; the website's download
+        // is the real app, so it is never offered as an update.
+        if (context.getPackageName().endsWith(".dev")) return new Latest(0, "", site + "/download/Solar-Switch-latest.apk");
         HttpURLConnection connection = (HttpURLConnection) new URL(site + "/app-version.json?t=" + System.currentTimeMillis()).openConnection();
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(10000);
