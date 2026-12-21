@@ -2608,3 +2608,11 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
 .plan-calendar-due { background: #fff4d6; }
 .plan-calendar-missed { background: #fde2e1; }
 .plan-calendar-upcoming { background: #eef2f7; }
+
+/* Save in app: progress toward today's price, and the save / withdraw rows. */
+.save-progress { height: 12px; border-radius: 999px; background: var(--line, #e1e9e4); overflow: hidden; margin: 8px 0 12px; }
+.save-progress span { display: block; height: 100%; background: #1e7a46; border-radius: 999px; transition: width 0.3s ease; }
+.save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.save-row label { flex-basis: 100%; margin: 0; }
+.save-row input { flex: 1 1 160px; min-width: 0; }
+.save-row .hint { flex-basis: 100%; }

@@ -26,6 +26,8 @@ export type PaymentChoice = {
   problem: string | null;
   // An application (instalments, pay as you use, save up for it): payMinor is only its fee.
   applicationFee: boolean;
+  // Save in app: nothing is paid at checkout; the buyer saves from their wallet.
+  saveInApp: boolean;
   // An application: the plan the buyer proposes, the standard terms version they accepted, and
   // the reminders they allow.
   proposal?: PlanShape;
@@ -123,12 +125,15 @@ export function CheckoutPayment({
       accepted: accepted && (!applying || standardAccepted),
       answers: option.questions.map((q) => ({ key: q.key, value: answers[q.key] ?? "" })),
       kind: option.kind,
-      payMinor: option.application && option.applicationFee
+      payMinor: option.saveInApp
+        ? 0
+        : option.application && option.applicationFee
         ? applicationFeeFor(totalMinor, option.applicationFee)
         : totalMinor + feeOn(totalMinor, option) + (option.contribution && !contributionProblem ? (contribution ?? 0) : 0),
       contributionMinor: option.contribution ? contribution : undefined,
       problem: contributionProblem ?? planProblem,
       applicationFee: option.application,
+      saveInApp: option.saveInApp,
       proposal: applying && planCheck?.ok ? planCheck.plan : undefined,
       standardTermsVersion: applying ? standard!.version : undefined,
       reminderConsent: applying ? consent : undefined
@@ -202,7 +207,8 @@ export function CheckoutPayment({
                         : t("pay.applicationFeeSoon")}
                     </span>
                   ) : null}
-                  {!o.comingSoon && !o.application && fee > 0 ? <span>{t("pay.fee", { amount: money(fee) })} · {t("pay.youPay", { amount: money(totalMinor + fee) })}</span> : null}
+                  {o.saveInApp ? <span className="pay-appfee">{t("save.noFee")}</span> : null}
+                  {!o.comingSoon && !o.application && !o.saveInApp && fee > 0 ? <span>{t("pay.fee", { amount: money(fee) })} · {t("pay.youPay", { amount: money(totalMinor + fee) })}</span> : null}
                   {o.comingSoon ? <span className="pay-soon">{t("pay.comingSoon")}</span> : o.sandbox ? <span className="pill pill-warn">{t("pay.sandbox")}</span> : null}
                   {blocked && !o.comingSoon ? <span className="muted">{t(blocked)}</span> : null}
                 </span>
@@ -214,7 +220,25 @@ export function CheckoutPayment({
 
       {option ? (
         <div className="pay-details">
-          {LONG_TERM.has(option.category) ? <p className="hint">{t("pay.longTermNote")}</p> : null}
+          {LONG_TERM.has(option.category) && !option.saveInApp && !option.application ? <p className="hint">{t("pay.longTermNote")}</p> : null}
+          {option.saveInApp ? (
+            <div className="kattale">
+              <p className="pay-subhead">{t("save.title")}</p>
+              <div className="kattale-helper" role="note">
+                <span aria-hidden="true">🐖</span>
+                <div>
+                  <p>{t("save.how")}</p>
+                  <ul>
+                    <li>{t("save.ruleNoFee")}</li>
+                    <li>{t("save.rulePrice")}</li>
+                    <li>{t("save.ruleWithdraw")}</li>
+                    <li>{t("save.ruleStop")}</li>
+                  </ul>
+                </div>
+              </div>
+              <p className="hint">{t("kattale.providerFee", { provider: option.payThrough || "Pesapal" })}</p>
+            </div>
+          ) : null}
           {option.application && option.applicationFee ? (
             <ApplicationFee option={option} rule={option.applicationFee} totalMinor={totalMinor} money={money} />
           ) : null}

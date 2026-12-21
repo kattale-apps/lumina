@@ -146,7 +146,7 @@ describe("Application fee (instalments, pay as you use, save up for it)", () => 
     expect((await t.run((ctx) => ctx.db.get(started.planId)))!.status).toBe("awaiting_payment");
   });
 
-  test("Save in app has no application fee and stays Coming soon until the wallet is built", async () => {
+  test("Save in app has no application fee, and can be switched on (top-ups through Pesapal)", async () => {
     const { tenantId, asOwner } = await setup();
     const { optionId } = await asOwner.mutation(api.payments.saveOption, {
       tenantId, category: "wallet", connector: "solar_switch_wallet", mode: "sandbox", name: "Save in app", accountsOnly: true, terms: "T", questions: [], applicationFeePercent: 5, comingSoon: true
@@ -155,6 +155,7 @@ describe("Application fee (instalments, pay as you use, save up for it)", () => 
     const row = admin.options.find((o) => o._id === optionId)!;
     expect(row.comingSoon).toBe(true);
     expect(row.applicationFeePercent).toBeUndefined();
-    await expect(asOwner.mutation(api.payments.setOptionEnabled, { tenantId, optionId, enabled: true })).rejects.toThrow(/not connected yet/);
+    await asOwner.mutation(api.payments.setOptionEnabled, { tenantId, optionId, enabled: true });
+    expect((await asOwner.query(api.payments.adminOptions, { tenantId })).options.find((o) => o._id === optionId)!.enabled).toBe(true);
   });
 });

@@ -41,8 +41,11 @@ export const preparePayment = internalMutation({
     const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
     const pending = ledger.find((row) => row.kind === "payment" && row.status === "pending");
     if (pending?.providerUrl) return { reuse: pending.providerUrl, payment: null };
+    // Save in app: the top-up the buyer chose in their wallet (savings.startTopUp), never more.
+    const saving = plan.connector === "solar_switch_wallet";
+    if (saving && !pending) throw new ConvexError("Choose how much to save first, in your wallet.");
     // Failed tries only: a plan paid in many instalments makes many payments.
-    if (!pending && ledger.filter((row) => row.kind === "payment" && row.status === "failed").length >= MAX_TRIES_PER_PLAN) {
+    if (!saving && !pending && ledger.filter((row) => row.kind === "payment" && row.status === "failed").length >= MAX_TRIES_PER_PLAN) {
       throw new ConvexError("Too many tries at paying this order. Please contact us on WhatsApp.");
     }
     const payment = await openPayment(ctx, plan);
@@ -60,7 +63,8 @@ export const preparePayment = internalMutation({
         customerName: order?.customerName ?? "",
         customerPhone: order?.customerPhone ?? "",
         application: plan.applicationFeeMinor !== undefined,
-        instalment: payment.purpose === "instalment"
+        instalment: payment.purpose === "instalment",
+        saving: payment.purpose === "saving"
       }
     };
   }
@@ -91,7 +95,9 @@ export const openPage = action({
           reference: prepared.reference,
           currency: prepared.currency,
           amount: majorAmount(prepared.amountMinor, currencyExponent(prepared.currency)),
-          description: prepared.instalment
+          description: prepared.saving
+            ? `Solar Switch savings, order ${prepared.number}`
+            : prepared.instalment
             ? `Solar Switch payment plan, order ${prepared.number}`
             : prepared.application
               ? `Solar Switch application fee, order ${prepared.number}`

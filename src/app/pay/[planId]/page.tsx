@@ -51,7 +51,7 @@ function Status({ planId, accessKey }: { planId: Id<"paymentPlans">; accessKey: 
       <h1>{t("pay.title", { number: plan.number ?? "" })}</h1>
       {plan.sandbox ? <p className="pill pill-warn">{t("pay.sandbox")}</p> : null}
       <p className={plan.status === "paid" || plan.status === "approved" ? "form-success" : plan.status === "declined" || plan.status === "cancelled" ? "auth-message" : "stat-value"} role="status">
-        {t((plan.applicationFeeMinor !== null && plan.status === "awaiting_payment" ? "pay.status.awaiting_fee" : `pay.status.${plan.status}`) as MessageKey)}
+        {t((plan.savings ? `save.status.${plan.status}` : plan.applicationFeeMinor !== null && plan.status === "awaiting_payment" ? "pay.status.awaiting_fee" : `pay.status.${plan.status}`) as MessageKey)}
       </p>
       {plan.status === "awaiting_payment" && last?.status === "failed" ? <p className="auth-message">{t("pay.lastFailed")}</p> : null}
       <ul className="pay-summary">
@@ -64,6 +64,12 @@ function Status({ planId, accessKey }: { planId: Id<"paymentPlans">; accessKey: 
         {plan.kind !== "financier" ? <li>{t("pay.paidLine", { amount: m(plan.paidMinor) })}</li> : null}
       </ul>
       {plan.status === "paid" && plan.contributionMinor > 0 ? <p className="form-success">{t("kattale.thanks", { amount: m(plan.contributionMinor) })}</p> : null}
+      {plan.savings ? (
+        <>
+          <p className="form-success">{t("save.savedSoFar", { amount: m(Math.max(0, plan.savings.availableMinor)) })}</p>
+          <Link className="button" href="/wallet">{t("pay.toWallet")}</Link>
+        </>
+      ) : null}
       {plan.onPlan ? (
         <>
           <p>{t("pay.planProgress", { paid: m(plan.onPlan.paidMinor), total: m(plan.onPlan.totalMinor) })}</p>

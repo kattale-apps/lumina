@@ -1752,14 +1752,23 @@ export default defineSchema({
     note: v.optional(v.string()),
     // An application's payments: its fee, or a payment toward the approved plan (a reversal keeps
     // the purpose of the payment it reverses). Unset on other plans.
-    purpose: v.optional(v.union(v.literal("application_fee"), v.literal("instalment"))),
+    purpose: v.optional(v.union(
+      v.literal("application_fee"),
+      v.literal("instalment"),
+      // Save in app (convex/lib/savings.ts): a top-up, and a withdrawal (a refund row, pending
+      // until the super admin pays it out to payoutTo).
+      v.literal("saving"),
+      v.literal("withdrawal")
+    )),
+    payoutTo: v.optional(v.string()),
     createdAt: v.number(),
     settledAt: v.optional(v.number())
   })
     .index("by_plan_time", ["planId", "createdAt"])
     .index("by_tenant_time", ["tenantId", "createdAt"])
     .index("by_reference", ["reference"])
-    .index("by_tracking", ["trackingId"]),
+    .index("by_tracking", ["trackingId"])
+    .index("by_tenant_purpose", ["tenantId", "purpose", "createdAt"]),
 
   // The Solar Switch App Academy fund: every contribution made through Checkout with Kattale,
   // credited in full once its plan is paid. Append-only, never edited; credits are positive. A

@@ -407,7 +407,8 @@ function Shop() {
         if (started) {
           track("order", { label: `${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(total, data!.exponent, currency)}, with payment` });
           setCart({});
-          router.push(`/pay/${started.planId}?k=${encodeURIComponent(started.accessKey)}`);
+          // Save in app: the buyer saves from their wallet.
+          router.push(started.saveInApp ? "/wallet" : `/pay/${started.planId}?k=${encodeURIComponent(started.accessKey)}`);
         }
         return;
       }
@@ -683,7 +684,9 @@ function Shop() {
                 {busy
                   ? t("requests.sending")
                   : withPayment && payChoice
-                    ? payChoice.applicationFee
+                    ? payChoice.saveInApp
+                      ? t("save.start")
+                      : payChoice.applicationFee
                       ? t("pay.payApplicationFee", { amount: money(payChoice.payMinor, data.exponent, currency) })
                       : payChoice.kind === "financier"
                       ? t("pay.apply")
