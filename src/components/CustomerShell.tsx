@@ -14,6 +14,7 @@ const TABS: { href: string; label: MessageKey }[] = [
   { href: "/", label: "customer.tabHome" },
   { href: "/my-requests", label: "customer.tabRecommendations" },
   { href: "/my-orders", label: "customer.tabOrders" },
+  { href: "/wallet", label: "customer.tabWallet" },
   { href: "/estimate", label: "customer.tabPowerCheck" },
   { href: "/estimate/upgrade", label: "customer.tabUpgradeCheck" },
   { href: "/profile", label: "customer.tabProfile" }
@@ -65,6 +66,7 @@ function CustomerFrame({ children, signedIn }: { children: ReactNode; signedIn?:
               <Link key={tab.href} href={tab.href} className={path === tab.href ? "customer-tab customer-tab-on" : "customer-tab"} aria-current={path === tab.href ? "page" : undefined}>
                 {t(tab.label)}
                 {tab.href === "/my-requests" && inbox?.customer ? <span className="nav-count" aria-label={t("customer.newCount", { count: inbox.customer })}>{inbox.customer}</span> : null}
+                {tab.href === "/wallet" && inbox?.wallet ? <span className="nav-count" aria-label={t("wallet.dueCount", { count: inbox.wallet })}>{inbox.wallet}</span> : null}
               </Link>
             ))}
           </nav>

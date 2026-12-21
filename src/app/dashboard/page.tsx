@@ -22,6 +22,9 @@ const REQUEST_HANDLERS = [...SALES, "technician", "inventory_admin"];
 
 /** Live sales tools on the home page, by role (the same rules as the menu). */
 function salesModules(role: Role) {
+  const applications = { href: "/dashboard/applications", title: "Applications", text: "Payment-plan applications: give them to finance agents, approve or decline, and see payments due and missed", show: role === "super_admin" };
+  // Finance agents only review the applications given to them.
+  if (role === "finance_agent") return [{ ...applications, text: "Payment-plan applications given to you: review, approve with the plan, or decline", show: true }];
   const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager" && role !== "distributor" && role !== "reseller";
   const brand = role === "brand_manager";
   const supplier = brand || role === "distributor" || role === "reseller";
@@ -41,6 +44,7 @@ function salesModules(role: Role) {
     { href: "/dashboard/commissions", title: "Commissions", text: "What each agent has earned", show: SALES.includes(role ?? "") },
     { href: "/dashboard/referrals", title: "Referrals", text: role === "super_admin" ? "Sign-up links, the referral rate and commissions to pay" : "Your sign-up link, who joined and what you earned", show: role !== undefined },
     { href: "/dashboard/overview", title: "Overview", text: "Sales and pipeline at a glance", show: role === "super_admin" || role === "sales_manager" },
+    applications,
     { href: "/shop", title: "Shop", text: "The public storefront: every brand with prices, specs and warranties", show: true }
   ].filter((m) => m.show);
 }

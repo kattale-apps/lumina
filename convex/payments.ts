@@ -24,7 +24,12 @@ import {
 } from "./lib/paymentConnectors";
 import { MAX_CONTRIBUTION, MIN_CONTRIBUTION, QUICK_CONTRIBUTIONS, checkContribution, kattaleTakes, providerFeeEstimate } from "./lib/kattale";
 import { pesapalEnv, pesapalReady } from "./lib/pesapal";
+import { MAX_FIRST_PAYMENT_DAYS, checkPlanShape, maxInstalments, minDeposit, planTotal, scheduleState, ugandaToday } from "./lib/planSchedule";
+import { currentStandardTerms, planChargePercent } from "./lib/planTerms";
 import { ORDER_ARGS, createShopOrder, openShopCompany } from "./shop";
+
+const frequencyArg = v.union(v.literal("weekly"), v.literal("monthly"));
+export const planShapeArg = v.object({ depositMinor: v.number(), instalments: v.number(), frequency: frequencyArg, firstDueDate: v.string() });
 
 /**
  * Checkout payments (phase 1 of the checkout payment options plan).
@@ -117,6 +122,8 @@ function publicOption(option: Doc<"paymentOptions">) {
     minTotalMinor: option.minTotalMinor ?? null,
     maxTotalMinor: option.maxTotalMinor ?? null,
     minDepositPercent: option.minDepositPercent ?? null,
+    // An application: the longest plan the buyer may propose (null: the default).
+    maxMonths: option.maxMonths ?? null,
     accountsOnly: option.accountsOnly,
     termsVersion: option.termsVersion,
     terms: option.terms,
@@ -134,7 +141,7 @@ export const checkoutOptions = query({
   args: {},
   handler: async (ctx) => {
     const tenant = await openShopCompany(ctx);
-    if (!tenant) return { categories: [] };
+    if (!tenant) return { categories: [], standardTerms: null };
     const categories = [];
     let anyLive = false;
     for (const category of PAYMENT_CATEGORIES) {
@@ -151,7 +158,9 @@ export const checkoutOptions = query({
         .map(publicOption);
       if (options.length) categories.push({ category, options });
     }
-    return { categories: anyLive ? categories : [] };
+    // The standard terms every application is made under (reminders, missed payments, cancelling).
+    const standardTerms = anyLive && categories.some((c) => c.options.some((o) => o.application && !o.comingSoon)) ? await currentStandardTerms(ctx, tenant._id) : null;
+    return { categories: anyLive ? categories : [], standardTerms };
   }
 });
 
@@ -176,7 +185,13 @@ export const startCheckout = mutation({
     answers: v.array(v.object({ key: v.string(), value: v.string() })),
     // Checkout with Kattale only: the buyer's contribution to the Solar Switch App Academy, in
     // shillings (UGX has no minor units). Required there, refused anywhere else.
-    contributionMinor: v.optional(v.number())
+    contributionMinor: v.optional(v.number()),
+    // An application only (instalments, pay as you use, save up for it with an outside provider):
+    // the plan the buyer proposes, the version of the standard terms they accepted, and the
+    // reminders they allow (in the app always). Required there, refused anywhere else.
+    proposal: v.optional(planShapeArg),
+    standardTermsVersion: v.optional(v.number()),
+    reminderConsent: v.optional(v.object({ call: v.boolean(), sms: v.boolean(), email: v.boolean() }))
   },
   handler: async (ctx, args) => {
     if (args.website) return null;
@@ -187,6 +202,18 @@ export const startCheckout = mutation({
     }
     if (option.termsVersion !== args.termsVersion) {
       throw new ConvexError("The terms for this payment option have just changed. Please read and accept them again.");
+    }
+    const application = takesApplicationFee(option);
+    if (!application && (args.proposal || args.standardTermsVersion !== undefined || args.reminderConsent)) {
+      throw new ConvexError("A proposed payment plan is only taken with an application.");
+    }
+    const standard = application ? await currentStandardTerms(ctx, option.tenantId) : null;
+    if (application) {
+      if (!args.proposal) throw new ConvexError("Please propose your payment plan: the deposit, how many payments and how often.");
+      if (!args.reminderConsent) throw new ConvexError("Please choose how we may remind you about your payments.");
+      if (args.standardTermsVersion !== standard!.version) {
+        throw new ConvexError("The standard terms for payment plans have just changed. Please read and accept them again.");
+      }
     }
     if (args.answers.length > 40) throw new ConvexError("Too many answers.");
     const checked = checkAnswers(option.questions as Question[], Object.fromEntries(args.answers.map((a) => [a.key, a.value])));
@@ -212,8 +239,25 @@ export const startCheckout = mutation({
     const info = connectorInfo(option.connector)!;
     const now = Date.now();
     // An application: the buyer pays only the application fee now (through Pesapal); the order
-    // total is what the provider is asked to approve.
-    const application = takesApplicationFee(option);
+    // total, on the plan the buyer proposes, is what the provider is asked to approve.
+    let proposal: Doc<"paymentPlans">["proposal"];
+    if (application) {
+      const p = args.proposal!;
+      const checkedPlan = checkPlanShape(
+        p,
+        {
+          totalMinor: placed.totalMinor,
+          minDepositMinor: minDeposit(placed.totalMinor, option.minDepositPercent),
+          maxInstalments: maxInstalments(p.frequency, option.maxMonths),
+          maxAheadDays: MAX_FIRST_PAYMENT_DAYS
+        },
+        ugandaToday(now)
+      );
+      if (!checkedPlan.ok) throw new ConvexError(checkedPlan.message);
+      proposal = checkedPlan.plan;
+    }
+    // With the plan charge of the standard terms (instalments, pay as you use).
+    const proposedTotalMinor = proposal ? planTotal(placed.totalMinor, proposal.depositMinor, planChargePercent(standard!, option.category)) : undefined;
     const feeRule = applicationFeeOf(option);
     if (application && feeRule === null) throw new ConvexError("This payment option is not available any more. Please choose another.");
     const applicationFeeMinor = application ? applicationFeeFor(placed.totalMinor, feeRule!) : undefined;
@@ -239,6 +283,10 @@ export const startCheckout = mutation({
       termsText: option.terms,
       termsAcceptedAt: now,
       answers: checked.answers,
+      proposal,
+      proposedTotalMinor,
+      standardTerms: standard ? { ...standard, acceptedAt: now } : undefined,
+      reminderConsent: args.reminderConsent ? { ...args.reminderConsent, inApp: true } : undefined,
       accessKey: randomKey(24),
       createdAt: now,
       updatedAt: now
@@ -252,12 +300,18 @@ export const startCheckout = mutation({
   }
 });
 
-/** A pending payment of what is still owed, for a gateway to take (sandbox: the test page). */
+/**
+ * A pending payment of what is still owed, for a gateway to take (sandbox: the test page). An
+ * approved application: the payment due now on its plan (everything due by today, or else the
+ * next payment).
+ */
 export async function openPayment(ctx: MutationCtx, plan: Doc<"paymentPlans">) {
   const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
   const pending = ledger.find((row) => row.kind === "payment" && row.status === "pending");
   if (pending) return pending;
-  const owed = plan.amountMinor - paidSoFar(ledger);
+  const application = plan.applicationFeeMinor !== undefined;
+  const onPlan = application && plan.status === "approved" && plan.schedule !== undefined;
+  const owed = onPlan ? planState(plan, ledger, Date.now())!.payNextMinor : plan.amountMinor - paidSoFar(ledger);
   if (owed <= 0) return null;
   const id = await ctx.db.insert("paymentLedger", {
     tenantId: plan.tenantId,
@@ -270,6 +324,7 @@ export async function openPayment(ctx: MutationCtx, plan: Doc<"paymentPlans">) {
     connector: plan.payVia ?? plan.connector,
     mode: plan.mode,
     reference: `PAY-${randomKey(10)}`,
+    purpose: application ? (onPlan ? "instalment" : "application_fee") : undefined,
     createdAt: Date.now()
   });
   return await ctx.db.get(id);
@@ -283,6 +338,17 @@ export function paidSoFar(ledger: Doc<"paymentLedger">[]) {
     if (row.kind === "refund") paid -= row.amountMinor;
   }
   return paid;
+}
+
+/** What has been paid toward an approved application's plan (its fee not included). */
+export function paidOnPlan(ledger: Doc<"paymentLedger">[]) {
+  return paidSoFar(ledger.filter((row) => row.purpose === "instalment"));
+}
+
+/** Where each payment of an approved application stands today (null: no approved plan). */
+export function planState(plan: Doc<"paymentPlans">, ledger: Doc<"paymentLedger">[], now: number) {
+  if (!plan.schedule) return null;
+  return scheduleState(plan.schedule.items, paidOnPlan(ledger), ugandaToday(now), plan.standardTerms?.graceDays ?? 0);
 }
 
 export async function planForCustomer(ctx: QueryCtx, planId: Id<"paymentPlans">, key: string) {
@@ -304,13 +370,18 @@ export const planStatus = query({
       .withIndex("by_tenant", (q) => q.eq("tenantId", plan.tenantId))
       .unique();
     const option = await ctx.db.get(plan.optionId);
-    const owed = Math.max(0, plan.amountMinor - paidSoFar(ledger));
+    // An approved application: the next payment on its plan; otherwise what is still owed.
+    const onPlan = plan.status === "approved" ? planState(plan, ledger, Date.now()) : null;
+    const owed = onPlan ? onPlan.payNextMinor : Math.max(0, plan.amountMinor - paidSoFar(ledger));
     return {
       // Checkout with Kattale: the Academy contribution (part of amountMinor).
       contributionMinor: plan.contributionMinor ?? 0,
       // A gateway with its own payment page (Pesapal): the "Pay now" button, and its own service
       // fee, which it adds on that page (not part of the bill): the rate and the likely amount.
-      payOnline: (plan.payVia ?? plan.connector) === "pesapal" && plan.status === "awaiting_payment" && owed > 0,
+      payOnline: (plan.payVia ?? plan.connector) === "pesapal" && (plan.status === "awaiting_payment" || onPlan !== null) && owed > 0,
+      payNowMinor: owed,
+      // An approved application's plan: its total, what is paid toward it, and the next payment.
+      onPlan: onPlan ? { totalMinor: onPlan.totalMinor, paidMinor: onPlan.paidMinor, remainingMinor: onPlan.remainingMinor, next: onPlan.next, missedCount: onPlan.missedCount } : null,
       providerName: connectorInfo(plan.payVia ?? plan.connector)?.name ?? "",
       // An application: its non-refundable fee (the whole of amountMinor) and who decides on it.
       applicationFeeMinor: plan.applicationFeeMinor ?? null,
@@ -372,15 +443,22 @@ export const sandboxSettle = mutation({
 export async function settleIfPaid(ctx: MutationCtx, planId: Id<"paymentPlans">, reference: string) {
   const plan = (await ctx.db.get(planId))!;
   const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", planId)).collect();
-  if (paidSoFar(ledger) < plan.amountMinor) return false;
   const now = Date.now();
   if (plan.applicationFeeMinor !== undefined) {
-    // An application: the fee is paid, so the application goes to the provider for its decision.
-    // The order itself is not paid.
-    if (plan.status !== "awaiting_payment") return false;
-    await ctx.db.patch(planId, { status: "awaiting_decision", updatedAt: now });
+    if (plan.status === "awaiting_payment") {
+      // An application: the fee is paid, so the application goes to the provider for its
+      // decision. The order itself is not paid.
+      if (paidSoFar(ledger.filter((row) => row.purpose !== "instalment")) < plan.applicationFeeMinor) return false;
+      await ctx.db.patch(planId, { status: "awaiting_decision", updatedAt: now });
+      return true;
+    }
+    // An approved application: the order is paid once every payment on its plan is.
+    if (plan.status !== "approved" || !plan.schedule || paidOnPlan(ledger) < plan.schedule.totalMinor) return false;
+    await ctx.db.patch(planId, { status: "paid", updatedAt: now });
+    await ctx.db.patch(plan.orderId, { payment: { status: "paid", paidAt: now, paidBy: "payment plan", reference }, updatedAt: now });
     return true;
   }
+  if (paidSoFar(ledger) < plan.amountMinor) return false;
   await ctx.db.patch(planId, { status: "paid", updatedAt: now });
   await ctx.db.patch(plan.orderId, { payment: { status: "paid", paidAt: now, paidBy: "payment plan", reference }, updatedAt: now });
   await creditAcademy(ctx, plan, reference, now);
@@ -430,11 +508,20 @@ export async function recordReversal(ctx: MutationCtx, payment: Doc<"paymentLedg
     reference,
     providerReference: payment.providerReference,
     note,
+    purpose: payment.purpose,
     createdAt: now,
     settledAt: now
   });
   const plan = await ctx.db.get(payment.planId);
   if (plan?.applicationFeeMinor !== undefined) {
+    if (payment.purpose === "instalment") {
+      // A payment on an approved plan was reversed: a plan paid in full is open again.
+      if (plan.status === "paid") {
+        await ctx.db.patch(plan._id, { status: "approved", updatedAt: now });
+        await ctx.db.patch(plan.orderId, { payment: { status: "awaiting" }, updatedAt: now });
+      }
+      return true;
+    }
     // An application whose fee was reversed waits for the fee again before the provider decides.
     if (plan.status === "awaiting_decision") await ctx.db.patch(plan._id, { status: "awaiting_payment", updatedAt: now });
     return true;
@@ -835,6 +922,10 @@ export const decideApplication = mutation({
     const plan = await ctx.db.get(args.planId);
     if (!plan || plan.tenantId !== args.tenantId) throw new ConvexError("That payment plan no longer exists.");
     if (plan.status !== "awaiting_decision") throw new ConvexError("This plan is not waiting for a financier's decision.");
+    if (plan.applicationFeeMinor !== undefined && args.outcome === "approved") {
+      // An application is approved with its payment plan (convex/applications.ts).
+      throw new ConvexError("Approve an application on the Applications page, with its payment plan.");
+    }
     const note = args.note?.trim().slice(0, 1000) || undefined;
     const now = Date.now();
     await ctx.db.patch(plan._id, {

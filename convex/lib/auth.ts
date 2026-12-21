@@ -11,7 +11,8 @@ export const APP_ROLES = [
   "inventory_admin",
   "sales_manager",
   "technician",
-  "sales_agent"
+  "sales_agent",
+  "finance_agent"
 ] as const;
 
 export type AppRole = (typeof APP_ROLES)[number];

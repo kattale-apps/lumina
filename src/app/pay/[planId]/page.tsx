@@ -64,13 +64,21 @@ function Status({ planId, accessKey }: { planId: Id<"paymentPlans">; accessKey: 
         {plan.kind !== "financier" ? <li>{t("pay.paidLine", { amount: m(plan.paidMinor) })}</li> : null}
       </ul>
       {plan.status === "paid" && plan.contributionMinor > 0 ? <p className="form-success">{t("kattale.thanks", { amount: m(plan.contributionMinor) })}</p> : null}
+      {plan.onPlan ? (
+        <>
+          <p>{t("pay.planProgress", { paid: m(plan.onPlan.paidMinor), total: m(plan.onPlan.totalMinor) })}</p>
+          {plan.onPlan.next ? <p>{t("pay.planNext", { amount: m(plan.onPlan.next.amountMinor), date: plan.onPlan.next.dueDate })}</p> : null}
+          {plan.onPlan.missedCount > 0 ? <p className="auth-message">{t("pay.planMissed", { count: plan.onPlan.missedCount })}</p> : null}
+          <Link className="button button-secondary" href="/wallet">{t("pay.toWallet")}</Link>
+        </>
+      ) : null}
 
       {plan.payOnline ? (
         <PayOnline
           planId={planId}
           accessKey={accessKey}
           provider={plan.providerName}
-          owed={m(Math.max(0, plan.amountMinor - plan.paidMinor))}
+          owed={m(plan.payNowMinor)}
           feeEstimate={plan.providerFeeEstimateMinor !== null ? m(plan.providerFeeEstimateMinor) : null}
           feePercent={plan.providerFeePercent}
         />

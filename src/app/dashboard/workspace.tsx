@@ -25,7 +25,8 @@ export const ROLE_LABELS: Record<string, string> = {
   inventory_admin: "Inventory & pricing administrator",
   sales_manager: "Sales manager",
   technician: "Technician",
-  sales_agent: "Sales agent"
+  sales_agent: "Sales agent",
+  finance_agent: "Finance agent (payment-plan applications)"
 };
 
 export type Role =
@@ -36,7 +37,8 @@ export type Role =
   | "inventory_admin"
   | "sales_manager"
   | "technician"
-  | "sales_agent";
+  | "sales_agent"
+  | "finance_agent";
 
 export const ROLE_OPTIONS = Object.keys(ROLE_LABELS) as Role[];
 
@@ -125,8 +127,10 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     };
   }, [menuOpen]);
   // Inventory administrators, brand managers and distributors do not work with the company's customer records.
-  const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager" && role !== "distributor" && role !== "reseller";
+  const crm = role !== undefined && role !== "inventory_admin" && role !== "brand_manager" && role !== "distributor" && role !== "reseller" && role !== "finance_agent";
   const supplier = role === "brand_manager" || role === "distributor" || role === "reseller";
+  // Finance agents only review the payment-plan applications given to them.
+  const financeOnly = role === "finance_agent";
   const viewer = useQuery(api.users.viewerContext, role ? {} : "skip");
   const canEditCatalogue = viewer?.state === "active" ? Boolean(viewer.companies[0]?.canEditCatalogue) : false;
   const sales = role === "super_admin" || role === "brand_manager" || role === "sales_manager" || role === "sales_agent";
@@ -141,6 +145,7 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     // The super admin sees every order; anyone can be given items of an order to handle.
     { group: "Sales", href: "/dashboard/orders", label: role === "super_admin" ? "Orders" : "My order items", show: role !== undefined },
     { group: "Sales", href: "/dashboard/payments", label: "Payments", show: role === "super_admin" },
+    { group: "Sales", href: "/dashboard/applications", label: "Applications", show: role === "super_admin" || role === "finance_agent" },
     { group: "Sales", href: "/dashboard/issues", label: "Product problems", show: sales || role === "technician" },
     { group: "Sales", href: "/dashboard/invoices", label: "Invoices & receipts", show: role === "super_admin" || role === "sales_manager" || role === "sales_agent" },
     { group: "Sales", href: "/dashboard/record-book", label: "Sales record book", show: true },
@@ -170,7 +175,8 @@ export function WorkspaceHeader({ role }: { role?: string }) {
     { group: "Team", href: "/dashboard/translations", label: "Translations", show: role === "super_admin" },
     { group: "Team", href: "/dashboard/settings", label: "Settings", show: role === "super_admin" }
   ];
-  const visible = links.filter((link) => link.show);
+  const FINANCE_LINKS = ["/dashboard", "/dashboard/applications", "/dashboard/academy"];
+  const visible = links.filter((link) => link.show && (!financeOnly || FINANCE_LINKS.includes(link.href)));
   const groups = [...new Set(visible.map((link) => link.group))];
   const totalUnread = Object.values(unread).reduce((a, b) => a + b, 0);
   // The page you are on, including pages under it (a request opened from Quote requests).

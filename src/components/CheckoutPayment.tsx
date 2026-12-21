@@ -6,6 +6,8 @@ import type { api } from "../../convex/_generated/api";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { parseContribution, providerFeeEstimate } from "../../convex/lib/kattale";
 import { PAYMENT_CATEGORIES, applicationFeeFor, type ApplicationFeeRule } from "../../convex/lib/paymentConnectors";
+import { MAX_FIRST_PAYMENT_DAYS, addDays, buildSchedule, checkPlanShape, maxInstalments, minDeposit, planTotal, ugandaToday, type Frequency, type PlanShape } from "../../convex/lib/planSchedule";
+import { planChargePercent } from "../../convex/lib/planTerms";
 
 type Checkout = FunctionReturnType<typeof api.payments.checkoutOptions>;
 type Category = Checkout["categories"][number];
@@ -24,6 +26,11 @@ export type PaymentChoice = {
   problem: string | null;
   // An application (instalments, pay as you use, save up for it): payMinor is only its fee.
   applicationFee: boolean;
+  // An application: the plan the buyer proposes, the standard terms version they accepted, and
+  // the reminders they allow.
+  proposal?: PlanShape;
+  standardTermsVersion?: number;
+  reminderConsent?: { call: boolean; sms: boolean; email: boolean };
 };
 
 /** The fee on an order: a % (rounded up) plus a fixed amount, as the server works it out. */
@@ -60,6 +67,10 @@ export function CheckoutPayment({
   const [accepted, setAccepted] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [contributionText, setContributionText] = useState("");
+  // An application: the buyer's proposed plan, the standard terms, the reminders allowed.
+  const [plan, setPlan] = useState<PlanDraft>(EMPTY_PLAN);
+  const [standardAccepted, setStandardAccepted] = useState(false);
+  const [consent, setConsent] = useState({ call: true, sms: true, email: true });
 
   const options = useMemo(() => checkout.categories.find((c) => c.category === category)?.options ?? [], [checkout, category]);
   const option = options.find((o) => o.id === optionId) ?? null;
@@ -73,6 +84,19 @@ export function CheckoutPayment({
       : contribution > rules.max
         ? t("kattale.tooLarge", { max: money(rules.max) })
         : null;
+  // An application: the proposal, checked as the server will check it.
+  const standard = checkout.standardTerms;
+  const applying = Boolean(option?.application && standard);
+  const today = ugandaToday(Date.now());
+  const shape = { depositMinor: parseWhole(plan.deposit), instalments: parseWhole(plan.count), frequency: plan.frequency, firstDueDate: plan.first };
+  const planCheck = option && applying
+    ? checkPlanShape(
+        shape,
+        { totalMinor, minDepositMinor: minDeposit(totalMinor, option.minDepositPercent), maxInstalments: maxInstalments(plan.frequency, option.maxMonths), maxAheadDays: MAX_FIRST_PAYMENT_DAYS },
+        today
+      )
+    : null;
+  const planProblem = planCheck && !planCheck.ok ? planCheck.message : null;
   const blockedReason = (o: Option): MessageKey | null => {
     if (o.comingSoon) return "pay.comingSoon";
     if (o.accountsOnly && !signedIn) return "pay.signInFirst";
@@ -96,23 +120,29 @@ export function CheckoutPayment({
     onChange({
       optionId: option.id,
       termsVersion: option.termsVersion,
-      accepted,
+      accepted: accepted && (!applying || standardAccepted),
       answers: option.questions.map((q) => ({ key: q.key, value: answers[q.key] ?? "" })),
       kind: option.kind,
       payMinor: option.application && option.applicationFee
         ? applicationFeeFor(totalMinor, option.applicationFee)
         : totalMinor + feeOn(totalMinor, option) + (option.contribution && !contributionProblem ? (contribution ?? 0) : 0),
       contributionMinor: option.contribution ? contribution : undefined,
-      problem: contributionProblem,
-      applicationFee: option.application
+      problem: contributionProblem ?? planProblem,
+      applicationFee: option.application,
+      proposal: applying && planCheck?.ok ? planCheck.plan : undefined,
+      standardTermsVersion: applying ? standard!.version : undefined,
+      reminderConsent: applying ? consent : undefined
     });
-  }, [option, accepted, answers, totalMinor, onChange, contribution, contributionProblem]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [option, accepted, answers, totalMinor, onChange, contribution, contributionProblem, planProblem, standardAccepted, consent, plan, applying]);
 
   function choose(id: string) {
     setOptionId(id);
     setAccepted(false);
     setAnswers({});
     setContributionText("");
+    setPlan(EMPTY_PLAN);
+    setStandardAccepted(false);
   }
 
   return (
@@ -188,6 +218,18 @@ export function CheckoutPayment({
           {option.application && option.applicationFee ? (
             <ApplicationFee option={option} rule={option.applicationFee} totalMinor={totalMinor} money={money} />
           ) : null}
+          {applying && standard ? (
+            <PlanProposal
+              option={option}
+              draft={plan}
+              onDraft={setPlan}
+              problem={planProblem}
+              chargePercent={planChargePercent(standard, option.category)}
+              totalMinor={totalMinor}
+              today={today}
+              money={money}
+            />
+          ) : null}
           {rules ? (
             <KattaleContribution
               option={option}
@@ -249,9 +291,115 @@ export function CheckoutPayment({
             <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             <span>{t("pay.acceptTerms")}</span>
           </label>
+          {applying && standard ? (
+            <>
+              <p className="pay-subhead">{t("plan.standardTerms", { version: standard.version })}</p>
+              <ul className="hint">
+                <li>{t("plan.chargeLine", { percent: String(planChargePercent(standard, option.category)) })}</li>
+                <li>{t("plan.graceLine", { days: standard.graceDays, fee: money(standard.lateFeeMinor) })}</li>
+                <li>{t("plan.cancelLine", { percent: String(standard.cancellationFeePercent), fixed: money(standard.cancellationFeeFixedMinor) })}</li>
+              </ul>
+              <div className="pay-terms" tabIndex={0}>{standard.text}</div>
+              <p className="pay-subhead">{t("plan.remindersTitle")}</p>
+              <p className="hint">{t("plan.remindersHint")}</p>
+              {(["call", "sms", "email"] as const).map((channel) => (
+                <label key={channel} className="checkbox-row">
+                  <input type="checkbox" checked={consent[channel]} onChange={(e) => setConsent({ ...consent, [channel]: e.target.checked })} />
+                  <span>{t(`plan.remind.${channel}` as MessageKey)}</span>
+                </label>
+              ))}
+              <label className="checkbox-row">
+                <input type="checkbox" checked disabled />
+                <span>{t("plan.remind.inApp")}</span>
+              </label>
+              <label className="checkbox-row">
+                <input type="checkbox" checked={standardAccepted} onChange={(e) => setStandardAccepted(e.target.checked)} />
+                <span>{t("plan.acceptStandard")}</span>
+              </label>
+            </>
+          ) : null}
         </div>
       ) : null}
     </fieldset>
+  );
+}
+
+type PlanDraft = { deposit: string; count: string; frequency: Frequency; first: string };
+const EMPTY_PLAN: PlanDraft = { deposit: "", count: "", frequency: "monthly", first: "" };
+
+/** A whole amount typed with or without thousands separators (NaN when it is not one). */
+function parseWhole(text: string) {
+  const clean = text.replace(/[,\s]/g, "");
+  return /^\d+$/.test(clean) ? Number(clean) : Number.NaN;
+}
+
+/**
+ * An application: the plan the buyer proposes (deposit, how many payments, how often, from
+ * when), within the option's limits, and what it comes to with the standard plan charge. The
+ * finance agent may change it when approving.
+ */
+function PlanProposal({ option, draft, onDraft, problem, chargePercent, totalMinor, today, money }: {
+  option: Option;
+  draft: PlanDraft;
+  onDraft: (draft: PlanDraft) => void;
+  problem: string | null;
+  chargePercent: number;
+  totalMinor: number;
+  today: string;
+  money: (minor: number) => string;
+}) {
+  const t = useT();
+  const smallest = minDeposit(totalMinor, option.minDepositPercent);
+  const most = maxInstalments(draft.frequency, option.maxMonths);
+  const deposit = parseWhole(draft.deposit);
+  const count = parseWhole(draft.count);
+  const touched = draft.deposit !== "" && draft.count !== "" && draft.first !== "";
+  const ready = touched && !problem;
+  const planTotalMinor = ready ? planTotal(totalMinor, deposit, chargePercent) : null;
+  const items = ready ? buildSchedule({ depositMinor: deposit, instalments: count, frequency: draft.frequency, firstDueDate: draft.first, totalMinor: planTotalMinor!, startDate: today }) : [];
+  const each = items.find((i) => i.kind === "instalment")?.amountMinor ?? 0;
+  return (
+    <div className="kattale">
+      <p className="pay-subhead">{t("plan.proposeTitle")}</p>
+      <p className="hint">{t("plan.proposeHint")}</p>
+      <div className="form-grid-2">
+        <div>
+          <label htmlFor="pp-dep">{t("plan.deposit")} *</label>
+          <input id="pp-dep" inputMode="numeric" value={draft.deposit} placeholder={smallest.toLocaleString("en-US")} onChange={(e) => onDraft({ ...draft, deposit: e.target.value })} />
+          {smallest > 0 ? <span className="hint">{t("plan.minDeposit", { amount: money(smallest) })}</span> : null}
+        </div>
+        <div>
+          <label htmlFor="pp-freq">{t("plan.howOften")} *</label>
+          <select id="pp-freq" value={draft.frequency} onChange={(e) => onDraft({ ...draft, frequency: e.target.value as Frequency })}>
+            <option value="monthly">{t("plan.monthly")}</option>
+            <option value="weekly">{t("plan.weekly")}</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="pp-n">{t("plan.count")} *</label>
+          <input id="pp-n" inputMode="numeric" value={draft.count} onChange={(e) => onDraft({ ...draft, count: e.target.value })} />
+          <span className="hint">{t("plan.maxCount", { count: most })}</span>
+        </div>
+        <div>
+          <label htmlFor="pp-first">{t("plan.firstPayment")} *</label>
+          <input id="pp-first" type="date" min={addDays(today, 1)} max={addDays(today, MAX_FIRST_PAYMENT_DAYS)} value={draft.first} onChange={(e) => onDraft({ ...draft, first: e.target.value })} />
+        </div>
+      </div>
+      {touched && problem ? <p className="auth-message" role="alert">{problem}</p> : null}
+      {planTotalMinor !== null ? (
+        <dl className="kattale-bill">
+          <dt>{t("kattale.order")}</dt>
+          <dd>{money(totalMinor)}</dd>
+          <dt>{t("plan.charge", { percent: String(chargePercent) })}</dt>
+          <dd>{money(planTotalMinor - totalMinor)}</dd>
+          <dt className="kattale-total">{t("plan.total")}</dt>
+          <dd className="kattale-total">{money(planTotalMinor)}</dd>
+          <dt>{t("plan.summaryLabel")}</dt>
+          <dd>{t(draft.frequency === "weekly" ? "plan.summaryWeekly" : "plan.summaryMonthly", { deposit: money(deposit), count, each: money(each) })}</dd>
+        </dl>
+      ) : null}
+      <p className="hint">{t("plan.agentMayChange")}</p>
+    </div>
   );
 }
 
