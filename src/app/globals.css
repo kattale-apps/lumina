@@ -2709,3 +2709,15 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
   .pay-opt-actions { width: 100%; justify-content: space-between; }
   .pay-switch-wrap { justify-items: start; }
 }
+
+/* Checkout: each payment button in its own colour and number (src/lib/paymentCategoryColors.ts). */
+.pay-category { display: flex; align-items: center; gap: 12px; border-left: 6px solid var(--cat, var(--line)); }
+.pay-category-text { display: grid; gap: 2px; min-width: 0; }
+.pay-category strong { color: var(--cat, var(--ink)); }
+.pay-category .pay-category-num { flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--cat, var(--green)); color: #fff; font-size: 15px; font-weight: 800; }
+.pay-category-on { border: 2px solid var(--cat, var(--green)); border-left-width: 6px; background: var(--cat-tint, #f3f8f5); padding: 13px 15px 13px 16px; box-shadow: 0 2px 10px rgba(16, 37, 31, .10); }
+.pay-category-soon { border-left-style: solid; }
+.pay-category-soon strong { color: var(--muted); }
+.pay-category-soon .pay-category-num { background: #a9b3af; }
+.pay-appfee { color: var(--ink); font-weight: 700; }
+.pay-appfee-how { color: var(--muted); font-size: 0.9rem; }

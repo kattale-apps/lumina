@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useState } from "react";
+import { CATEGORY_COLORS, categoryStyle } from "@/lib/paymentCategoryColors";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../convex/_generated/api";
@@ -17,18 +18,14 @@ export type PlanRow = FunctionReturnType<typeof api.payments.adminPlans>[number]
  * category is recognisable at a glance (the list, the overview tiles, the option page).
  */
 export const CATEGORY_LOOK: Record<Category, { n: number; color: string; tint: string; about: string }> = {
-  full: { n: 1, color: "#176b4b", tint: "#eef7f2", about: "The buyer pays the whole order in one payment." },
-  instalments: { n: 2, color: "#1d5fa8", tint: "#edf3fb", about: "The buyer applies to a financier and pays over time from their wallet." },
-  payg: { n: 3, color: "#6d3fa3", tint: "#f4effa", about: "A provider pays for the order; the buyer repays as they use it." },
-  wallet: { n: 4, color: "#a35a00", tint: "#fdf4e8", about: "The buyer saves toward the order: Save in app, or with a financier such as a SACCO." },
-  kattale: { n: 5, color: "#a3304f", tint: "#fbeef2", about: "Pay in full plus a contribution to the Solar Switch App Academy." }
+  full: { ...CATEGORY_COLORS.full, about: "The buyer pays the whole order in one payment." },
+  instalments: { ...CATEGORY_COLORS.instalments, about: "The buyer applies to a financier and pays over time from their wallet." },
+  payg: { ...CATEGORY_COLORS.payg, about: "A provider pays for the order; the buyer repays as they use it." },
+  wallet: { ...CATEGORY_COLORS.wallet, about: "The buyer saves toward the order: Save in app, or with a financier such as a SACCO." },
+  kattale: { ...CATEGORY_COLORS.kattale, about: "Pay in full plus a contribution to the Solar Switch App Academy." }
 };
 
-/** CSS variables carrying a category's colours to its boxes. */
-export function categoryStyle(category: Category): CSSProperties {
-  const look = CATEGORY_LOOK[category];
-  return { "--cat": look.color, "--cat-tint": look.tint } as CSSProperties;
-}
+export { categoryStyle };
 
 export const STATUS_LABEL: Record<PlanRow["status"], string> = {
   awaiting_payment: "Awaiting payment",

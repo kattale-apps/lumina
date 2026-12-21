@@ -6,6 +6,7 @@ import type { api } from "../../convex/_generated/api";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { parseContribution, providerFeeEstimate } from "../../convex/lib/kattale";
 import { PAYMENT_CATEGORIES, applicationFeeFor, type ApplicationFeeRule } from "../../convex/lib/paymentConnectors";
+import { CATEGORY_COLORS, categoryStyle } from "@/lib/paymentCategoryColors";
 import { MAX_FIRST_PAYMENT_DAYS, addDays, buildSchedule, checkPlanShape, maxInstalments, minDeposit, planTotal, ugandaToday, type Frequency, type PlanShape } from "../../convex/lib/planSchedule";
 import { planChargePercent } from "../../convex/lib/planTerms";
 
@@ -159,10 +160,13 @@ export function CheckoutPayment({
           if (!open) {
             // Not switched on yet: shown so buyers know it is coming, but it cannot be chosen.
             return (
-              <button key={key} type="button" role="radio" aria-checked={false} aria-disabled="true" disabled className="pay-category pay-category-soon">
-                <strong>{t(`pay.cat.${key}` as MessageKey)}</strong>
-                <span>{t(`pay.cat.${key}.hint` as MessageKey)}</span>
-                <span className="pay-soon">{t("pay.comingSoon")}</span>
+              <button key={key} type="button" role="radio" aria-checked={false} aria-disabled="true" disabled className="pay-category pay-category-soon" style={categoryStyle(key)}>
+                <span className="pay-category-num" aria-hidden="true">{CATEGORY_COLORS[key].n}</span>
+                <span className="pay-category-text">
+                  <strong>{t(`pay.cat.${key}` as MessageKey)}</strong>
+                  <span>{t(`pay.cat.${key}.hint` as MessageKey)}</span>
+                  <span className="pay-soon">{t("pay.comingSoon")}</span>
+                </span>
               </button>
             );
           }
@@ -173,13 +177,17 @@ export function CheckoutPayment({
               role="radio"
               aria-checked={category === key}
               className={category === key ? "pay-category pay-category-on" : "pay-category"}
+              style={categoryStyle(key)}
               onClick={() => {
                 setCategory(key);
                 choose("");
               }}
             >
-              <strong>{t(`pay.cat.${key}` as MessageKey)}</strong>
-              <span>{t(`pay.cat.${key}.hint` as MessageKey)}</span>
+              <span className="pay-category-num" aria-hidden="true">{CATEGORY_COLORS[key].n}</span>
+              <span className="pay-category-text">
+                <strong>{t(`pay.cat.${key}` as MessageKey)}</strong>
+                <span>{t(`pay.cat.${key}.hint` as MessageKey)}</span>
+              </span>
             </button>
           );
         })}
@@ -198,14 +206,18 @@ export function CheckoutPayment({
                 <input type="radio" name="pay-option" value={o.id} checked={o.id === optionId} disabled={Boolean(blocked)} onChange={() => choose(o.id)} />
                 <span className="pay-option-body">
                   <strong>{o.name}</strong>
-                  {provider ? <span className="pay-provider">{t("pay.byProvider", { name: provider })}</span> : null}
+                  {/* An application is made to the financier named here: "Offered by 7Hills SACCO". */}
+                  {provider ? <span className="pay-provider">{t(o.application ? "pay.offeredBy" : "pay.byProvider", { name: provider })}</span> : null}
                   {o.description ? <span>{o.description}</span> : null}
                   {o.application ? (
-                    <span className="pay-appfee">
-                      {o.applicationFee
-                        ? t("pay.applicationFee", { amount: money(applicationFeeFor(totalMinor, o.applicationFee)), how: feeHow(o.applicationFee, t, money) })
-                        : t("pay.applicationFeeSoon")}
-                    </span>
+                    o.applicationFee ? (
+                      <>
+                        <span className="pay-appfee">{t("pay.applicationFeeAmount", { amount: money(applicationFeeFor(totalMinor, o.applicationFee)) })}</span>
+                        <span className="pay-appfee-how">{t("pay.applicationFeeHow", { how: feeHow(o.applicationFee, t, money) })}</span>
+                      </>
+                    ) : (
+                      <span className="pay-appfee">{t("pay.applicationFeeSoon")}</span>
+                    )
                   ) : null}
                   {o.saveInApp ? <span className="pay-appfee">{t("save.noFee")}</span> : null}
                   {!o.comingSoon && !o.application && !o.saveInApp && fee > 0 ? <span>{t("pay.fee", { amount: money(fee) })} · {t("pay.youPay", { amount: money(totalMinor + fee) })}</span> : null}
