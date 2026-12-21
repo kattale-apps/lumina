@@ -2750,6 +2750,18 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
 .terms-sheet-body:focus-visible { outline: 3px solid #26a269; outline-offset: 2px; }
 .terms-sheet-actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .terms-sheet-actions .button { margin: 0; }
+.terms-version { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: #eef1f0; color: var(--muted); font-size: 12px; font-weight: 600; vertical-align: middle; }
+.terms-summary { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: #f3f7f5; white-space: normal; }
+.terms-summary ul { margin: 0; padding-left: 18px; }
+/* Checkout: headings read left to right, never stretched; fields stacked label, box, hint. */
+.pay-details .pay-subhead, .pay-details h3 { text-align: left; }
+.pay-details .form-grid-2 { gap: 12px 16px; }
+.pay-details .form-grid-2 > div { display: grid; gap: 6px; align-content: start; }
+.pay-details .form-grid-2 label { margin: 0; }
+.pay-details .form-grid-2 input, .pay-details .form-grid-2 select { width: 100%; margin: 0; }
+.pay-details .form-grid-2 .hint { margin: 0; font-size: 14px; }
+.checkbox-row { align-items: center; }
+.checkbox-row input { width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; }
 @media (min-width: 760px) { .terms-backdrop { align-items: center; } .terms-sheet { border-radius: 18px; } }
 .pay-category-change { justify-self: start; font-size: 14px; }
 
