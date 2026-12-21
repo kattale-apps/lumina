@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { loadIntoBasket } from "@/lib/basket";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
@@ -82,20 +84,32 @@ function ReportProblem({ order, item, onDone }: { order: Order; item: Item; onDo
 
 function OrderCard({ order }: { order: Order }) {
   const t = useT();
+  const router = useRouter();
   const [reporting, setReporting] = useState<string | null>(null);
+  // Puts this order's items in the shop basket: to order them again, or to change this order.
+  function toBasket(change: boolean) {
+    loadIntoBasket(
+      order.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+      change ? { orderId: order.id, number: order.number, deliveryLocation: order.deliveryLocation, note: "" } : null
+    );
+    router.push("/shop?basket=open");
+  }
   return (
     <li className="record-card order-card">
-      <div>
-        <span className="record-title">
-          {new Date(order.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} ·{" "}
-          {money(order.totalMinor, order.currency, order.exponent)}{" "}
-          <span className={order.status === "confirmed" ? "pill pill-info" : "pill pill-warn"}>{t(`orders.status.${order.status}` as MessageKey)}</span>
-        </span>
-        <span className="record-meta">{t("orders.deliverTo", { place: order.deliveryLocation })}</span>
-        <ul className="order-lines">
+      <div className="order-card-body">
+        <div className="order-card-head">
+          <span className="record-title">{t("orders.number", { number: order.number })}</span>
+          <span className={order.status === "confirmed" ? "pill pill-info" : order.status === "cancelled" ? "pill pill-muted" : "pill pill-warn"}>{t(`orders.status.${order.status}` as MessageKey)}</span>
+        </div>
+        <span className="record-meta">{new Date(order.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+        <ul className="order-items">
           {order.items.map((item) => (
             <li key={item.productId}>
-              <strong>{item.quantity} × {item.name}</strong> <span className="muted">({item.brand} {item.model})</span>
+              <span className="order-item-line">
+                <strong>{item.quantity}{item.perMetre ? " m" : ""} × {item.name}</strong>
+                <span>{money(item.unitPriceMinor * item.quantity, order.currency, order.exponent)}</span>
+              </span>
+              <span className="muted">{item.brand} {item.model}</span>
               <span className="record-meta">
                 {item.warrantyMonths ? t("orders.warranty", { months: item.warrantyMonths }) : t("orders.noWarranty")}
               </span>
@@ -116,6 +130,13 @@ function OrderCard({ order }: { order: Order }) {
             </li>
           ))}
         </ul>
+        <p className="order-total">{t("orders.total", { amount: money(order.totalMinor, order.currency, order.exponent) })}</p>
+        <span className="record-meta">{t("orders.deliverTo", { place: order.deliveryLocation })}</span>
+        <div className="record-actions">
+          <button type="button" className="button button-small" onClick={() => toBasket(false)}>{t("orders.orderAgain")}</button>
+          {order.changeable ? <button type="button" className="button button-small button-secondary" onClick={() => toBasket(true)}>{t("orders.change")}</button> : null}
+        </div>
+        {order.changeable ? <p className="hint">{t("orders.changeHint")}</p> : null}
       </div>
     </li>
   );

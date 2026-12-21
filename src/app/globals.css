@@ -2748,3 +2748,14 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
 .metre-edit label { font-size: 14px; font-weight: 700; }
 .metre-edit .muted { grid-column: 1 / -1; font-size: 13px; }
 .cart-qty-unit { font-size: 13px; font-weight: 700; align-self: center; }
+
+/* My orders: one item per line, the total on its own line, then Order again / Change. */
+.order-card-body { display: grid; gap: 6px; min-width: 0; width: 100%; }
+.order-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.order-items { display: grid; gap: 8px; margin: 6px 0; padding: 0; list-style: none; }
+.order-items > li { display: grid; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.order-items > li:last-child { border-bottom: 0; padding-bottom: 0; }
+.order-item-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.order-total { margin: 2px 0; font-size: 17px; font-weight: 800; }
+.changing-order { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid #f0c36d; border-radius: 10px; background: #fff8e6; }
+.changing-order p { margin: 0; font-weight: 700; }

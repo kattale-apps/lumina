@@ -161,7 +161,7 @@ function CompleteAccount() {
   );
 }
 
-const CART_KEY = "solar-switch-cart";
+import { CART_KEY, clearReplacing, readReplacing, type Replacing } from "@/lib/basket";
 
 function Shop() {
   const t = useT();
@@ -192,6 +192,8 @@ function Shop() {
   const [paging, setPaging] = useState({ key: "", page: 1 });
   const [known, setKnown] = useState<Record<string, Detail>>({});
   const [cartOpen, setCartOpen] = useState(false);
+  // Changing an order from "My orders": placing this basket replaces that order.
+  const [replacing, setReplacing] = useState<Replacing | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [offerAccount, setOfferAccount] = useState(false);
   const track = useTrack();
@@ -211,6 +213,14 @@ function Shop() {
     } catch {
       // A damaged saved basket is simply ignored.
     }
+    const changing = readReplacing();
+    if (changing) {
+      setReplacing(changing);
+      setLocation((l) => l || changing.deliveryLocation);
+      setNote((n) => n || changing.note);
+    }
+    // From "My orders" (order again, change an order): open the basket straight away.
+    if (new URLSearchParams(window.location.search).get("basket") === "open") setCartOpen(true);
     setCartLoaded(true);
   }, []);
   useEffect(() => {
@@ -351,6 +361,12 @@ function Shop() {
     });
   }
 
+  /** No longer changing an order: the basket becomes a new order of its own. */
+  function stopReplacing() {
+    clearReplacing();
+    setReplacing(null);
+  }
+
   function addItem(id: string) {
     track("add_to_order", { productId: id });
     setPlaced(null);
@@ -403,9 +419,11 @@ function Shop() {
           contributionMinor: payChoice.contributionMinor,
           proposal: payChoice.proposal,
           standardTermsVersion: payChoice.standardTermsVersion,
-          reminderConsent: payChoice.reminderConsent
+          reminderConsent: payChoice.reminderConsent,
+          replacesOrderId: (replacing?.orderId as Id<"shopOrders"> | undefined) ?? undefined
         });
         if (started) {
+          stopReplacing();
           track("order", { label: `${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(total, data!.exponent, currency)}, with payment` });
           setCart({});
           // Save in app: the buyer saves from their wallet.
@@ -420,8 +438,10 @@ function Shop() {
         name: account ? undefined : guest.name,
         // An account made with an email has no phone yet: the one typed here is saved to it.
         phone: account?.phone ? undefined : guest.phone,
-        website: guest.website || undefined
+        website: guest.website || undefined,
+        replacesOrderId: (replacing?.orderId as Id<"shopOrders"> | undefined) ?? undefined
       });
+      if (sent.orderId) stopReplacing();
       const who = account ? { name: account.name, phone: account.phone ?? guest.phone } : guest;
       const text = sent.orderId
         ? [
@@ -632,6 +652,12 @@ function Shop() {
                 <h2>{t("shop.yourOrder")}</h2>
                 <button type="button" className="shop-cart-close" aria-label={t("shop.closeCart")} onClick={() => setCartOpen(false)}>×</button>
               </div>
+              {replacing ? (
+                <div className="changing-order" role="note">
+                  <p>{t("orders.changingNote", { number: replacing.number })}</p>
+                  <button type="button" className="link-button" onClick={stopReplacing}>{t("orders.keepOld", { number: replacing.number })}</button>
+                </div>
+              ) : null}
               <ul className="component-list cart-lines">
                 {lines.map((l) => (
                   <li key={l.id}>
@@ -726,7 +752,9 @@ function Shop() {
           <ul className="company-list">
             {orders.map((o) => (
               <li className="company-card" key={o.id}>
-                <span className="company-name">{o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}</span>
+                <ul className="order-items">
+                  {o.items.map((i) => <li key={i.productId}><strong>{i.quantity}{i.perMetre ? " m" : ""} × {i.name}</strong></li>)}
+                </ul>
                 <span className="company-role">
                   {money(o.totalMinor, data.exponent, o.currency)} · {o.status === "new" ? t("shop.status.new") : o.status === "confirmed" ? t("shop.status.confirmed") : t("shop.status.cancelled")}
                 </span>
