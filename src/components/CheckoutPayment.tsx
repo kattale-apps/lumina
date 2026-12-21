@@ -6,7 +6,7 @@ import type { api } from "../../convex/_generated/api";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { parseContribution, providerFeeEstimate } from "../../convex/lib/kattale";
 import { PAYMENT_CATEGORIES, applicationFeeFor, type ApplicationFeeRule } from "../../convex/lib/paymentConnectors";
-import { CATEGORY_COLORS, categoryStyle } from "@/lib/paymentCategoryColors";
+import { CATEGORY_COLORS, categoryStyle, distinctTones } from "@/lib/paymentCategoryColors";
 import { MAX_FIRST_PAYMENT_DAYS, addDays, buildSchedule, checkPlanShape, maxInstalments, minDeposit, planTotal, ugandaToday, type Frequency, type PlanShape } from "../../convex/lib/planSchedule";
 import { planChargePercent } from "../../convex/lib/planTerms";
 
@@ -153,18 +153,20 @@ export function CheckoutPayment({
 
   // Everything for the chosen button (its options, then the details of the option chosen), shown
   // directly under that button.
+  // No two boxes under the open button share a colour, nor take the button's own colour.
+  const tones = category ? distinctTones(category, options.map((o) => o.color)) : [];
   const chosen = (
     <>
       {category ? (
         <div className="pay-options" role="radiogroup" aria-label={t("pay.chooseOption")}>
-          {options.map((o) => {
+          {options.map((o, i) => {
             const blocked = blockedReason(o);
             const fee = feeOn(totalMinor, o);
             const provider = o.providerName || o.connectorName;
             const look = o.comingSoon ? "pay-option pay-option-off pay-option-soon" : o.id === optionId ? "pay-option pay-option-on" : blocked ? "pay-option pay-option-off" : "pay-option";
             return (
               // The provider's colour marks the box (colour coding), e.g. Pesapal blue, MicroPay orange.
-              <label key={o.id} className={`${look} pay-option-tone`} style={{ "--pay-tone": o.color } as CSSProperties}>
+              <label key={o.id} className={`${look} pay-option-tone`} style={{ "--pay-tone": tones[i] } as CSSProperties}>
                 <input type="radio" name="pay-option" value={o.id} checked={o.id === optionId} disabled={Boolean(blocked)} onChange={() => choose(o.id)} />
                 <span className="pay-option-body">
                   <strong>{o.name}</strong>
