@@ -1001,6 +1001,7 @@ export const en = {
   "pay.returnUnknown": "We could not find this payment. If money left your account, contact us on WhatsApp with the time you paid.",
   "pay.chooseOption": "Choose a payment option",
   "pay.sandbox": "Test mode: no real money",
+  "pay.comingSoon": "Coming soon",
   "pay.fee": "Fee {amount}",
   "pay.youPay": "You pay {amount}",
   "pay.signInFirst": "Sign in to your account to use this option.",
