@@ -1002,6 +1002,7 @@ export const en = {
   "pay.chooseOption": "Choose a payment option",
   "pay.sandbox": "Test mode: no real money",
   "pay.comingSoon": "Coming soon",
+  "pay.byProvider": "by {name}",
   "pay.fee": "Fee {amount}",
   "pay.youPay": "You pay {amount}",
   "pay.signInFirst": "Sign in to your account to use this option.",

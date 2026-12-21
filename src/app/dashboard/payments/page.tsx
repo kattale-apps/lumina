@@ -87,6 +87,7 @@ type Draft = {
   minDepositPercent: string;
   maxMonths: string;
   accountsOnly: boolean;
+  comingSoon: boolean;
   terms: string;
   questions: OptionRow["questions"];
 };
@@ -97,7 +98,8 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const scale = 10 ** admin.exponent;
-  const connectors = admin.connectors.filter((c) => c.categories.includes(d.category));
+  // Providers that can go live in this category, and those that may only be listed as Coming soon.
+  const connectors = admin.connectors.filter((c) => c.categories.includes(d.category) || c.soonCategories?.includes(d.category));
   const connector = admin.connectors.find((c) => c.key === d.connector);
   const longTerm = d.category === "instalments" || d.category === "wallet";
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
@@ -145,6 +147,7 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
         minDepositPercent: longTerm ? num(d.minDepositPercent) : undefined,
         maxMonths: longTerm ? num(d.maxMonths) : undefined,
         accountsOnly: d.accountsOnly,
+        comingSoon: d.comingSoon,
         terms: d.terms,
         questions: d.questions.map((q) => ({
           key: q.key,
@@ -175,7 +178,11 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
         const next = admin.connectors.find((c) => c.key === e.target.value);
         set({ connector: e.target.value, mode: next?.sandboxOnly ? "sandbox" : d.mode, questions: !d.optionId && next?.kind === "financier" && d.questions.length === 0 ? FINANCIER_QUESTIONS : d.questions });
       }}>
-        {connectors.map((c) => <option key={c.key} value={c.key}>{c.name}{c.ready ? "" : " (coming later, cannot be switched on yet)"}</option>)}
+        {connectors.map((c) => (
+          <option key={c.key} value={c.key}>
+            {c.name}{!c.ready ? " (coming later, cannot be switched on yet)" : !c.categories.includes(d.category) ? " (Coming soon only, cannot be switched on here yet)" : ""}
+          </option>
+        ))}
       </select>
       {connector ? <p className="hint">{connector.description}</p> : null}
       {connector?.key === "pesapal" ? (
@@ -264,6 +271,11 @@ function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenant
         <p className="hint">This category is for signed-in customers only. Items are reserved at 80% and the price is held for 30 days.</p>
       )}
 
+      <label className="checkbox-row">
+        <input type="checkbox" checked={d.comingSoon} onChange={(e) => set({ comingSoon: e.target.checked })} />
+        <span>Show at checkout as &quot;Coming soon&quot; while switched off (greyed out under its button, in its provider&apos;s colour; customers cannot choose it)</span>
+      </label>
+
       <label htmlFor="po-terms">Terms and conditions (customers must accept them; a change makes a new version)</label>
       <textarea id="po-terms" required rows={10} maxLength={20000} value={d.terms} onChange={(e) => set({ terms: e.target.value })} />
 
@@ -323,6 +335,7 @@ function blankDraft(admin: Admin): Draft {
     minDepositPercent: "",
     maxMonths: "6",
     accountsOnly: false,
+    comingSoon: false,
     terms: starterTerms("full"),
     questions: []
   };
@@ -349,6 +362,7 @@ function draftOf(o: OptionRow, exponent: number): Draft {
     minDepositPercent: o.minDepositPercent === undefined ? "" : String(o.minDepositPercent),
     maxMonths: o.maxMonths === undefined ? "6" : String(o.maxMonths),
     accountsOnly: o.accountsOnly,
+    comingSoon: o.comingSoon ?? false,
     terms: o.terms,
     questions: o.questions
   };
@@ -366,7 +380,7 @@ function Options({ tenantId }: { tenantId: Id<"tenants"> }) {
     <section className="workspace-section">
       <h2>Payment options</h2>
       <p className="hint">
-        Checkout shows a payment category only when it has an option switched on. With none switched on, the shop works as before: the order is placed and staff confirm it.
+        Checkout shows all five payment buttons. Options switched on can be chosen; options marked &quot;Coming soon&quot; show greyed out under their button. With no option switched on at all, there is no payment step and the shop works as before: the order is placed and staff confirm it.
       </p>
       {error ? <p className="auth-message" role="alert">{error}</p> : null}
       {editing ? (
@@ -387,6 +401,7 @@ function Options({ tenantId }: { tenantId: Id<"tenants"> }) {
                     <span className="record-title">
                       {o.name}{" "}
                       <span className={o.live ? "pill pill-ok" : "pill pill-warn"}>{o.live ? "On at checkout" : "Off"}</span>{" "}
+                      {!o.live && o.comingSoon ? <><span className="pill pill-info">Coming soon at checkout</span>{" "}</> : null}
                       {o.mode === "sandbox" ? <span className="pill pill-info">Sandbox</span> : <span className="pill pill-warn">Live money</span>}
                     </span>
                     <span className="record-meta">

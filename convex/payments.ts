@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { findViewerProfile, requireTenantMembership } from "./lib/auth";
 import { recordAudit } from "./lib/audit";
 import { currencyExponent } from "./lib/money";
@@ -10,9 +10,11 @@ import {
   PAYMENT_CATEGORIES,
   checkAnswers,
   checkQuestions,
+  canGoLive,
   connectorInfo,
   feeFor,
   fitsTotal,
+  placeableIn,
   type PaymentCategory,
   type Question
 } from "./lib/paymentConnectors";
@@ -69,7 +71,7 @@ function connected(connector: string, mode: "sandbox" | "live") {
 /** Whether an option can be shown to customers right now. */
 function usable(option: Doc<"paymentOptions">) {
   const info = connectorInfo(option.connector);
-  return Boolean(option.enabled && info?.ready && info.categories.includes(option.category) && connected(option.connector, option.mode));
+  return Boolean(option.enabled && info && canGoLive(info, option.category) && connected(option.connector, option.mode));
 }
 
 function publicOption(option: Doc<"paymentOptions">) {
@@ -78,6 +80,10 @@ function publicOption(option: Doc<"paymentOptions">) {
     // the estimate shown before paying (null: no rate set, the buyer is only told a fee applies).
     contribution: option.category === "kattale" ? { min: MIN_CONTRIBUTION, max: MAX_CONTRIBUTION, quick: [...QUICK_CONTRIBUTIONS] } : null,
     providerFeePercent: option.providerFeePercent ?? null,
+    // A placeholder shown greyed out ("Coming soon"); it can never be chosen.
+    comingSoon: !usable(option),
+    // The provider's colour, to colour-code the boxes.
+    color: connectorInfo(option.connector)?.color ?? "#6b7280",
     id: option._id,
     category: option.category,
     name: option.name,
@@ -98,28 +104,34 @@ function publicOption(option: Doc<"paymentOptions">) {
   };
 }
 
-/** The payment categories and options checkout shows for the open shop (empty = no payment step). */
+/**
+ * The payment categories and options checkout shows for the open shop (empty = no payment step).
+ * Options switched on can be chosen; placeholders ("Coming soon", not switched on) are listed
+ * greyed out beside them. Placeholders alone never make a payment step: with nothing switched
+ * on, the shop works as before.
+ */
 export const checkoutOptions = query({
   args: {},
   handler: async (ctx) => {
     const tenant = await openShopCompany(ctx);
     if (!tenant) return { categories: [] };
     const categories = [];
+    let anyLive = false;
     for (const category of PAYMENT_CATEGORIES) {
       // The Academy contribution is in shillings: no Kattale button for a shop in another currency.
       if (category === "kattale" && !kattaleTakes(tenant.defaultCurrency)) continue;
-      const options = (
-        await ctx.db
-          .query("paymentOptions")
-          .withIndex("by_tenant_category", (q) => q.eq("tenantId", tenant._id).eq("category", category))
-          .collect()
-      )
-        .filter(usable)
-        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+      const rows = await ctx.db
+        .query("paymentOptions")
+        .withIndex("by_tenant_category", (q) => q.eq("tenantId", tenant._id).eq("category", category))
+        .collect();
+      const live = rows.filter(usable);
+      if (live.length) anyLive = true;
+      const options = [...live, ...rows.filter((o) => o.comingSoon && !usable(o))]
+        .sort((a, b) => Number(!usable(a)) - Number(!usable(b)) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
         .map(publicOption);
       if (options.length) categories.push({ category, options });
     }
-    return { categories };
+    return { categories: anyLive ? categories : [] };
   }
 });
 
@@ -427,6 +439,7 @@ const optionFields = {
   minDepositPercent: v.optional(v.number()),
   maxMonths: v.optional(v.number()),
   accountsOnly: v.boolean(),
+  comingSoon: v.optional(v.boolean()),
   terms: v.string(),
   questions: v.array(questionArg)
 };
@@ -506,7 +519,7 @@ export const saveOption = mutation({
     const { profile } = await requirePaymentsAdmin(ctx, args.tenantId);
     const info = connectorInfo(args.connector);
     if (!info) throw new ConvexError("Choose a provider connection.");
-    if (!info.categories.includes(args.category)) throw new ConvexError(`${info.name} cannot be used for "${CATEGORY_LABELS[args.category]}".`);
+    if (!placeableIn(info, args.category)) throw new ConvexError(`${info.name} cannot be used for "${CATEGORY_LABELS[args.category]}".`);
     const name = args.name.trim();
     if (!name || name.length > 80) throw new ConvexError("The option needs a name of up to 80 letters.");
     const terms = args.terms.trim();
@@ -567,6 +580,7 @@ export const saveOption = mutation({
       // Long-term plans and financing belong to a customer's own account; paying in full and
       // Checkout with Kattale are one payment, open to guests unless the option says otherwise.
       accountsOnly: args.category === "full" || args.category === "kattale" ? args.accountsOnly : true,
+      comingSoon: args.comingSoon ?? false,
       terms,
       questions,
       updatedAt: now,
@@ -577,8 +591,8 @@ export const saveOption = mutation({
       const existing = await ctx.db.get(args.optionId);
       if (!existing || existing.tenantId !== args.tenantId) throw new ConvexError("That payment option no longer exists.");
       const termsVersion = existing.terms === terms ? existing.termsVersion : existing.termsVersion + 1;
-      // A planned connector, or a change of provider, cannot stay switched on.
-      const enabled = existing.enabled && info.ready;
+      // A planned connector, a Coming-soon-only place, or a change of provider cannot stay on.
+      const enabled = existing.enabled && canGoLive(info, args.category);
       await ctx.db.patch(existing._id, { ...fields, termsVersion, enabled });
       await recordAudit(ctx, profile, {
         tenantId: args.tenantId,
@@ -610,6 +624,9 @@ export const setOptionEnabled = mutation({
     if (!option || option.tenantId !== args.tenantId) throw new ConvexError("That payment option no longer exists.");
     const info = connectorInfo(option.connector);
     if (args.enabled && !info?.ready) throw new ConvexError(`${info?.name ?? "This provider"} is not connected yet, so this option cannot be switched on.`);
+    if (args.enabled && info && !canGoLive(info, option.category)) {
+      throw new ConvexError(`${info.name} is only listed as Coming soon under "${CATEGORY_LABELS[option.category]}" for now, so this option cannot be switched on.`);
+    }
     await ctx.db.patch(option._id, { enabled: args.enabled, updatedAt: Date.now() });
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId,
@@ -619,6 +636,65 @@ export const setOptionEnabled = mutation({
       summary: `${args.enabled ? "Switched on" : "Switched off"} payment option "${option.name}"`
     });
     return { ok: true };
+  }
+});
+
+/**
+ * The "Coming soon" placeholders checkout shows under each button, as payment options in test
+ * mode, switched off, which the super admin can then change on the Payments page.
+ */
+const PLACEHOLDERS: { category: PaymentCategory; connector: string; description?: string }[] = [
+  { category: "full", connector: "pesapal" },
+  { category: "full", connector: "micropay" },
+  { category: "instalments", connector: "pesapal" },
+  { category: "instalments", connector: "micropay" },
+  { category: "payg", connector: "payplug" },
+  { category: "wallet", connector: "sevenhills_sacco", description: "Your savings go into your Solar Switch App wallet." }
+];
+
+/**
+ * Adds the Coming soon placeholders to a company (by its slug) where it has no option of that
+ * provider in that category yet. Safe to run again. Run from the command line:
+ *   npx convex run payments:addPlaceholders '{"slug":"lumina"}' --deployment <dev deployment>
+ */
+export const addPlaceholders = internalMutation({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    const tenant = await ctx.db.query("tenants").withIndex("by_slug", (q) => q.eq("slug", args.slug)).unique();
+    if (!tenant) throw new ConvexError(`No company "${args.slug}".`);
+    const added: string[] = [];
+    for (const [i, p] of PLACEHOLDERS.entries()) {
+      const info = connectorInfo(p.connector);
+      if (!info || !placeableIn(info, p.category)) continue;
+      const existing = await ctx.db
+        .query("paymentOptions")
+        .withIndex("by_tenant_category", (q) => q.eq("tenantId", tenant._id).eq("category", p.category))
+        .collect();
+      if (existing.some((o) => o.connector === p.connector)) continue;
+      const now = Date.now();
+      await ctx.db.insert("paymentOptions", {
+        tenantId: tenant._id,
+        category: p.category,
+        connector: p.connector,
+        mode: "sandbox",
+        enabled: false,
+        comingSoon: true,
+        name: "By MoMo, by card",
+        description: p.description,
+        providerName: info.name,
+        sortOrder: 10 + i,
+        accountsOnly: !(p.category === "full" || p.category === "kattale"),
+        ...(LONG_TERM.includes(p.category) ? { maxMonths: 6, reservePercent: 80, priceHoldDays: 30 } : {}),
+        termsVersion: 1,
+        terms: `Coming soon: ${CATEGORY_LABELS[p.category]} by mobile money or card, through ${info.name}. The full terms will be published here before this option opens.`,
+        questions: [],
+        createdAt: now,
+        updatedAt: now,
+        updatedBy: "Coming soon placeholders"
+      });
+      added.push(`${CATEGORY_LABELS[p.category]}: ${info.name}`);
+    }
+    return { added };
   }
 });
 
