@@ -38,6 +38,11 @@ export type ConnectorInfo = {
   soonCategories?: readonly PaymentCategory[];
   /** Colour that marks this provider's boxes at checkout (colour coding). */
   color: string;
+  /**
+   * The app's own plan, not an application to an outside provider: no application fee, even
+   * under an application button (e.g. "Save in app" under Save up for it).
+   */
+  noApplicationFee?: boolean;
   /** Only ever runs with test money (never live). */
   sandboxOnly: boolean;
   description: string;
@@ -101,13 +106,14 @@ export const CONNECTORS: readonly ConnectorInfo[] = [
   },
   {
     key: "solar_switch_wallet",
-    name: "Solar Switch savings wallet",
+    name: "Solar Switch App wallet",
     kind: "plan",
     categories: ["wallet"],
     ready: false,
     color: "#1e7a46",
+    noApplicationFee: true,
     sandboxOnly: false,
-    description: "Savings toward a chosen item, reserved at 80% (phase 3)."
+    description: "Save in app: savings toward a chosen item in the customer's Solar Switch App wallet, reserved at 80%. No application fee (phase 3)."
   },
   {
     key: "payplug",
@@ -140,8 +146,36 @@ export function placeableIn(info: ConnectorInfo, category: PaymentCategory) {
   return info.categories.includes(category) || Boolean(info.soonCategories?.includes(category));
 }
 
-/** Whether an option of this connector can be switched on (take money) in this category. */
+/**
+ * Buttons that are an application to a credit provider or financier (instalments, pay as you
+ * use, save up for it). They need its approval, so checkout does not take the order total: the
+ * buyer pays only the application fee (a % of the order total, set per option by the super admin,
+ * non-refundable) through APPLICATION_FEE_GATEWAY. Once it is paid, the application (the order and
+ * the buyer's answers) goes to the provider, and the super admin records its decision.
+ */
+export const APPLICATION_CATEGORIES: readonly PaymentCategory[] = ["instalments", "payg", "wallet"];
+export const APPLICATION_FEE_GATEWAY = "pesapal";
+
+/** Whether an option (its button and provider) is an application with an application fee. */
+export function takesApplicationFee(option: { category: PaymentCategory; connector: string }) {
+  return APPLICATION_CATEGORIES.includes(option.category) && !connectorInfo(option.connector)?.noApplicationFee;
+}
+
+/** How an option's application fee is worked out: a % of the order total and/or a fixed amount. */
+export type ApplicationFeeRule = { percent: number; fixedMinor: number };
+
+/** The application fee on an order: its % of the order total (rounded up) plus the fixed amount. */
+export function applicationFeeFor(orderTotalMinor: number, rule: ApplicationFeeRule) {
+  return Math.ceil((orderTotalMinor * rule.percent) / 100) + rule.fixedMinor;
+}
+
+/**
+ * Whether an option of this connector can be switched on (take money) in this category. An
+ * application button only takes the application fee (through Pesapal), so any provider listed
+ * there can go live; elsewhere the connector itself must be built for that category.
+ */
 export function canGoLive(info: ConnectorInfo, category: PaymentCategory) {
+  if (takesApplicationFee({ category, connector: info.key })) return placeableIn(info, category);
   return info.ready && info.categories.includes(category);
 }
 

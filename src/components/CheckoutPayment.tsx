@@ -5,7 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { parseContribution, providerFeeEstimate } from "../../convex/lib/kattale";
-import { PAYMENT_CATEGORIES } from "../../convex/lib/paymentConnectors";
+import { PAYMENT_CATEGORIES, applicationFeeFor, type ApplicationFeeRule } from "../../convex/lib/paymentConnectors";
 
 type Checkout = FunctionReturnType<typeof api.payments.checkoutOptions>;
 type Category = Checkout["categories"][number];
@@ -22,6 +22,8 @@ export type PaymentChoice = {
   // Checkout with Kattale: the Academy contribution, and why it cannot be sent yet (null: fine).
   contributionMinor?: number;
   problem: string | null;
+  // An application (instalments, pay as you use, save up for it): payMinor is only its fee.
+  applicationFee: boolean;
 };
 
 /** The fee on an order: a % (rounded up) plus a fixed amount, as the server works it out. */
@@ -97,9 +99,12 @@ export function CheckoutPayment({
       accepted,
       answers: option.questions.map((q) => ({ key: q.key, value: answers[q.key] ?? "" })),
       kind: option.kind,
-      payMinor: totalMinor + feeOn(totalMinor, option) + (option.contribution && !contributionProblem ? (contribution ?? 0) : 0),
+      payMinor: option.application && option.applicationFee
+        ? applicationFeeFor(totalMinor, option.applicationFee)
+        : totalMinor + feeOn(totalMinor, option) + (option.contribution && !contributionProblem ? (contribution ?? 0) : 0),
       contributionMinor: option.contribution ? contribution : undefined,
-      problem: contributionProblem
+      problem: contributionProblem,
+      applicationFee: option.application
     });
   }, [option, accepted, answers, totalMinor, onChange, contribution, contributionProblem]);
 
@@ -160,7 +165,14 @@ export function CheckoutPayment({
                   <strong>{o.name}</strong>
                   {provider ? <span className="pay-provider">{t("pay.byProvider", { name: provider })}</span> : null}
                   {o.description ? <span>{o.description}</span> : null}
-                  {!o.comingSoon && fee > 0 ? <span>{t("pay.fee", { amount: money(fee) })} · {t("pay.youPay", { amount: money(totalMinor + fee) })}</span> : null}
+                  {o.application ? (
+                    <span className="pay-appfee">
+                      {o.applicationFee
+                        ? t("pay.applicationFee", { amount: money(applicationFeeFor(totalMinor, o.applicationFee)), how: feeHow(o.applicationFee, t, money) })
+                        : t("pay.applicationFeeSoon")}
+                    </span>
+                  ) : null}
+                  {!o.comingSoon && !o.application && fee > 0 ? <span>{t("pay.fee", { amount: money(fee) })} · {t("pay.youPay", { amount: money(totalMinor + fee) })}</span> : null}
                   {o.comingSoon ? <span className="pay-soon">{t("pay.comingSoon")}</span> : o.sandbox ? <span className="pill pill-warn">{t("pay.sandbox")}</span> : null}
                   {blocked && !o.comingSoon ? <span className="muted">{t(blocked)}</span> : null}
                 </span>
@@ -173,6 +185,9 @@ export function CheckoutPayment({
       {option ? (
         <div className="pay-details">
           {LONG_TERM.has(option.category) ? <p className="hint">{t("pay.longTermNote")}</p> : null}
+          {option.application && option.applicationFee ? (
+            <ApplicationFee option={option} rule={option.applicationFee} totalMinor={totalMinor} money={money} />
+          ) : null}
           {rules ? (
             <KattaleContribution
               option={option}
@@ -317,4 +332,38 @@ function KattaleContribution({
       </p>
     </div>
   );
+}
+
+/**
+ * An application (instalments, pay as you use, save up for it with an outside provider): the
+ * buyer pays only the non-refundable application fee now, through Pesapal; then the order details
+ * go to the provider for approval. Pesapal's own service fee is shown as an estimate.
+ */
+function ApplicationFee({ option, rule, totalMinor, money }: { option: Option; rule: ApplicationFeeRule; totalMinor: number; money: (minor: number) => string }) {
+  const t = useT();
+  const fee = applicationFeeFor(totalMinor, rule);
+  const providerFee = providerFeeEstimate(fee, option.providerFeePercent);
+  const provider = option.providerName || option.connectorName;
+  return (
+    <div className="kattale">
+      <p className="pay-subhead">{t("pay.applicationTitle")}</p>
+      <div className="kattale-helper" role="note">
+        <span aria-hidden="true">📝</span>
+        <p>
+          {t("pay.applicationNote", { amount: money(fee), how: feeHow(rule, t, money), provider })} <strong>{t("pay.applicationNonRefundable")}</strong>
+        </p>
+      </div>
+      <p className="hint">
+        {t("kattale.providerFee", { provider: option.payThrough })}{" "}
+        {providerFee !== null ? t("kattale.providerFeeEstimate", { amount: money(providerFee), percent: String(option.providerFeePercent) }) : null}
+      </p>
+    </div>
+  );
+}
+
+/** How an application fee is made up, in words: "2% of your order total + UGX 10,000". */
+function feeHow(rule: ApplicationFeeRule, t: ReturnType<typeof useT>, money: (minor: number) => string) {
+  if (rule.percent > 0 && rule.fixedMinor > 0) return t("pay.appFeeBoth", { percent: String(rule.percent), fixed: money(rule.fixedMinor) });
+  if (rule.percent > 0) return t("pay.appFeePercent", { percent: String(rule.percent) });
+  return t("pay.appFeeFixed");
 }

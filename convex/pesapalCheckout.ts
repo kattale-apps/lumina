@@ -1,5 +1,6 @@
 /**
- * Pesapal behind checkout payment options (connector "pesapal"; for now Checkout with Kattale).
+ * Pesapal behind checkout payment options (connector "pesapal": Checkout with Kattale), and the
+ * gateway for application fees (instalments, pay as you use, save up for it: plan.payVia).
  *
  *  - openPage (customer, from /pay/<plan>): creates the payment at Pesapal for what is still owed
  *    on the plan (the pending paymentLedger row, whose reference Pesapal gets as the order id) and
@@ -32,7 +33,8 @@ export const preparePayment = internalMutation({
   args: { planId: v.id("paymentPlans"), key: v.string() },
   handler: async (ctx, args) => {
     const plan = await planForCustomer(ctx, args.planId, args.key);
-    if (plan.connector !== "pesapal") throw new ConvexError("This plan is not paid through Pesapal.");
+    // Checkout with Kattale, or an application fee (paid through Pesapal whoever the provider is).
+    if ((plan.payVia ?? plan.connector) !== "pesapal") throw new ConvexError("This plan is not paid through Pesapal.");
     if (plan.status !== "awaiting_payment") throw new ConvexError("This plan is not waiting for a payment.");
     const ledger = await ctx.db.query("paymentLedger").withIndex("by_plan_time", (q) => q.eq("planId", plan._id)).collect();
     const pending = ledger.find((row) => row.kind === "payment" && row.status === "pending");
@@ -53,7 +55,8 @@ export const preparePayment = internalMutation({
         currency: payment.currency,
         number: order?.number ?? payment.reference,
         customerName: order?.customerName ?? "",
-        customerPhone: order?.customerPhone ?? ""
+        customerPhone: order?.customerPhone ?? "",
+        application: plan.applicationFeeMinor !== undefined
       }
     };
   }
@@ -84,7 +87,7 @@ export const openPage = action({
           reference: prepared.reference,
           currency: prepared.currency,
           amount: majorAmount(prepared.amountMinor, currencyExponent(prepared.currency)),
-          description: `Solar Switch order ${prepared.number}`,
+          description: prepared.application ? `Solar Switch application fee, order ${prepared.number}` : `Solar Switch order ${prepared.number}`,
           customerName: prepared.customerName,
           customerPhone: prepared.customerPhone
         },

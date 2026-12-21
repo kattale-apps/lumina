@@ -51,7 +51,7 @@ function Status({ planId, accessKey }: { planId: Id<"paymentPlans">; accessKey: 
       <h1>{t("pay.title", { number: plan.number ?? "" })}</h1>
       {plan.sandbox ? <p className="pill pill-warn">{t("pay.sandbox")}</p> : null}
       <p className={plan.status === "paid" || plan.status === "approved" ? "form-success" : plan.status === "declined" || plan.status === "cancelled" ? "auth-message" : "stat-value"} role="status">
-        {t(`pay.status.${plan.status}` as MessageKey)}
+        {t((plan.applicationFeeMinor !== null && plan.status === "awaiting_payment" ? "pay.status.awaiting_fee" : `pay.status.${plan.status}`) as MessageKey)}
       </p>
       {plan.status === "awaiting_payment" && last?.status === "failed" ? <p className="auth-message">{t("pay.lastFailed")}</p> : null}
       <ul className="pay-summary">
@@ -59,6 +59,7 @@ function Status({ planId, accessKey }: { planId: Id<"paymentPlans">; accessKey: 
         <li>{t("pay.orderTotal", { amount: m(plan.orderTotalMinor) })}</li>
         {plan.feeMinor > 0 ? <li>{t("pay.feeLine", { amount: m(plan.feeMinor) })}</li> : null}
         {plan.contributionMinor > 0 ? <li>{t("pay.contributionLine", { amount: m(plan.contributionMinor) })}</li> : null}
+        {plan.applicationFeeMinor !== null ? <li>{t("pay.applicationFeeLine", { amount: m(plan.applicationFeeMinor) })}</li> : null}
         <li><strong>{t("pay.totalLine", { amount: m(plan.amountMinor) })}</strong></li>
         {plan.kind !== "financier" ? <li>{t("pay.paidLine", { amount: m(plan.paidMinor) })}</li> : null}
       </ul>
