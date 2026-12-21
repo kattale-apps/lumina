@@ -151,48 +151,10 @@ export function CheckoutPayment({
     setStandardAccepted(false);
   }
 
-  return (
-    <fieldset className="pay-step">
-      <legend>{t("pay.howToPay")}</legend>
-      <div className="pay-categories" role="radiogroup" aria-label={t("pay.howToPay")}>
-        {PAYMENT_CATEGORIES.map((key) => {
-          const open = checkout.categories.some((c) => c.category === key);
-          if (!open) {
-            // Not switched on yet: shown so buyers know it is coming, but it cannot be chosen.
-            return (
-              <button key={key} type="button" role="radio" aria-checked={false} aria-disabled="true" disabled className="pay-category pay-category-soon" style={categoryStyle(key)}>
-                <span className="pay-category-num" aria-hidden="true">{CATEGORY_COLORS[key].n}</span>
-                <span className="pay-category-text">
-                  <strong>{t(`pay.cat.${key}` as MessageKey)}</strong>
-                  <span>{t(`pay.cat.${key}.hint` as MessageKey)}</span>
-                  <span className="pay-soon">{t("pay.comingSoon")}</span>
-                </span>
-              </button>
-            );
-          }
-          return (
-            <button
-              key={key}
-              type="button"
-              role="radio"
-              aria-checked={category === key}
-              className={category === key ? "pay-category pay-category-on" : "pay-category"}
-              style={categoryStyle(key)}
-              onClick={() => {
-                setCategory(key);
-                choose("");
-              }}
-            >
-              <span className="pay-category-num" aria-hidden="true">{CATEGORY_COLORS[key].n}</span>
-              <span className="pay-category-text">
-                <strong>{t(`pay.cat.${key}` as MessageKey)}</strong>
-                <span>{t(`pay.cat.${key}.hint` as MessageKey)}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
+  // Everything for the chosen button (its options, then the details of the option chosen), shown
+  // directly under that button.
+  const chosen = (
+    <>
       {category ? (
         <div className="pay-options" role="radiogroup" aria-label={t("pay.chooseOption")}>
           {options.map((o) => {
@@ -356,6 +318,57 @@ export function CheckoutPayment({
           ) : null}
         </div>
       ) : null}
+    </>
+  );
+
+  return (
+    <fieldset className="pay-step">
+      <legend>{t("pay.howToPay")}</legend>
+      <div className="pay-categories" role="radiogroup" aria-label={t("pay.howToPay")}>
+        {PAYMENT_CATEGORIES.map((key) => {
+          const open = checkout.categories.some((c) => c.category === key);
+          if (!open) {
+            // Not switched on yet: shown so buyers know it is coming, but it cannot be chosen.
+            return (
+              <button key={key} type="button" role="radio" aria-checked={false} aria-disabled="true" disabled className="pay-category pay-category-soon" style={categoryStyle(key)}>
+                <span className="pay-category-num" aria-hidden="true">{CATEGORY_COLORS[key].n}</span>
+                <span className="pay-category-text">
+                  <strong>{t(`pay.cat.${key}` as MessageKey)}</strong>
+                  <span>{t(`pay.cat.${key}.hint` as MessageKey)}</span>
+                  <span className="pay-soon">{t("pay.comingSoon")}</span>
+                </span>
+              </button>
+            );
+          }
+          const on = category === key;
+          return (
+            <div key={key} className={on ? "pay-category-group pay-category-group-on" : "pay-category-group"} style={categoryStyle(key)}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={on}
+                aria-expanded={on}
+                className={on ? "pay-category pay-category-on" : "pay-category"}
+                onClick={(e) => {
+                  setCategory(key);
+                  choose("");
+                  // The button just above may have closed: keep this one, and its options, in view.
+                  const button = e.currentTarget;
+                  requestAnimationFrame(() => button.scrollIntoView({ block: "nearest" }));
+                }}
+              >
+                <span className="pay-category-num" aria-hidden="true">{CATEGORY_COLORS[key].n}</span>
+                <span className="pay-category-text">
+                  <strong>{t(`pay.cat.${key}` as MessageKey)}</strong>
+                  <span>{t(`pay.cat.${key}.hint` as MessageKey)}</span>
+                </span>
+                <span className="pay-category-chevron" aria-hidden="true">{on ? "▾" : "▸"}</span>
+              </button>
+              {on ? <div className="pay-category-panel">{chosen}</div> : null}
+            </div>
+          );
+        })}
+      </div>
     </fieldset>
   );
 }

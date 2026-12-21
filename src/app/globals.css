@@ -2721,3 +2721,8 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
 .pay-category-soon .pay-category-num { background: #a9b3af; }
 .pay-appfee { color: var(--ink); font-weight: 700; }
 .pay-appfee-how { color: var(--muted); font-size: 0.9rem; }
+/* The chosen button opens: its options (and then the chosen option's details) sit directly under it. */
+.pay-category-group { display: grid; min-width: 0; }
+.pay-category-group-on .pay-category-on { border-bottom-left-radius: 0; border-bottom-right-radius: 0; box-shadow: none; }
+.pay-category .pay-category-chevron { margin-left: auto; flex: none; color: var(--cat, var(--muted)); font-size: 18px; }
+.pay-category-panel { display: grid; gap: 12px; min-width: 0; padding: 12px; border: 2px solid var(--cat, var(--green)); border-top: 0; border-left-width: 6px; border-radius: 0 0 8px 8px; background: #fff; }
