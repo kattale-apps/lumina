@@ -26,16 +26,12 @@ const parseWhole = (text: string) => {
  * Save in app: one goal, its items at today's price, the savings, and saving, buying, withdrawing
  * (free) and stopping. A top-up opens Pesapal's page in a sheet; it closes when the money arrives.
  */
-function SavingsGoal({ goal }: { goal: Goal }) {
+function SavingsGoal({ goal, onTopUp }: { goal: Goal; onTopUp: (id: Goal["id"]) => void }) {
   const t = useT();
   const m = (minor: number) => money(minor, goal.currency, goal.exponent);
-  const startTopUp = useMutation(api.savings.startTopUp);
-  const openPage = useAction(api.pesapalCheckout.openPage);
   const buy = useMutation(api.savings.buyWithSavings);
   const withdraw = useMutation(api.savings.requestWithdrawal);
   const stop = useMutation(api.savings.stopSaving);
-  const [amount, setAmount] = useState("");
-  const [sheet, setSheet] = useState<{ url: string; savedAt: number } | null>(null);
   const [out, setOut] = useState("");
   const [phone, setPhone] = useState(goal.phone ?? "");
   const [busy, setBusy] = useState(false);
@@ -44,11 +40,6 @@ function SavingsGoal({ goal }: { goal: Goal }) {
   const open = goal.status === "awaiting_payment";
   const toGo = Math.max(0, goal.goalMinor - Math.max(0, goal.availableMinor));
   const percent = goal.goalMinor > 0 ? Math.min(100, Math.round((Math.max(0, goal.availableMinor) / goal.goalMinor) * 100)) : 0;
-
-  // The top-up arrived: close Pesapal's page.
-  useEffect(() => {
-    if (sheet && goal.savedMinor > sheet.savedAt) setSheet(null);
-  }, [goal.savedMinor, sheet]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -101,27 +92,9 @@ function SavingsGoal({ goal }: { goal: Goal }) {
       {done ? <p className="form-success" role="status">{done}</p> : null}
 
       {open ? (
-        <form
-          className="save-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              const link = await startTopUp({ planId: goal.id, amountMinor: parseWhole(amount) });
-              const page = await openPage(link);
-              setSheet({ url: page.url, savedAt: goal.savedMinor });
-              setAmount("");
-            });
-          }}
-        >
-          <label htmlFor={`save-${goal.id}`}>{t("save.topUpLabel")}</label>
-          <input id={`save-${goal.id}`} inputMode="numeric" value={amount} placeholder={toGo > 0 ? toGo.toLocaleString("en-US") : ""} onChange={(e) => setAmount(e.target.value)} />
-          <button type="submit" className="button" disabled={busy || !amount.trim()}>{t("save.topUp")}</button>
-          <span className="hint">
-            {t("save.topUpRange", { min: m(goal.limits.minTopUpMinor), max: m(goal.limits.maxTopUpMinor) })} {t("kattale.providerFee", { provider: "Pesapal" })}
-            {goal.providerFeePercent !== null ? ` (${goal.providerFeePercent}%)` : ""}
-          </span>
-          {goal.topUpPending ? <span className="hint">{t("save.topUpPending")}</span> : null}
-        </form>
+        <button type="button" className="button button-small button-secondary wallet-goal-topup" onClick={() => onTopUp(goal.id)}>
+          ➕ {t("wallet.topUpThis")}
+        </button>
       ) : null}
 
       {open && goal.available && goal.availableMinor >= goal.goalMinor ? (
@@ -199,6 +172,129 @@ function SavingsGoal({ goal }: { goal: Goal }) {
         </button>
       ) : null}
 
+    </article>
+  );
+}
+
+const QUICK_TOP_UPS = [10_000, 50_000, 100_000, 500_000];
+
+/**
+ * The wallet at a glance, always first: the savings balance, what is due now on plans (with Pay),
+ * and one place to top up savings (choose the goal when there are several). Nothing saved yet: how
+ * to start saving.
+ */
+function WalletSummary({ wallet, goalId, onGoal }: { wallet: Wallet | null; goalId: Goal["id"] | null; onGoal: (id: Goal["id"]) => void }) {
+  const t = useT();
+  const startTopUp = useMutation(api.savings.startTopUp);
+  const openPage = useAction(api.pesapalCheckout.openPage);
+  const [amount, setAmount] = useState("");
+  const [sheet, setSheet] = useState<{ url: string; goalId: Goal["id"]; savedAt: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const currency = wallet?.savingsCurrency ?? "UGX";
+  const exponent = wallet?.savingsExponent ?? 0;
+  const m = (minor: number) => money(minor, currency, exponent);
+  const open = (wallet?.goals ?? []).filter((g) => g.status === "awaiting_payment");
+  const goal = open.find((g) => g.id === goalId) ?? open[0] ?? null;
+  // What needs paying now: missed or due plan payments, and application fees not paid yet.
+  const due = (wallet?.plans ?? []).flatMap((p) => {
+    const pm = (minor: number) => money(minor, p.currency, p.exponent);
+    const link = `/pay/${p.id}?k=${encodeURIComponent(p.accessKey)}`;
+    if (p.schedule && p.schedule.dueNowMinor > 0) return [{ id: p.id, label: t("wallet.dueOn", { number: p.number }), amount: pm(p.schedule.dueNowMinor), minor: p.schedule.dueNowMinor, link }];
+    const fee = p.status === "awaiting_payment" ? Math.max(0, p.applicationFeeMinor - p.feePaidMinor) : 0;
+    return fee > 0 ? [{ id: p.id, label: t("wallet.feeOn", { number: p.number }), amount: pm(fee), minor: fee, link }] : [];
+  });
+  const savedNow = open.find((g) => g.id === sheet?.goalId)?.savedMinor ?? 0;
+
+  // The top-up arrived: close Pesapal's page.
+  useEffect(() => {
+    if (sheet && savedNow > sheet.savedAt) setSheet(null);
+  }, [savedNow, sheet]);
+
+  async function topUp() {
+    if (!goal) return;
+    setBusy(true);
+    setError("");
+    try {
+      const link = await startTopUp({ planId: goal.id, amountMinor: parseWhole(amount) });
+      const page = await openPage(link);
+      setSheet({ url: page.url, goalId: goal.id, savedAt: goal.savedMinor });
+      setAmount("");
+    } catch (e) {
+      setError(errorText(e, t("common.genericError")));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="wallet-summary" id="wallet-top-up" aria-labelledby="wallet-balance-title">
+      <div className="wallet-balance">
+        <span id="wallet-balance-title">{t("wallet.balanceTitle")}</span>
+        <strong>{m(wallet?.savingsMinor ?? 0)}</strong>
+        <span className="wallet-balance-hint">{t("wallet.balanceHint")}</span>
+      </div>
+
+      {due.length ? (
+        <div className="wallet-due">
+          <p className="pay-subhead">{t("wallet.dueTitle")}</p>
+          <ul>
+            {due.map((d) => (
+              <li key={d.id}>
+                <span>{d.label}</span>
+                <Link className="button button-small" href={d.link}>{t("wallet.payDue", { amount: d.amount })}</Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {goal ? (
+        <form
+          className="wallet-topup"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void topUp();
+          }}
+        >
+          <p className="pay-subhead">{t("wallet.topUpTitle")}</p>
+          {open.length > 1 ? (
+            <>
+              <label htmlFor="topup-goal">{t("wallet.topUpFor")}</label>
+              <select id="topup-goal" value={goal.id} onChange={(e) => onGoal(e.target.value as Goal["id"])}>
+                {open.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {t("wallet.goalOption", { number: g.number, saved: money(Math.max(0, g.availableMinor), g.currency, g.exponent), goal: money(g.goalMinor, g.currency, g.exponent) })}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <span className="hint">{t("wallet.topUpOne", { number: goal.number, togo: m(Math.max(0, goal.goalMinor - Math.max(0, goal.availableMinor))) })}</span>
+          )}
+          <label htmlFor="topup-amount">{t("save.topUpLabel")}</label>
+          <input id="topup-amount" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <div className="quick-row" role="group" aria-label={t("save.topUpLabel")}>
+            {QUICK_TOP_UPS.map((q) => (
+              <button key={q} type="button" className={parseWhole(amount) === q ? "chip chip-on" : "chip"} onClick={() => setAmount(q.toLocaleString("en-US"))}>{m(q)}</button>
+            ))}
+          </div>
+          {error ? <p className="auth-message" role="alert">{error}</p> : null}
+          <button type="submit" className="button" disabled={busy || !amount.trim()}>{busy ? t("pay.opening") : t("save.topUp")}</button>
+          <span className="hint">
+            {t("save.topUpRange", { min: m(goal.limits.minTopUpMinor), max: m(goal.limits.maxTopUpMinor) })} {t("kattale.providerFee", { provider: "Pesapal" })}
+            {goal.providerFeePercent !== null ? ` (${goal.providerFeePercent}%)` : ""}
+          </span>
+          {goal.topUpPending ? <span className="hint">{t("save.topUpPending")}</span> : null}
+        </form>
+      ) : (
+        <div className="wallet-start">
+          <p className="pay-subhead">🐖 {t("wallet.startSaving")}</p>
+          <p className="hint">{t("wallet.startSavingHint")}</p>
+          <Link className="button" href="/shop">{t("wallet.chooseToSave")}</Link>
+        </div>
+      )}
+
       {sheet ? (
         <div className="pay-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Pesapal">
           <div className="pay-sheet">
@@ -207,7 +303,7 @@ function SavingsGoal({ goal }: { goal: Goal }) {
           </div>
         </div>
       ) : null}
-    </article>
+    </section>
   );
 }
 
@@ -376,6 +472,12 @@ export default function WalletPage() {
   const t = useT();
   const { isLoading, isAuthenticated } = useConvexAuth();
   const wallet = useQuery(api.wallet.myWallet, isAuthenticated ? {} : "skip");
+  // The goal the top-up form saves toward (a goal's own "Top up" button chooses it).
+  const [goalId, setGoalId] = useState<Goal["id"] | null>(null);
+  const chooseGoal = (id: Goal["id"]) => {
+    setGoalId(id);
+    document.getElementById("wallet-top-up")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   return (
     <CustomerShell signedIn={isAuthenticated}>
       <section className="workspace-section">
@@ -386,18 +488,14 @@ export default function WalletPage() {
           <p>
             {t("wallet.signIn")} <Link href="/sign-in">{t("common.signIn")}</Link>
           </p>
-        ) : !wallet || (wallet.plans.length === 0 && wallet.goals.length === 0) ? (
-          <p className="muted">{t("wallet.empty")}</p>
         ) : (
           <>
-            {wallet.goals.length ? (
-              <>
-                <p className="stat-value">{t("save.walletTotal", { amount: money(wallet.savingsMinor, wallet.savingsCurrency, wallet.savingsExponent) })}</p>
-                {wallet.goals.map((goal) => <SavingsGoal key={goal.id} goal={goal} />)}
-              </>
-            ) : null}
+            <WalletSummary wallet={wallet ?? null} goalId={goalId} onGoal={setGoalId} />
+            {wallet?.goals.map((goal) => <SavingsGoal key={goal.id} goal={goal} onTopUp={chooseGoal} />)}
+            {!wallet ? null : <>
             {wallet.plans.length ? <p className="hint">{t("wallet.intro")}</p> : null}
             {wallet.plans.map((plan) => <PlanCard key={plan.id} plan={plan} today={wallet.today} />)}
+            </>}
           </>
         )}
       </section>
