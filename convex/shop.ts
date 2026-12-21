@@ -1,3 +1,4 @@
+import { awgToMm2, cableLine, soldByMetre, voltageLine } from "./lib/productLines";
 import { ConvexError, v } from "convex/values";
 import { batteryRatings, ratingRows, specSearchText } from "./lib/batteryRatings";
 import { isPriorityProduct } from "./lib/priority";
@@ -180,6 +181,11 @@ export const catalogue = query({
         priority: isPriorityProduct(product),
         // Battery energy and power in Wh/kWh and W/kW, e.g. "5,120 Wh (5.12 kWh)", for the card.
         ratings: ratingRows(batteryRatings({ ...product, categoryKey: category.key, categoryName: category.name })).map((r) => r.value),
+        // Its voltage wherever known ("Vmp 41.8 V · Voc 49.9 V", "48 V"), a cable's size in mm²
+        // (from the AWG when only that is saved), and whether a cable is sold by the metre.
+        volts: voltageLine({ ...product, categoryKey: category.key, categoryName: category.name }, category.specFields),
+        cable: cableLine({ ...product, categoryKey: category.key, categoryName: category.name }),
+        perMetre: soldByMetre({ ...product, categoryKey: category.key, categoryName: category.name }),
         // Saved sizes with their units and the battery ratings, so search finds "5kwh" or "48v".
         specText: specSearchText({ ...product, categoryKey: category.key, categoryName: category.name }, category.specFields.filter((f) => !f.retired))
       });
@@ -265,10 +271,17 @@ export const productPage = query({
       if (value === undefined || value === "") continue;
       specs.push({
         label: field.label,
-        value: typeof value === "boolean" ? (value ? "Yes" : "No") : String(value),
-        unit: typeof value === "number" ? field.unit ?? null : null
+        // A wire gauge also in mm²: "6 AWG (13.3 mm²)".
+        value: typeof value === "boolean" ? (value ? "Yes" : "No") : field.key === "awg" && typeof value === "number" ? `${value} AWG (${awgToMm2(value)} mm²)` : String(value),
+        unit: typeof value === "number" && field.key !== "awg" ? field.unit ?? null : null
       });
     }
+    const facts = { ...product, categoryKey: category.key, categoryName: category.name };
+    // A cable saved only by its gauge still shows its size in mm².
+    const cable = cableLine(facts);
+    if (cable && !specs.some((s) => s.unit === "mm²")) specs.unshift({ label: "Size", value: cable, unit: null });
+    // Its voltage first, where known.
+    const volts = voltageLine(facts, category.specFields);
     // Every battery shows its energy in Wh and kWh (and discharge power in W and kW).
     for (const row of ratingRows(batteryRatings({ ...product, categoryKey: category.key, categoryName: category.name }))) {
       if (!specs.some((s) => s.label === row.label)) specs.push({ ...row, unit: null });
@@ -287,6 +300,8 @@ export const productPage = query({
       priceMinor: price?.listMinor ?? null,
       currency: price?.currency ?? null,
       exponent: currencyExponent(price?.currency ?? tenant.defaultCurrency),
+      volts,
+      perMetre: soldByMetre(facts),
       images,
       datasheets,
       specs

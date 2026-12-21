@@ -2740,3 +2740,11 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
 .terms-sheet-actions .button { margin: 0; }
 @media (min-width: 760px) { .terms-backdrop { align-items: center; } .terms-sheet { border-radius: 18px; } }
 .pay-category-change { justify-self: start; font-size: 14px; }
+
+/* Shop: each product's voltage and a cable's size, each on its own line; cables by the metre. */
+.shop-volts { margin: 2px 0; color: var(--ink); font-size: 14px; font-weight: 700; }
+.shop-cable { margin: 2px 0; color: var(--ink); font-size: 14px; }
+.metre-edit { display: grid; grid-template-columns: auto 96px; align-items: center; gap: 6px 8px; }
+.metre-edit label { font-size: 14px; font-weight: 700; }
+.metre-edit .muted { grid-column: 1 / -1; font-size: 13px; }
+.cart-qty-unit { font-size: 13px; font-weight: 700; align-self: center; }
