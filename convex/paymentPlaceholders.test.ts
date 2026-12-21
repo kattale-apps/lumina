@@ -72,11 +72,13 @@ describe("Checkout placeholders (Coming soon)", () => {
     ]);
     expect(shown.find((c) => c.category === "kattale")!.options[0]).toMatchObject({ comingSoon: false, color: "#1d64c4" });
 
-    // A placeholder can never be switched on or used to pay.
-    const pesapalFull = full[0].id;
-    await expect(asOwner.mutation(api.payments.setOptionEnabled, { tenantId, optionId: pesapalFull, enabled: true })).rejects.toThrow(/only listed as Coming soon/);
+    // A placeholder of a provider not connected can never be switched on or used to pay.
     const micropay = full[1].id;
     await expect(asOwner.mutation(api.payments.setOptionEnabled, { tenantId, optionId: micropay, enabled: true })).rejects.toThrow(/not connected yet/);
+    // Pesapal is connected for Pay in full: its placeholder can go live once switched on.
+    await asOwner.mutation(api.payments.setOptionEnabled, { tenantId, optionId: full[0].id, enabled: true });
+    const live = (await t.query(api.payments.checkoutOptions, {})).categories.find((c) => c.category === "full")!.options;
+    expect(live.map((o) => [o.providerName, o.comingSoon])).toEqual([["Pesapal", false], ["MicroPay", true]]);
   });
 
   test("the super admin can add or change a placeholder; Pesapal is not placeable where it is neither live nor Coming soon", async () => {
