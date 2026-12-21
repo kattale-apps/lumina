@@ -89,7 +89,8 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf
             <p className="eyebrow">{logoOf(page.brand) ? <img className="brand-logo-inline" src={logoOf(page.brand)} alt="" /> : null}<span className="brand-name" style={{ "--brand": brandColour(page.brand) } as CSSProperties}>{shopBrandName(page.brand)}</span> · <PartIcon part={page.type} /> {page.type}</p>
             <h2>{page.name}</h2>
             <p className="muted">{page.model} · {page.sku}</p>
-            <p className="stat-value">{page.priceMinor !== null && page.currency ? money(page.priceMinor, page.exponent, page.currency) : t("shop.priceOnRequest")}</p>
+            <p className="stat-value">{page.priceMinor !== null && page.currency ? `${money(page.priceMinor, page.exponent, page.currency)}${page.perMetre ? t("shop.perMetre") : ""}` : t("shop.priceOnRequest")}</p>
+            {page.volts ? <p className="shop-volts">⚡ {page.volts}</p> : null}
             <p><strong>{page.warrantyMonths ? t("shop.warrantyFull", { months: page.warrantyMonths }) : t("shop.warrantyAsk")}</strong></p>
             {page.description ? <SpecText text={page.description} first={8} className="" /> : null}
             {page.specs.length ? (
@@ -426,7 +427,7 @@ function Shop() {
         ? [
             `Hello ${data!.companyName}, I have placed an order:`,
             "",
-            ...lines.map((l, i) => `${i + 1}. ${l.qty} × ${l.p.brand} ${l.p.name} (${l.p.model}) - ${money((l.d.priceMinor ?? 0) * l.qty, data!.exponent, l.d.currency ?? currency)}`),
+            ...lines.map((l, i) => `${i + 1}. ${l.qty}${l.p.perMetre ? " m" : ""} × ${l.p.brand} ${l.p.name} (${l.p.model}) - ${money((l.d.priceMinor ?? 0) * l.qty, data!.exponent, l.d.currency ?? currency)}`),
             "",
             `Total: ${money(total, data!.exponent, currency)}`,
             `Name: ${who.name}`,
@@ -528,6 +529,8 @@ function Shop() {
                     </button>
                   ) : null}
                   <h3>{first.name}</h3>
+                  {variants.length === 1 && first.volts ? <p className="shop-volts">⚡ {first.volts}</p> : null}
+                  {variants.length === 1 && first.cable ? <p className="shop-cable">{first.cable}</p> : null}
                   {variants.length === 1 && first.ratings.length ? <p className="muted">{first.ratings.join(" · ")}</p> : null}
                   {variants.length === 1 && first.description ? <SpecText text={first.description} /> : null}
                   {variants.length > 1 ? <p className="muted">{t("shop.brandOptions", { count: variants.length })}</p> : null}
@@ -542,15 +545,33 @@ function Shop() {
                             {" "}{p.model}
                             {p.warrantyMonths ? t("shop.warranty", { months: p.warrantyMonths }) : ""}
                           </span>
+                          {variants.length > 1 && p.volts ? <div className="shop-volts">⚡ {p.volts}</div> : null}
+                          {variants.length > 1 && p.cable ? <div className="shop-cable">{p.cable}</div> : null}
                           {variants.length > 1 && p.ratings.length ? <div className="muted">{p.ratings.join(" · ")}</div> : null}
                           {variants.length > 1 && p.description ? <div className="shop-variant-note"><SpecText text={p.description} first={3} /></div> : null}
                           <button type="button" className="link-button" onClick={() => setDetailId(p.id)}>{t("shop.details")}</button>
                           <p className="stat-value">
-                            {!d ? "…" : d.priceMinor !== null && d.currency ? money(d.priceMinor, data.exponent, d.currency) : t("shop.priceOnRequest")}
+                            {!d ? "…" : d.priceMinor !== null && d.currency ? `${money(d.priceMinor, data.exponent, d.currency)}${p.perMetre ? t("shop.perMetre") : ""}` : t("shop.priceOnRequest")}
                           </p>
                         </div>
                         {d && d.priceMinor !== null ? (
-                          cart[p.id] ? (
+                          cart[p.id] && p.perMetre ? (
+                            // A cable sold by the metre: type how many metres; the line shows metres × price.
+                            <div className="metre-edit">
+                              <label htmlFor={`m-${p.id}`}>{t("shop.metres")}</label>
+                              <input
+                                id={`m-${p.id}`}
+                                className="cart-qty"
+                                type="number"
+                                inputMode="numeric"
+                                min={1}
+                                max={1000}
+                                value={cart[p.id]}
+                                onChange={(e) => { const n = Math.floor(Number(e.target.value)); if (Number.isFinite(n) && n >= 1) setQty(p.id, n); }}
+                              />
+                              <span className="muted">{t("shop.metreTotal", { metres: cart[p.id], amount: money((d.priceMinor ?? 0) * cart[p.id], data.exponent, d.currency ?? "") })}</span>
+                            </div>
+                          ) : cart[p.id] ? (
                             <div className="quick-row">
                               <button type="button" className="chip" aria-label={t("shop.fewer", { name: `${p.brand} ${p.name}` })} onClick={() => setCart((c) => { const n = { ...c, [p.id]: c[p.id] - 1 }; if (n[p.id] < 1) delete n[p.id]; return n; })}>−</button>
                               <strong>{cart[p.id]}</strong>
@@ -615,10 +636,11 @@ function Shop() {
                 {lines.map((l) => (
                   <li key={l.id}>
                     <strong>{l.p.brand} {l.p.name}</strong>
+                    {l.p.perMetre ? <span className="muted">{t("shop.metresTimes", { metres: l.qty, price: money(l.d.priceMinor ?? 0, data.exponent, l.d.currency ?? currency) })}</span> : null}
                     <span>{money((l.d.priceMinor ?? 0) * l.qty, data.exponent, l.d.currency ?? currency)}</span>
                     <div className="cart-line-edit">
                       <button type="button" className="chip" aria-label={t("shop.fewer", { name: `${l.p.brand} ${l.p.name}` })} onClick={() => setQty(l.id, l.qty - 1)}>−</button>
-                      <label className="visually-hidden" htmlFor={`qty-${l.id}`}>{`${l.p.brand} ${l.p.name}`}</label>
+                      <label className={l.p.perMetre ? "cart-qty-unit" : "visually-hidden"} htmlFor={`qty-${l.id}`}>{l.p.perMetre ? t("shop.metres") : `${l.p.brand} ${l.p.name}`}</label>
                       <input
                         id={`qty-${l.id}`}
                         className="cart-qty"
