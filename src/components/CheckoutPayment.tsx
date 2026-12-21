@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import { useT, type MessageKey } from "@/lib/i18n";
+import { parseContribution, providerFeeEstimate } from "../../convex/lib/kattale";
 
 type Checkout = FunctionReturnType<typeof api.payments.checkoutOptions>;
 type Category = Checkout["categories"][number];
@@ -17,6 +18,9 @@ export type PaymentChoice = {
   answers: { key: string; value: string }[];
   kind: Option["kind"];
   payMinor: number;
+  // Checkout with Kattale: the Academy contribution, and why it cannot be sent yet (null: fine).
+  contributionMinor?: number;
+  problem: string | null;
 };
 
 /** The fee on an order: a % (rounded up) plus a fixed amount, as the server works it out. */
@@ -49,9 +53,20 @@ export function CheckoutPayment({
   const [optionId, setOptionId] = useState<string>("");
   const [accepted, setAccepted] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [contributionText, setContributionText] = useState("");
 
   const options = useMemo(() => checkout.categories.find((c) => c.category === category)?.options ?? [], [checkout, category]);
   const option = options.find((o) => o.id === optionId) ?? null;
+  // Checkout with Kattale: the contribution typed, checked as the server will check it.
+  const rules = option?.contribution ?? null;
+  const contribution = rules ? parseContribution(contributionText) : undefined;
+  const contributionProblem = !rules
+    ? null
+    : contribution === undefined || contribution < rules.min
+      ? t("kattale.tooSmall", { min: money(rules.min) })
+      : contribution > rules.max
+        ? t("kattale.tooLarge", { max: money(rules.max) })
+        : null;
   const blockedReason = (o: Option): MessageKey | null => {
     if (o.accountsOnly && !signedIn) return "pay.signInFirst";
     if ((o.minTotalMinor !== null && totalMinor < o.minTotalMinor) || (o.maxTotalMinor !== null && totalMinor > o.maxTotalMinor)) return "pay.notThisAmount";
@@ -77,14 +92,17 @@ export function CheckoutPayment({
       accepted,
       answers: option.questions.map((q) => ({ key: q.key, value: answers[q.key] ?? "" })),
       kind: option.kind,
-      payMinor: totalMinor + feeOn(totalMinor, option)
+      payMinor: totalMinor + feeOn(totalMinor, option) + (option.contribution && !contributionProblem ? (contribution ?? 0) : 0),
+      contributionMinor: option.contribution ? contribution : undefined,
+      problem: contributionProblem
     });
-  }, [option, accepted, answers, totalMinor, onChange]);
+  }, [option, accepted, answers, totalMinor, onChange, contribution, contributionProblem]);
 
   function choose(id: string) {
     setOptionId(id);
     setAccepted(false);
     setAnswers({});
+    setContributionText("");
   }
 
   return (
@@ -134,6 +152,18 @@ export function CheckoutPayment({
       {option ? (
         <div className="pay-details">
           {LONG_TERM.has(option.category) ? <p className="hint">{t("pay.longTermNote")}</p> : null}
+          {rules ? (
+            <KattaleContribution
+              option={option}
+              rules={rules}
+              text={contributionText}
+              onText={setContributionText}
+              contribution={contributionProblem ? 0 : (contribution ?? 0)}
+              problem={contributionText.trim() ? contributionProblem : null}
+              totalMinor={totalMinor}
+              money={money}
+            />
+          ) : null}
           {option.questions.length ? (
             <div className="pay-questions">
               <p className="pay-subhead">{t("pay.questions")}</p>
@@ -186,5 +216,84 @@ export function CheckoutPayment({
         </div>
       ) : null}
     </fieldset>
+  );
+}
+
+/**
+ * Checkout with Kattale: the buyer's contribution to the Solar Switch App Academy (required, at
+ * least the minimum, non-refundable), why it is asked for, the whole bill, and the payment
+ * provider's own service fee, which is not on the bill but is shown up front as an estimate.
+ */
+function KattaleContribution({
+  option,
+  rules,
+  text,
+  onText,
+  contribution,
+  problem,
+  totalMinor,
+  money
+}: {
+  option: Option;
+  rules: NonNullable<Option["contribution"]>;
+  text: string;
+  onText: (text: string) => void;
+  contribution: number;
+  problem: string | null;
+  totalMinor: number;
+  money: (minor: number) => string;
+}) {
+  const t = useT();
+  const fee = feeOn(totalMinor, option);
+  const bill = totalMinor + fee + contribution;
+  const providerFee = providerFeeEstimate(bill, option.providerFeePercent);
+  return (
+    <div className="kattale">
+      <p className="pay-subhead">{t("kattale.title")}</p>
+      <div className="kattale-helper" role="note">
+        <span aria-hidden="true">🎓</span>
+        <p>{t("kattale.why")} {t("kattale.rules", { min: money(rules.min) })}</p>
+      </div>
+      <label htmlFor="kattale-amount">{t("kattale.amount", { currency: "UGX" })} *</label>
+      <input
+        id="kattale-amount"
+        inputMode="numeric"
+        autoComplete="off"
+        required
+        placeholder={rules.min.toLocaleString("en-US")}
+        value={text}
+        aria-invalid={Boolean(problem)}
+        aria-describedby={problem ? "kattale-problem" : undefined}
+        onChange={(e) => onText(e.target.value)}
+      />
+      <div className="quick-row kattale-quick" role="group" aria-label={t("kattale.amount", { currency: "UGX" })}>
+        {rules.quick.map((amount) => (
+          <button key={amount} type="button" className={contribution === amount ? "chip chip-on" : "chip"} aria-pressed={contribution === amount} onClick={() => onText(amount.toLocaleString("en-US"))}>
+            {money(amount)}
+          </button>
+        ))}
+      </div>
+      {problem ? <p id="kattale-problem" className="auth-message" role="alert">{problem}</p> : null}
+
+      <p className="pay-subhead">{t("kattale.bill")}</p>
+      <dl className="kattale-bill">
+        <dt>{t("kattale.order")}</dt>
+        <dd>{money(totalMinor)}</dd>
+        {fee > 0 ? (
+          <>
+            <dt>{t("kattale.fee")}</dt>
+            <dd>{money(fee)}</dd>
+          </>
+        ) : null}
+        <dt>{t("kattale.contribution")}</dt>
+        <dd>{contribution ? money(contribution) : "—"}</dd>
+        <dt className="kattale-total">{t("kattale.total")}</dt>
+        <dd className="kattale-total">{money(bill)}</dd>
+      </dl>
+      <p className="hint kattale-provider-fee">
+        {t("kattale.providerFee", { provider: option.connectorName || option.name })}{" "}
+        {providerFee !== null ? t("kattale.providerFeeEstimate", { amount: money(providerFee), percent: String(option.providerFeePercent) }) : null}
+      </p>
+    </div>
   );
 }

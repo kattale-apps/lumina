@@ -1547,7 +1547,9 @@ export default defineSchema({
   // financier or gateway of a kind already connected is a new option here, with no code.
   paymentOptions: defineTable({
     tenantId: v.id("tenants"),
-    category: v.union(v.literal("full"), v.literal("instalments"), v.literal("payg"), v.literal("wallet")),
+    // "kattale": Checkout with Kattale, which adds the buyer's contribution to the Solar Switch App
+    // Academy to the bill (convex/lib/kattale.ts).
+    category: v.union(v.literal("full"), v.literal("instalments"), v.literal("payg"), v.literal("wallet"), v.literal("kattale")),
     connector: v.string(),
     // "sandbox": test money only. The dev site only ever uses sandbox.
     mode: v.union(v.literal("sandbox"), v.literal("live")),
@@ -1566,6 +1568,9 @@ export default defineSchema({
     feeFixedMinor: v.optional(v.number()),
     // Taken from a refund of savings or a cancelled plan.
     refundFeeMinor: v.optional(v.number()),
+    // The provider's own service fee as a % (e.g. Pesapal's), from its rate card. Never added to
+    // the bill: the provider adds it on its payment page; checkout only shows the estimate.
+    providerFeePercent: v.optional(v.number()),
     // Long-term plans (instalments, wallet): the minimum deposit the customer must pay, when set
     // (otherwise the customer chooses), the longest plan, and when the item is reserved.
     minDepositPercent: v.optional(v.number()),
@@ -1601,7 +1606,7 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     orderId: v.id("shopOrders"),
     optionId: v.id("paymentOptions"),
-    category: v.union(v.literal("full"), v.literal("instalments"), v.literal("payg"), v.literal("wallet")),
+    category: v.union(v.literal("full"), v.literal("instalments"), v.literal("payg"), v.literal("wallet"), v.literal("kattale")),
     connector: v.string(),
     mode: v.union(v.literal("sandbox"), v.literal("live")),
     optionName: v.string(),
@@ -1609,7 +1614,10 @@ export default defineSchema({
     currency: v.string(),
     orderTotalMinor: v.number(),
     feeMinor: v.number(),
-    // What the customer pays in all (order + fee); a financier's plan: what it finances.
+    // Checkout with Kattale: the buyer's contribution to the Solar Switch App Academy, included in
+    // amountMinor. Non-refundable: a refund of this plan never includes it.
+    contributionMinor: v.optional(v.number()),
+    // What the customer pays in all (order + fee + contribution); a financier's plan: what it finances.
     amountMinor: v.number(),
     status: v.union(
       v.literal("awaiting_payment"),
@@ -1655,6 +1663,10 @@ export default defineSchema({
     mode: v.union(v.literal("sandbox"), v.literal("live")),
     reference: v.string(),
     providerReference: v.optional(v.string()),
+    // A payment through a gateway that hosts its own payment page (Pesapal): the gateway's id for
+    // it (Pesapal's order tracking id) and that page, so it can be reopened while pending.
+    trackingId: v.optional(v.string()),
+    providerUrl: v.optional(v.string()),
     note: v.optional(v.string()),
     createdAt: v.number(),
     settledAt: v.optional(v.number())
@@ -1662,4 +1674,26 @@ export default defineSchema({
     .index("by_plan_time", ["planId", "createdAt"])
     .index("by_tenant_time", ["tenantId", "createdAt"])
     .index("by_reference", ["reference"])
+    .index("by_tracking", ["trackingId"]),
+
+  // The Solar Switch App Academy fund: every contribution made through Checkout with Kattale,
+  // credited in full once its plan is paid. Append-only, never edited; credits are positive. A
+  // contribution is non-refundable, so only a reversal by the payment provider (a chargeback)
+  // takes money out, as its own negative row.
+  academyFund: defineTable({
+    tenantId: v.id("tenants"),
+    kind: v.union(v.literal("contribution"), v.literal("reversal")),
+    amountMinor: v.number(),
+    currency: v.string(),
+    planId: v.id("paymentPlans"),
+    orderId: v.id("shopOrders"),
+    orderNumber: v.string(),
+    contributorName: v.string(),
+    customerAccountId: v.optional(v.id("customerAccounts")),
+    // The payment it came with (paymentLedger reference).
+    reference: v.string(),
+    createdAt: v.number()
+  })
+    .index("by_tenant_time", ["tenantId", "createdAt"])
+    .index("by_plan", ["planId"])
 });

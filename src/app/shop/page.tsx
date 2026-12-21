@@ -383,6 +383,7 @@ function Shop() {
     setError("");
     if (withPayment) {
       if (!payChoice) return setError(t("pay.chooseFirst"));
+      if (payChoice.problem) return setError(payChoice.problem);
       if (!payChoice.accepted) return setError(t("pay.acceptFirst"));
     }
     setBusy(true);
@@ -397,7 +398,8 @@ function Shop() {
           website: guest.website || undefined,
           optionId: payChoice.optionId,
           termsVersion: payChoice.termsVersion,
-          answers: payChoice.answers
+          answers: payChoice.answers,
+          contributionMinor: payChoice.contributionMinor
         });
         if (started) {
           track("order", { label: `${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(total, data!.exponent, currency)}, with payment` });

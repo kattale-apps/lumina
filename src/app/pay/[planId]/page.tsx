@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Component, useEffect, useState, type ReactNode } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -58,9 +58,22 @@ function Status({ planId, accessKey }: { planId: Id<"paymentPlans">; accessKey: 
         <li>{t("pay.option", { name: `${t(`pay.cat.${plan.category}` as MessageKey)} · ${plan.optionName}` })}</li>
         <li>{t("pay.orderTotal", { amount: m(plan.orderTotalMinor) })}</li>
         {plan.feeMinor > 0 ? <li>{t("pay.feeLine", { amount: m(plan.feeMinor) })}</li> : null}
+        {plan.contributionMinor > 0 ? <li>{t("pay.contributionLine", { amount: m(plan.contributionMinor) })}</li> : null}
         <li><strong>{t("pay.totalLine", { amount: m(plan.amountMinor) })}</strong></li>
         {plan.kind !== "financier" ? <li>{t("pay.paidLine", { amount: m(plan.paidMinor) })}</li> : null}
       </ul>
+      {plan.status === "paid" && plan.contributionMinor > 0 ? <p className="form-success">{t("kattale.thanks", { amount: m(plan.contributionMinor) })}</p> : null}
+
+      {plan.payOnline ? (
+        <PayOnline
+          planId={planId}
+          accessKey={accessKey}
+          provider={plan.providerName}
+          owed={m(Math.max(0, plan.amountMinor - plan.paidMinor))}
+          feeEstimate={plan.providerFeeEstimateMinor !== null ? m(plan.providerFeeEstimateMinor) : null}
+          feePercent={plan.providerFeePercent}
+        />
+      ) : null}
 
       {plan.canTest ? (
         <div className="pay-test">
@@ -120,6 +133,60 @@ export default function PayPage() {
   );
 }
 
+
+/**
+ * "Pay now" for a gateway with its own payment page (Pesapal): the page opens in a sheet over this
+ * one, so the customer stays on the site (and inside the Android app). When the payment is
+ * confirmed this page updates by itself and the sheet closes; Pesapal may also send the whole
+ * window to /pay/return, which comes back here.
+ */
+function PayOnline({ planId, accessKey, provider, owed, feeEstimate, feePercent }: {
+  planId: Id<"paymentPlans">;
+  accessKey: string;
+  provider: string;
+  owed: string;
+  feeEstimate: string | null;
+  feePercent: number | null;
+}) {
+  const t = useT();
+  const open = useAction(api.pesapalCheckout.openPage);
+  const [url, setUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function pay() {
+    setBusy(true);
+    setError("");
+    try {
+      setUrl((await open({ planId, key: accessKey })).url);
+    } catch (e) {
+      setError(e instanceof ConvexError && typeof e.data === "string" ? e.data : t("common.genericError"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="pay-online">
+      <p className="hint">
+        {t("kattale.providerFee", { provider })}{" "}
+        {feeEstimate ? t("kattale.providerFeeEstimate", { amount: feeEstimate, percent: String(feePercent) }) : null}
+      </p>
+      {error ? <p className="auth-message" role="alert">{error}</p> : null}
+      <button type="button" className="button" disabled={busy} onClick={pay}>
+        {busy ? t("pay.opening") : t("pay.payNow", { amount: owed, provider })}
+      </button>
+      {url ? (
+        <div className="pay-sheet-backdrop" role="dialog" aria-modal="true" aria-label={provider}>
+          <div className="pay-sheet">
+            <button type="button" className="product-sheet-close" aria-label={t("pay.closePage")} onClick={() => setUrl(null)}>×</button>
+            <iframe className="pay-sheet-frame" src={url} title={provider} allow="payment" />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 /** A wrong or old link makes the status query throw: show a plain message instead of a crash. */
 class PayErrorBoundary extends Component<{ message: string; children: ReactNode }, { failed: boolean }> {

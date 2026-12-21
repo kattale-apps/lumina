@@ -9,14 +9,17 @@
  * coming) and cannot be switched on yet.
  */
 
-export const PAYMENT_CATEGORIES = ["full", "instalments", "payg", "wallet"] as const;
+export const PAYMENT_CATEGORIES = ["full", "instalments", "payg", "wallet", "kattale"] as const;
 export type PaymentCategory = (typeof PAYMENT_CATEGORIES)[number];
 
 export const CATEGORY_LABELS: Record<PaymentCategory, string> = {
   full: "Pay in full",
   instalments: "Pay in instalments",
   payg: "Pay as you use",
-  wallet: "Save up for it"
+  wallet: "Save up for it",
+  // Our social enterprise: the bill carries the buyer's contribution to the Solar Switch App
+  // Academy (convex/lib/kattale.ts).
+  kattale: "Checkout with Kattale"
 };
 
 export type ConnectorKind = "gateway" | "financier" | "plan" | "test";
@@ -54,13 +57,16 @@ export const CONNECTORS: readonly ConnectorInfo[] = [
       "For a financier or credit provider without a direct connection: the customer's application is listed under Payment plans, the super admin shares it with the financier as its workflow says, and records the financier's approve or decline decision here."
   },
   {
+    // Connected for Checkout with Kattale. Pesapal for the other categories comes on their own
+    // branches, each with its own connector entry.
     key: "pesapal",
     name: "Pesapal",
     kind: "gateway",
-    categories: ["full", "instalments", "wallet"],
-    ready: false,
+    categories: ["kattale"],
+    ready: true,
     sandboxOnly: false,
-    description: "Mobile money and card payments through Pesapal (phase 2)."
+    description:
+      "Mobile money and card payments through Pesapal's payment page. Sandbox and live each need their own Pesapal keys (convex/lib/pesapal.ts); Pesapal adds its own service fee on its page."
   },
   {
     key: "micropay",
