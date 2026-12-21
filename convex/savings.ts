@@ -16,6 +16,7 @@ import {
   savingsBalance
 } from "./lib/savings";
 import { randomKey } from "./payments";
+import { moveToGoal, walletBalance, walletRows } from "./generalWallet";
 import { hiddenShopBrands, shownInShop } from "./shopBrands";
 
 /**
@@ -115,18 +116,25 @@ export const startTopUp = mutation({
   }
 });
 
-/** Buys the goal's items with its savings, at today's shop price. */
+/**
+ * Buys the goal's items at today's shop price: with the goal's own savings first (saved before
+ * the wallet had one balance), then the wallet balance.
+ */
 export const buyWithSavings = mutation({
   args: { planId: v.id("paymentPlans") },
   handler: async (ctx, args) => {
-    const { plan, profile } = await myGoal(ctx, args.planId);
+    const { plan, profile, account } = await myGoal(ctx, args.planId);
     if (plan.status !== "awaiting_payment") throw new ConvexError("This goal is closed.");
     const order = await ctx.db.get(plan.orderId);
     if (!order || order.status === "cancelled") throw new ConvexError("This order is no longer open.");
     const price = await currentPrice(ctx, order);
     if (!price.available) throw new ConvexError("One of the items is not available right now. Contact us, or withdraw your savings.");
     const balance = goalBalance(plan, await ledgerOf(ctx, plan._id));
-    if (balance.availableMinor < price.totalMinor) throw new ConvexError("Your savings do not cover today's price yet.");
+    const fromGoal = Math.min(Math.max(0, balance.availableMinor), price.totalMinor);
+    const fromWallet = price.totalMinor - fromGoal;
+    const wallet = walletBalance(await walletRows(ctx, account._id), plan.mode);
+    if (fromWallet > Math.max(0, wallet.availableMinor)) throw new ConvexError("Your wallet balance does not cover today's price yet.");
+    await moveToGoal(ctx, account, plan, fromWallet);
     const now = Date.now();
     await ctx.db.patch(order._id, {
       items: order.items.map((item, i) => ({ ...item, unitPriceMinor: price.lines[i].unitPriceMinor! })),
@@ -142,7 +150,7 @@ export const buyWithSavings = mutation({
       entityId: plan._id,
       summary: `Bought order ${order.number ?? ""} with Save in app savings`
     });
-    return { totalMinor: price.totalMinor, leftMinor: balance.availableMinor - price.totalMinor };
+    return { totalMinor: price.totalMinor, leftMinor: Math.max(0, balance.availableMinor) + Math.max(0, wallet.availableMinor) - price.totalMinor };
   }
 });
 
@@ -208,7 +216,47 @@ export const adminWithdrawals = query({
       .withIndex("by_tenant_purpose", (q) => q.eq("tenantId", args.tenantId).eq("purpose", "withdrawal"))
       .order("desc")
       .take(100);
-    const out = [];
+    const out: {
+      id: Id<"paymentLedger"> | Id<"walletLedger">;
+      reference: string;
+      amountMinor: number;
+      currency: string;
+      exponent: number;
+      status: "pending" | "succeeded" | "failed";
+      payoutTo: string;
+      customerName: string;
+      number: string;
+      sandbox: boolean;
+      providerReference: string | null;
+      note: string | null;
+      createdAt: number;
+      settledAt: number | null;
+    }[] = [];
+    // Withdrawals from the wallet balance (convex/generalWallet.ts): no order number.
+    const fromWallet = await ctx.db
+      .query("walletLedger")
+      .withIndex("by_tenant_kind", (q) => q.eq("tenantId", args.tenantId).eq("kind", "withdrawal"))
+      .order("desc")
+      .take(100);
+    for (const row of fromWallet) {
+      const account = await ctx.db.get(row.customerAccountId);
+      out.push({
+        id: row._id,
+        reference: row.reference,
+        amountMinor: row.amountMinor,
+        currency: row.currency,
+        exponent: currencyExponent(row.currency),
+        status: row.status,
+        payoutTo: row.payoutTo ?? "",
+        customerName: account?.name ?? "",
+        number: "",
+        sandbox: row.mode === "sandbox",
+        providerReference: row.providerReference ?? null,
+        note: row.note ?? null,
+        createdAt: row.createdAt,
+        settledAt: row.settledAt ?? null
+      });
+    }
     for (const row of rows) {
       const order = await ctx.db.get(row.orderId);
       out.push({
@@ -234,11 +282,19 @@ export const adminWithdrawals = query({
 
 /** Super admin: a withdrawal paid out (with the mobile money reference) or not (the money stays saved). */
 export const settleWithdrawal = mutation({
-  args: { tenantId: v.id("tenants"), ledgerId: v.id("paymentLedger"), outcome: v.union(v.literal("paid"), v.literal("not_paid")), reference: v.optional(v.string()), note: v.optional(v.string()) },
+  args: {
+    tenantId: v.id("tenants"),
+    // A goal's withdrawal (paymentLedger) or one from the wallet balance (walletLedger).
+    ledgerId: v.union(v.id("paymentLedger"), v.id("walletLedger")),
+    outcome: v.union(v.literal("paid"), v.literal("not_paid")),
+    reference: v.optional(v.string()),
+    note: v.optional(v.string())
+  },
   handler: async (ctx, args) => {
     const { profile } = await requireTenantMembership(ctx, args.tenantId, ["super_admin"]);
     const row = await ctx.db.get(args.ledgerId);
-    if (!row || row.tenantId !== args.tenantId || row.purpose !== "withdrawal") throw new ConvexError("That withdrawal does not exist.");
+    const withdrawal = row && ("purpose" in row ? row.purpose === "withdrawal" : "kind" in row && row.kind === "withdrawal");
+    if (!row || row.tenantId !== args.tenantId || !withdrawal) throw new ConvexError("That withdrawal does not exist.");
     if (row.status !== "pending") throw new ConvexError("This withdrawal has already been settled.");
     const reference = args.reference?.trim().slice(0, 100);
     if (args.outcome === "paid" && !reference) throw new ConvexError("Enter the mobile money transaction reference.");
@@ -252,9 +308,9 @@ export const settleWithdrawal = mutation({
     await recordAudit(ctx, profile, {
       tenantId: args.tenantId,
       action: `savings.withdrawal.${args.outcome}`,
-      entityType: "paymentLedger",
+      entityType: "customerAccountId" in row ? "walletLedger" : "paymentLedger",
       entityId: row._id,
-      summary: `${args.outcome === "paid" ? "Paid out" : "Did not pay out"} a Save in app withdrawal (${row.reference})`
+      summary: `${args.outcome === "paid" ? "Paid out" : "Did not pay out"} a wallet withdrawal (${row.reference})`
     });
     return { ok: true };
   }

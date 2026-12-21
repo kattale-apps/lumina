@@ -7,6 +7,7 @@ import { addDays, cancellationFee, ugandaToday } from "./lib/planSchedule";
 import { MAX_TOP_UP, MIN_TOP_UP, MIN_WITHDRAWAL, isSaveInApp } from "./lib/savings";
 import { paidSoFar, planState } from "./payments";
 import { currentPrice, goalBalance } from "./savings";
+import { walletBalance, walletRows, walletSummary } from "./generalWallet";
 
 /**
  * The customer's wallet: their applications (instalments, pay as you use, save up for it with an
@@ -44,6 +45,9 @@ export const myWallet = query({
     const today = ugandaToday(now);
     const soon = addDays(today, REMIND_DAYS_AHEAD);
     const rows = [];
+    // The wallet balance (one per buyer, for any order); goals are optional targets that use it.
+    const general = await walletSummary(ctx, account);
+    const walletEntries = await walletRows(ctx, account._id);
     // Save in app: each goal, its items at today's price, and its savings.
     const goals = [];
     for (const plan of plans) {
@@ -69,6 +73,8 @@ export const myWallet = query({
           startTotalMinor: plan.status === "paid" ? null : order.totalMinor,
           items: (price?.lines ?? order.items.map((i) => ({ productId: i.productId, name: `${i.brand} ${i.name}`, model: i.model, quantity: i.quantity, startPriceMinor: i.unitPriceMinor, unitPriceMinor: i.unitPriceMinor }))),
           ...balance,
+          // The wallet balance that can go toward this goal too (same mode: test money stays test).
+          walletMinor: Math.max(0, walletBalance(walletEntries, plan.mode).availableMinor),
           // A top-up started but not confirmed by Pesapal yet.
           topUpPending: ledger.some((row) => row.purpose === "saving" && row.kind === "payment" && row.status === "pending" && row.providerUrl),
           history: ledger
@@ -139,10 +145,12 @@ export const myWallet = query({
       today,
       plans: rows,
       goals,
-      // Everything saved in the app that the buyer can spend or withdraw now.
-      savingsMinor: goals.reduce((sum, g) => sum + Math.max(0, g.availableMinor), 0),
-      savingsCurrency: goals[0]?.currency ?? "UGX",
-      savingsExponent: goals[0]?.exponent ?? 0
+      general,
+      // Everything in the app the buyer can spend or withdraw now: the wallet balance, plus any
+      // savings kept on a goal from before the wallet had one balance.
+      savingsMinor: Math.max(0, general.availableMinor) + goals.reduce((sum, g) => sum + Math.max(0, g.availableMinor), 0),
+      savingsCurrency: general.currency,
+      savingsExponent: general.exponent
     };
   }
 });

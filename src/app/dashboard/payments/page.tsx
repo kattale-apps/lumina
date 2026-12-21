@@ -344,7 +344,7 @@ function Withdrawals({ tenantId }: { tenantId: Id<"tenants"> }) {
   const [error, setError] = useState("");
   if (!rows) return null;
   const waiting = rows.filter((r) => r.status === "pending");
-  async function run(id: Id<"paymentLedger">, outcome: "paid" | "not_paid") {
+  async function run(id: Id<"paymentLedger"> | Id<"walletLedger">, outcome: "paid" | "not_paid") {
     setError("");
     try {
       if (outcome === "not_paid" && !window.confirm("Mark this withdrawal as not paid out? The money stays in the customer's savings.")) return;
@@ -371,7 +371,7 @@ function Withdrawals({ tenantId }: { tenantId: Id<"tenants"> }) {
                 {r.sandbox ? <span className="pill pill-warn">Sandbox</span> : null}
               </span>
               <span className="record-meta">
-                Order {r.number} · {r.reference} · asked {new Date(r.createdAt).toLocaleString()}
+                {r.number ? `Order ${r.number}` : "Wallet"} · {r.reference} · asked {new Date(r.createdAt).toLocaleString()}
                 {r.providerReference ? ` · ref ${r.providerReference}` : ""}
                 {r.note && r.status !== "pending" ? ` · ${r.note}` : ""}
               </span>

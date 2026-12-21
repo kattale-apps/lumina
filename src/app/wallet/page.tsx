@@ -26,7 +26,7 @@ const parseWhole = (text: string) => {
  * Save in app: one goal, its items at today's price, the savings, and saving, buying, withdrawing
  * (free) and stopping. A top-up opens Pesapal's page in a sheet; it closes when the money arrives.
  */
-function SavingsGoal({ goal, onTopUp }: { goal: Goal; onTopUp: (id: Goal["id"]) => void }) {
+function SavingsGoal({ goal, onTopUp }: { goal: Goal; onTopUp: () => void }) {
   const t = useT();
   const m = (minor: number) => money(minor, goal.currency, goal.exponent);
   const buy = useMutation(api.savings.buyWithSavings);
@@ -38,8 +38,11 @@ function SavingsGoal({ goal, onTopUp }: { goal: Goal; onTopUp: (id: Goal["id"]) 
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const open = goal.status === "awaiting_payment";
-  const toGo = Math.max(0, goal.goalMinor - Math.max(0, goal.availableMinor));
-  const percent = goal.goalMinor > 0 ? Math.min(100, Math.round((Math.max(0, goal.availableMinor) / goal.goalMinor) * 100)) : 0;
+  // A goal is a target: what counts toward it is the wallet balance, plus anything kept on the
+  // goal itself from before the wallet had one balance.
+  const have = Math.max(0, goal.availableMinor) + goal.walletMinor;
+  const toGo = Math.max(0, goal.goalMinor - have);
+  const percent = goal.goalMinor > 0 ? Math.min(100, Math.round((have / goal.goalMinor) * 100)) : 0;
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -69,20 +72,24 @@ function SavingsGoal({ goal, onTopUp }: { goal: Goal; onTopUp: (id: Goal["id"]) 
       <dl className="kattale-bill">
         <dt>{open ? t("save.goal") : t("plan.total")}</dt>
         <dd>{m(goal.goalMinor)}</dd>
-        <dt>{t("save.saved")}</dt>
-        <dd>{m(goal.savedMinor)}</dd>
+        {goal.savedMinor > 0 ? (
+          <>
+            <dt>{t("save.keptOnGoal")}</dt>
+            <dd>{m(Math.max(0, goal.availableMinor))}</dd>
+          </>
+        ) : null}
         {goal.pendingWithdrawalMinor > 0 ? (
           <>
             <dt>{t("save.pendingWithdrawal")}</dt>
             <dd>{m(goal.pendingWithdrawalMinor)}</dd>
           </>
         ) : null}
-        <dt className="kattale-total">{t("save.available")}</dt>
-        <dd className="kattale-total">{m(Math.max(0, goal.availableMinor))}</dd>
         {open ? (
           <>
-            <dt>{t("save.toGo")}</dt>
-            <dd>{m(toGo)}</dd>
+            <dt>{t("save.inWallet")}</dt>
+            <dd>{m(goal.walletMinor)}</dd>
+            <dt className="kattale-total">{t("save.toGo")}</dt>
+            <dd className="kattale-total">{m(toGo)}</dd>
           </>
         ) : null}
       </dl>
@@ -92,12 +99,12 @@ function SavingsGoal({ goal, onTopUp }: { goal: Goal; onTopUp: (id: Goal["id"]) 
       {done ? <p className="form-success" role="status">{done}</p> : null}
 
       {open ? (
-        <button type="button" className="button button-small button-secondary wallet-goal-topup" onClick={() => onTopUp(goal.id)}>
-          ➕ {t("wallet.topUpThis")}
+        <button type="button" className="button button-small button-secondary wallet-goal-topup" onClick={onTopUp}>
+          ➕ {t("wallet.topUpWallet")}
         </button>
       ) : null}
 
-      {open && goal.available && goal.availableMinor >= goal.goalMinor ? (
+      {open && goal.available && have >= goal.goalMinor ? (
         <button
           type="button"
           className="button"
@@ -178,48 +185,76 @@ function SavingsGoal({ goal, onTopUp }: { goal: Goal; onTopUp: (id: Goal["id"]) 
 
 const QUICK_TOP_UPS = [10_000, 50_000, 100_000, 500_000];
 
-/**
- * The wallet at a glance, always first: the savings balance, what is due now on plans (with Pay),
- * and one place to top up savings (choose the goal when there are several). Nothing saved yet: how
- * to start saving.
- */
-function WalletSummary({ wallet, goalId, onGoal }: { wallet: Wallet | null; goalId: Goal["id"] | null; onGoal: (id: Goal["id"]) => void }) {
+/** No buyer account yet (usually staff): the name and phone that open one, and with it the wallet. */
+function OpenWallet() {
   const t = useT();
-  const startTopUp = useMutation(api.savings.startTopUp);
-  const openPage = useAction(api.pesapalCheckout.openPage);
-  const [amount, setAmount] = useState("");
-  const [sheet, setSheet] = useState<{ url: string; goalId: Goal["id"]; savedAt: number } | null>(null);
+  const register = useMutation(api.shop.registerCustomer);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const currency = wallet?.savingsCurrency ?? "UGX";
-  const exponent = wallet?.savingsExponent ?? 0;
-  const m = (minor: number) => money(minor, currency, exponent);
-  const open = (wallet?.goals ?? []).filter((g) => g.status === "awaiting_payment");
-  const goal = open.find((g) => g.id === goalId) ?? open[0] ?? null;
+  return (
+    <form
+      className="wallet-topup"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError("");
+        register({ name, phone })
+          .catch((err) => setError(errorText(err, t("common.genericError"))))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <p className="pay-subhead">{t("wallet.openTitle")}</p>
+      <span className="hint">{t("wallet.openHint")}</span>
+      <label htmlFor="ow-name">{t("estimate.yourName")}</label>
+      <input id="ow-name" required maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+      <label htmlFor="ow-phone">{t("estimate.phone")}</label>
+      <input id="ow-phone" required type="tel" autoComplete="tel" placeholder="+256 700 000000" value={phone} onChange={(e) => setPhone(e.target.value)} />
+      {error ? <p className="auth-message" role="alert">{error}</p> : null}
+      <button type="submit" className="button" disabled={busy || !name.trim() || !phone.trim()}>{t("wallet.openButton")}</button>
+    </form>
+  );
+}
+
+/**
+ * The wallet at a glance, always first: one balance for any order, what is due now on plans (with
+ * Pay), topping up (Pesapal), withdrawing (free) and the history. A savings goal is optional.
+ */
+function WalletSummary({ wallet }: { wallet: Wallet }) {
+  const t = useT();
+  const g = wallet.general;
+  const startTopUp = useMutation(api.generalWallet.startTopUp);
+  const openPage = useAction(api.pesapalCheckout.openWalletPage);
+  const withdraw = useMutation(api.generalWallet.requestWithdrawal);
+  const [amount, setAmount] = useState("");
+  const [out, setOut] = useState("");
+  const [phone, setPhone] = useState(g.phone);
+  const [sheet, setSheet] = useState<{ url: string; toppedUpAt: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const m = (minor: number) => money(minor, g.currency, g.exponent);
   // What needs paying now: missed or due plan payments, and application fees not paid yet.
-  const due = (wallet?.plans ?? []).flatMap((p) => {
+  const due = wallet.plans.flatMap((p) => {
     const pm = (minor: number) => money(minor, p.currency, p.exponent);
     const link = `/pay/${p.id}?k=${encodeURIComponent(p.accessKey)}`;
-    if (p.schedule && p.schedule.dueNowMinor > 0) return [{ id: p.id, label: t("wallet.dueOn", { number: p.number }), amount: pm(p.schedule.dueNowMinor), minor: p.schedule.dueNowMinor, link }];
+    if (p.schedule && p.schedule.dueNowMinor > 0) return [{ id: p.id, label: t("wallet.dueOn", { number: p.number }), amount: pm(p.schedule.dueNowMinor), link }];
     const fee = p.status === "awaiting_payment" ? Math.max(0, p.applicationFeeMinor - p.feePaidMinor) : 0;
-    return fee > 0 ? [{ id: p.id, label: t("wallet.feeOn", { number: p.number }), amount: pm(fee), minor: fee, link }] : [];
+    return fee > 0 ? [{ id: p.id, label: t("wallet.feeOn", { number: p.number }), amount: pm(fee), link }] : [];
   });
-  const savedNow = open.find((g) => g.id === sheet?.goalId)?.savedMinor ?? 0;
 
   // The top-up arrived: close Pesapal's page.
   useEffect(() => {
-    if (sheet && savedNow > sheet.savedAt) setSheet(null);
-  }, [savedNow, sheet]);
+    if (sheet && g.toppedUpMinor > sheet.toppedUpAt) setSheet(null);
+  }, [g.toppedUpMinor, sheet]);
 
-  async function topUp() {
-    if (!goal) return;
+  async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");
+    setDone("");
     try {
-      const link = await startTopUp({ planId: goal.id, amountMinor: parseWhole(amount) });
-      const page = await openPage(link);
-      setSheet({ url: page.url, goalId: goal.id, savedAt: goal.savedMinor });
-      setAmount("");
+      await action();
     } catch (e) {
       setError(errorText(e, t("common.genericError")));
     } finally {
@@ -230,9 +265,10 @@ function WalletSummary({ wallet, goalId, onGoal }: { wallet: Wallet | null; goal
   return (
     <section className="wallet-summary" id="wallet-top-up" aria-labelledby="wallet-balance-title">
       <div className="wallet-balance">
-        <span id="wallet-balance-title">{t("wallet.balanceTitle")}</span>
-        <strong>{m(wallet?.savingsMinor ?? 0)}</strong>
+        <span id="wallet-balance-title">{t("wallet.balanceTitle")} {g.sandbox ? <span className="pill pill-warn">{t("pay.sandbox")}</span> : null}</span>
+        <strong>{m(wallet.savingsMinor)}</strong>
         <span className="wallet-balance-hint">{t("wallet.balanceHint")}</span>
+        {g.pendingWithdrawalMinor > 0 ? <span className="wallet-balance-hint">{t("wallet.withdrawWaiting", { amount: m(g.pendingWithdrawalMinor) })}</span> : null}
       </div>
 
       {due.length ? (
@@ -249,29 +285,23 @@ function WalletSummary({ wallet, goalId, onGoal }: { wallet: Wallet | null; goal
         </div>
       ) : null}
 
-      {goal ? (
+      {error ? <p className="auth-message" role="alert">{error}</p> : null}
+      {done ? <p className="form-success" role="status">{done}</p> : null}
+
+      {g.canTopUp ? (
         <form
           className="wallet-topup"
           onSubmit={(e) => {
             e.preventDefault();
-            void topUp();
+            void run(async () => {
+              const { ledgerId } = await startTopUp({ amountMinor: parseWhole(amount) });
+              const page = await openPage({ ledgerId });
+              setSheet({ url: page.url, toppedUpAt: g.toppedUpMinor });
+              setAmount("");
+            });
           }}
         >
           <p className="pay-subhead">{t("wallet.topUpTitle")}</p>
-          {open.length > 1 ? (
-            <>
-              <label htmlFor="topup-goal">{t("wallet.topUpFor")}</label>
-              <select id="topup-goal" value={goal.id} onChange={(e) => onGoal(e.target.value as Goal["id"])}>
-                {open.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {t("wallet.goalOption", { number: g.number, saved: money(Math.max(0, g.availableMinor), g.currency, g.exponent), goal: money(g.goalMinor, g.currency, g.exponent) })}
-                  </option>
-                ))}
-              </select>
-            </>
-          ) : (
-            <span className="hint">{t("wallet.topUpOne", { number: goal.number, togo: m(Math.max(0, goal.goalMinor - Math.max(0, goal.availableMinor))) })}</span>
-          )}
           <label htmlFor="topup-amount">{t("save.topUpLabel")}</label>
           <input id="topup-amount" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
           <div className="quick-row" role="group" aria-label={t("save.topUpLabel")}>
@@ -279,21 +309,58 @@ function WalletSummary({ wallet, goalId, onGoal }: { wallet: Wallet | null; goal
               <button key={q} type="button" className={parseWhole(amount) === q ? "chip chip-on" : "chip"} onClick={() => setAmount(q.toLocaleString("en-US"))}>{m(q)}</button>
             ))}
           </div>
-          {error ? <p className="auth-message" role="alert">{error}</p> : null}
           <button type="submit" className="button" disabled={busy || !amount.trim()}>{busy ? t("pay.opening") : t("save.topUp")}</button>
           <span className="hint">
-            {t("save.topUpRange", { min: m(goal.limits.minTopUpMinor), max: m(goal.limits.maxTopUpMinor) })} {t("kattale.providerFee", { provider: "Pesapal" })}
-            {goal.providerFeePercent !== null ? ` (${goal.providerFeePercent}%)` : ""}
+            {t("save.topUpRange", { min: m(g.limits.minTopUpMinor), max: m(g.limits.maxTopUpMinor) })} {t("kattale.providerFee", { provider: "Pesapal" })}
+            {g.providerFeePercent !== null ? ` (${g.providerFeePercent}%)` : ""}
           </span>
-          {goal.topUpPending ? <span className="hint">{t("save.topUpPending")}</span> : null}
+          {g.topUpPending ? <span className="hint">{t("save.topUpPending")}</span> : null}
         </form>
       ) : (
-        <div className="wallet-start">
-          <p className="pay-subhead">🐖 {t("wallet.startSaving")}</p>
-          <p className="hint">{t("wallet.startSavingHint")}</p>
-          <Link className="button" href="/shop">{t("wallet.chooseToSave")}</Link>
-        </div>
+        <p className="hint">{t("wallet.topUpSoon")}</p>
       )}
+
+      <p className="hint wallet-goal-note">
+        {t("wallet.useAnywhere")} <Link href="/shop">{t("wallet.goalOptional")}</Link>
+      </p>
+
+      {g.availableMinor > 0 ? (
+        <details>
+          <summary>{t("save.withdrawTitle")}</summary>
+          <form
+            className="wallet-topup"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(async () => {
+                await withdraw({ amountMinor: parseWhole(out), phone });
+                setOut("");
+                setDone(t("save.withdrawn"));
+              });
+            }}
+          >
+            <label htmlFor="wd-amount">{t("save.withdrawAmount")}</label>
+            <input id="wd-amount" inputMode="numeric" value={out} onChange={(e) => setOut(e.target.value)} />
+            <button type="button" className="chip" onClick={() => setOut(String(g.availableMinor))}>{t("save.withdrawAll")}</button>
+            <label htmlFor="wd-phone">{t("save.withdrawPhone")}</label>
+            <input id="wd-phone" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <button type="submit" className="button button-secondary" disabled={busy || !out.trim() || !phone.trim()}>{t("save.withdraw")}</button>
+          </form>
+        </details>
+      ) : null}
+
+      {g.history.length ? (
+        <details>
+          <summary>{t("save.history")}</summary>
+          <ul className="record-list">
+            {g.history.map((h) => (
+              <li key={h.reference} className="record-card">
+                <span className="record-title">{t(`wallet.kind.${h.kind}` as MessageKey)} · {m(h.amountMinor)} · {t(`save.state.${h.status}` as MessageKey)}</span>
+                <span className="record-meta">{new Date(h.at).toLocaleString()}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
 
       {sheet ? (
         <div className="pay-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Pesapal">
@@ -472,12 +539,8 @@ export default function WalletPage() {
   const t = useT();
   const { isLoading, isAuthenticated } = useConvexAuth();
   const wallet = useQuery(api.wallet.myWallet, isAuthenticated ? {} : "skip");
-  // The goal the top-up form saves toward (a goal's own "Top up" button chooses it).
-  const [goalId, setGoalId] = useState<Goal["id"] | null>(null);
-  const chooseGoal = (id: Goal["id"]) => {
-    setGoalId(id);
-    document.getElementById("wallet-top-up")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
+  // A goal's "Top up your wallet": back up to the top-up form.
+  const toTopUp = () => document.getElementById("wallet-top-up")?.scrollIntoView({ behavior: "smooth", block: "start" });
   return (
     <CustomerShell signedIn={isAuthenticated}>
       <section className="workspace-section">
@@ -490,12 +553,18 @@ export default function WalletPage() {
           </p>
         ) : (
           <>
-            <WalletSummary wallet={wallet ?? null} goalId={goalId} onGoal={setGoalId} />
-            {wallet?.goals.map((goal) => <SavingsGoal key={goal.id} goal={goal} onTopUp={chooseGoal} />)}
-            {!wallet ? null : <>
-            {wallet.plans.length ? <p className="hint">{t("wallet.intro")}</p> : null}
-            {wallet.plans.map((plan) => <PlanCard key={plan.id} plan={plan} today={wallet.today} />)}
-            </>}
+            {wallet ? (
+              <>
+                <WalletSummary wallet={wallet} />
+                {wallet.goals.map((goal) => <SavingsGoal key={goal.id} goal={goal} onTopUp={toTopUp} />)}
+                {wallet.plans.length ? <p className="hint">{t("wallet.intro")}</p> : null}
+                {wallet.plans.map((plan) => <PlanCard key={plan.id} plan={plan} today={wallet.today} />)}
+              </>
+            ) : (
+              <section className="wallet-summary">
+                <OpenWallet />
+              </section>
+            )}
           </>
         )}
       </section>
