@@ -1171,6 +1171,7 @@ export const en = {
   "pay.notThisAmount": "Not available for an order of this amount.",
   "pay.terms": "Terms and conditions (version {version})",
   "pay.termsTitle": "Terms and conditions",
+  "pay.optionTermsTitle": "Terms of {name}",
   "pay.termsVersion": "v{version}",
   "pay.acceptTerms": "I have read and accept these terms.",
   "pay.acceptFirst": "Please read and accept the terms first.",

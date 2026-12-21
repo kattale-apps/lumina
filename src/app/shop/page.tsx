@@ -183,6 +183,10 @@ function Shop() {
   const [location, setLocation] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  // A "choose / accept first" message goes once the buyer changes their payment choice.
+  useEffect(() => {
+    setError("");
+  }, [payChoice?.optionId, payChoice?.accepted, payChoice?.problem]);
   // After an order: the WhatsApp message for it (null when WhatsApp is not set up).
   const [placed, setPlaced] = useState<null | { whatsappText: string | null }>(null);
   const me = useQuery(api.shop.myAccount, {});
