@@ -2616,3 +2616,96 @@ body:has(.pay-sheet-backdrop) .care-float { display: none; }
 .save-row label { flex-basis: 100%; margin: 0; }
 .save-row input { flex: 1 1 160px; min-width: 0; }
 .save-row .hint { flex-basis: 100%; }
+
+/* ---------------------------------------------------------------- Payments admin (super admin) */
+/* Each of the five checkout buttons has its own colour (--cat) and tint (--cat-tint), set per box. */
+.pay-tabs { display: flex; gap: 6px; overflow-x: auto; margin: 8px 0 0; padding-bottom: 2px; border-bottom: 2px solid var(--line); }
+.pay-tab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-bottom: 3px solid transparent; margin-bottom: -2px; color: var(--muted); font-size: 15px; font-weight: 700; white-space: nowrap; }
+.pay-tab:hover { color: var(--ink); }
+.pay-tab-on { color: var(--ink); border-bottom-color: var(--green); }
+.pay-tab-count { padding: 1px 8px; border-radius: 999px; background: #e5f5ec; color: #0f5a3a; font-size: 12px; }
+.pay-tab-count-due { background: #fff1d6; color: #7a4a00; }
+.pay-tab-body { margin-top: 20px; }
+.pay-tab-title { font-size: 18px; }
+
+.pay-cat-badge { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--cat, var(--green)); color: #fff; font-weight: 800; font-size: 15px; }
+.pay-cat-text { color: var(--cat, var(--ink)); }
+
+.pay-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 16px 0 8px; }
+.pay-tile { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; padding: 12px 14px; border: 2px solid var(--cat); border-radius: 12px; background: var(--surface); }
+.pay-tile-name { font-weight: 800; }
+.pay-tile-status { grid-column: 1 / -1; color: var(--muted); font-size: 13px; font-weight: 700; }
+.pay-tile-live { background: var(--cat); color: #fff; }
+.pay-tile-live .pay-cat-badge { background: #fff; color: var(--cat); }
+.pay-tile-live .pay-tile-status { color: #fff; }
+.pay-tile:hover { box-shadow: 0 2px 10px rgba(16, 37, 31, .12); }
+
+.pay-cat-block { margin-top: 22px; border: 1px solid var(--line); border-top: 6px solid var(--cat); border-radius: 14px; background: var(--cat-tint); padding: 14px 16px 16px; scroll-margin-top: 16px; }
+.pay-cat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.pay-cat-head > div { flex: 1 1 240px; min-width: 0; }
+.pay-cat-head h3 { margin: 0; font-size: 20px; color: var(--cat); }
+.pay-cat-empty { margin: 12px 0 0; }
+
+.pay-opt-list { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.pay-opt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); scroll-margin-top: 80px; }
+.pay-opt-main { display: grid; gap: 4px; min-width: 0; flex: 1 1 280px; }
+.pay-opt-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pay-opt-name { font-size: 17px; font-weight: 800; overflow-wrap: anywhere; }
+.pay-opt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pay-opt-live { border: 2px solid #1f9d63; box-shadow: inset 6px 0 0 #1f9d63; padding-left: 20px; }
+.pay-opt-blocked { border: 2px solid #d99a00; box-shadow: inset 6px 0 0 #d99a00; padding-left: 20px; }
+.pay-opt-soon { border-style: dashed; }
+.pay-opt-off .pay-opt-name, .pay-opt-soon .pay-opt-name { color: #4c5b55; }
+.pay-opt-saved { outline: 3px solid #26a269; outline-offset: 2px; }
+
+.pay-state { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 800; }
+.pay-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pay-state-live { background: #1f9d63; color: #fff; }
+.pay-state-blocked { background: #fff1d6; color: #7a4a00; }
+.pay-state-soon { background: #eef1f0; color: #4c5b55; }
+.pay-state-off { background: #eef1f0; color: #6b7a74; }
+
+/* The on/off switch. */
+.pay-switch-wrap { display: inline-grid; gap: 4px; justify-items: end; }
+.pay-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px 0 8px; border: 1px solid #c9d6cf; border-radius: 999px; background: #fff; color: var(--ink); font: inherit; font-weight: 800; cursor: pointer; }
+.pay-switch:disabled { opacity: .6; cursor: wait; }
+.pay-switch:focus-visible { outline: 3px solid #26a269; outline-offset: 2px; }
+.pay-switch-track { position: relative; width: 44px; height: 24px; border-radius: 999px; background: #c3cdc8; transition: background .15s; }
+.pay-switch-knob { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: left .15s; }
+.pay-switch-on { border-color: #1f9d63; }
+.pay-switch-on .pay-switch-track { background: #1f9d63; }
+.pay-switch-on .pay-switch-knob { left: 23px; }
+.pay-switch-text { min-width: 2em; text-align: left; }
+.pay-switch-error { max-width: 320px; text-align: right; }
+@media (prefers-reduced-motion: reduce) { .pay-switch-track, .pay-switch-knob { transition: none; } }
+
+/* An option's own page, and a plan's: one wide form in numbered steps. */
+.pay-crumbs { margin: 0 0 8px; }
+.pay-editor { display: grid; gap: 16px; max-width: 780px; margin-top: 8px; }
+.pay-editor-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-top: 6px solid var(--cat); border-radius: 14px; background: var(--cat-tint); }
+.pay-editor-head > div:nth-child(2) { flex: 1 1 220px; min-width: 0; }
+.pay-editor-head h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.pay-editor-cat { margin: 0; color: var(--cat); font-size: 13px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.pay-editor-state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pay-step-box { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 16px 18px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.pay-step-box legend { display: inline-flex; align-items: center; gap: 8px; padding: 0 6px; font-size: 16px; font-weight: 800; }
+.pay-step-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--green-dark); color: #fff; font-size: 13px; }
+.pay-step-box label { margin-top: 6px; font-size: 14px; font-weight: 700; }
+.pay-step-box .form-grid-2 > div { display: grid; gap: 6px; align-content: start; }
+.pay-step-box input, .pay-step-box select { min-height: 48px; padding: 0 14px; border: 1px solid #c9d6cf; border-radius: 10px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; }
+.pay-step-box textarea { padding: 10px 14px; border: 1px solid #c9d6cf; border-radius: 10px; font: inherit; font-size: 15px; line-height: 1.45; resize: vertical; }
+.pay-step-box .checkbox-row input { min-height: 0; padding: 0; }
+.pay-step-box :is(input, select, textarea):focus-visible { outline: 3px solid #26a269; outline-offset: 2px; }
+.pay-cat-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.pay-cat-pick { display: flex; align-items: center; gap: 8px; margin: 0 !important; padding: 10px 12px; border: 2px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; }
+.pay-cat-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pay-cat-pick .pay-cat-badge { width: 26px; height: 26px; font-size: 13px; }
+.pay-cat-pick-on { border-color: var(--cat); background: var(--cat-tint); }
+.pay-cat-pick:has(input:focus-visible) { outline: 3px solid #26a269; outline-offset: 2px; }
+.pay-editor-bar { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 6px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px 14px 0 0; background: rgba(255, 255, 255, .97); box-shadow: 0 -4px 14px rgba(16, 37, 31, .08); }
+.pay-editor-bar .record-actions .button { margin-top: 0; }
+.pay-plan-row { border-left: 6px solid var(--cat); }
+@media (max-width: 560px) {
+  .pay-opt-actions { width: 100%; justify-content: space-between; }
+  .pay-switch-wrap { justify-items: start; }
+}

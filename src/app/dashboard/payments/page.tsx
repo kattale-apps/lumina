@@ -1,596 +1,154 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CompanyPage, ConfiguredOnly, errorMessage } from "../workspace";
 import { takesApplicationFee } from "../../../../convex/lib/paymentConnectors";
-import { starterTerms } from "../../../../convex/lib/starterTerms";
+import { CATEGORY_LOOK, OptionSwitch, STATUS_LABEL, categoryStyle, feeText, money, optionState } from "./shared";
 
-type Admin = FunctionReturnType<typeof api.payments.adminOptions>;
-type OptionRow = Admin["options"][number];
-type Category = OptionRow["category"];
-type QuestionType = OptionRow["questions"][number]["type"];
-type PlanRow = FunctionReturnType<typeof api.payments.adminPlans>[number];
+const TABS = [
+  { key: "options", label: "Payment options" },
+  { key: "terms", label: "Standard terms" },
+  { key: "withdrawals", label: "Withdrawals" },
+  { key: "plans", label: "Payment plans" },
+  { key: "academy", label: "Academy fund" }
+] as const;
+type Tab = (typeof TABS)[number]["key"];
 
-const QUESTION_TYPES: { key: QuestionType; label: string }[] = [
-  { key: "text", label: "Text" },
-  { key: "number", label: "Number" },
-  { key: "date", label: "Date" },
-  { key: "phone", label: "Phone number" },
-  { key: "nationalId", label: "National ID number" },
-  { key: "choice", label: "Choice from a list" },
-  { key: "address", label: "Address" },
-  { key: "consent", label: "Yes/no agreement" }
-];
-
-const STATUS_LABEL: Record<PlanRow["status"], string> = {
-  awaiting_payment: "Awaiting payment",
-  awaiting_decision: "Awaiting financier",
-  approved: "Approved",
-  declined: "Declined",
-  paid: "Paid",
-  failed: "Failed",
-  cancelled: "Cancelled"
-};
-
-
-const FINANCIER_QUESTIONS: OptionRow["questions"] = [
-  { key: "national_id", label: "National ID number (NIN)", type: "nationalId", required: true },
-  { key: "date_of_birth", label: "Date of birth", type: "date", required: true },
-  { key: "occupation", label: "Occupation or business", type: "text", required: true },
-  { key: "monthly_income", label: "Monthly income (UGX)", type: "number", required: true },
-  { key: "home_address", label: "Home address (district, village)", type: "address", required: true }
-];
-
-function keyFromLabel(label: string, taken: string[]) {
-  let key = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 36) || "question";
-  if (!/^[a-z]/.test(key)) key = `q_${key}`.slice(0, 36);
-  let out = key;
-  for (let n = 2; taken.includes(out); n++) out = `${key}_${n}`;
-  return out;
-}
-
-type Draft = {
-  optionId?: Id<"paymentOptions">;
-  category: Category;
-  connector: string;
-  mode: "sandbox" | "live";
-  name: string;
-  description: string;
-  providerName: string;
-  providerContact: string;
-  sortOrder: string;
-  minTotal: string;
-  maxTotal: string;
-  feePercent: string;
-  feeFixed: string;
-  refundFee: string;
-  providerFeePercent: string;
-  applicationFeePercent: string;
-  applicationFeeFixed: string;
-  minDepositPercent: string;
-  maxMonths: string;
-  accountsOnly: boolean;
-  comingSoon: boolean;
-  terms: string;
-  questions: OptionRow["questions"];
-};
-
-function OptionEditor({ tenantId, admin, start, onDone }: { tenantId: Id<"tenants">; admin: Admin; start: Draft; onDone: () => void }) {
-  const save = useMutation(api.payments.saveOption);
-  const [d, setD] = useState<Draft>(start);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const scale = 10 ** admin.exponent;
-  // Providers that can go live in this category, and those that may only be listed as Coming soon.
-  const connectors = admin.connectors.filter((c) => c.categories.includes(d.category) || c.soonCategories?.includes(d.category));
-  const connector = admin.connectors.find((c) => c.key === d.connector);
-  const longTerm = d.category === "instalments" || d.category === "wallet";
-  // Instalments, pay as you use, save up for it with an outside provider: an application, which
-  // takes only its application fee at checkout, through Pesapal.
-  const application = takesApplicationFee({ category: d.category, connector: d.connector });
-  const payThrough = application ? "Pesapal" : (connector?.name ?? "");
-  const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
-  const minor = (text: string) => (text.trim() === "" ? undefined : Math.round(Number(text.replace(/,/g, "")) * scale));
-  const num = (text: string) => (text.trim() === "" ? undefined : Number(text));
-
-  function changeCategory(category: Category) {
-    const first = admin.connectors.find((c) => c.categories.includes(category) && c.ready) ?? admin.connectors.find((c) => c.categories.includes(category));
-    set({
-      category,
-      connector: first?.key ?? "",
-      terms: d.optionId ? d.terms : starterTerms(category, takesApplicationFee({ category, connector: first?.key ?? "" })),
-      questions: d.optionId ? d.questions : first?.kind === "financier" ? FINANCIER_QUESTIONS : [],
-      accountsOnly: category === "full" || category === "kattale" ? d.accountsOnly : true,
-      mode: first?.sandboxOnly ? "sandbox" : d.mode
-    });
-  }
-
-  function setQuestion(i: number, patch: Partial<OptionRow["questions"][number]>) {
-    set({ questions: d.questions.map((q, n) => (n === i ? { ...q, ...patch } : q)) });
-  }
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setError("");
-    setBusy(true);
-    try {
-      await save({
-        tenantId,
-        optionId: d.optionId,
-        category: d.category,
-        connector: d.connector,
-        mode: connector?.sandboxOnly ? "sandbox" : d.mode,
-        name: d.name,
-        description: d.description || undefined,
-        providerName: d.providerName || undefined,
-        providerContact: d.providerContact || undefined,
-        sortOrder: num(d.sortOrder),
-        minTotalMinor: minor(d.minTotal),
-        maxTotalMinor: minor(d.maxTotal),
-        feePercent: num(d.feePercent),
-        feeFixedMinor: minor(d.feeFixed),
-        refundFeeMinor: minor(d.refundFee),
-        providerFeePercent: connector?.kind === "gateway" || application ? num(d.providerFeePercent) : undefined,
-        applicationFeePercent: application ? num(d.applicationFeePercent) : undefined,
-        applicationFeeFixedMinor: application ? minor(d.applicationFeeFixed) : undefined,
-        minDepositPercent: longTerm ? num(d.minDepositPercent) : undefined,
-        maxMonths: longTerm ? num(d.maxMonths) : undefined,
-        accountsOnly: d.accountsOnly,
-        comingSoon: d.comingSoon,
-        terms: d.terms,
-        questions: d.questions.map((q) => ({
-          key: q.key,
-          label: q.label,
-          type: q.type,
-          required: q.required,
-          options: q.type === "choice" ? q.options : undefined,
-          help: q.help || undefined
-        }))
-      });
-      onDone();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form className="panel-form pay-editor" onSubmit={submit}>
-      <h3>{d.optionId ? `Change "${start.name}"` : "New payment option"}</h3>
-      <label htmlFor="po-cat">Payment category (button at checkout)</label>
-      <select id="po-cat" value={d.category} onChange={(e) => changeCategory(e.target.value as Category)}>
-        {admin.categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-      </select>
-      <label htmlFor="po-con">Provider connection</label>
-      <select id="po-con" value={d.connector} onChange={(e) => {
-        const next = admin.connectors.find((c) => c.key === e.target.value);
-        set({ connector: e.target.value, mode: next?.sandboxOnly ? "sandbox" : d.mode, questions: !d.optionId && next?.kind === "financier" && d.questions.length === 0 ? FINANCIER_QUESTIONS : d.questions });
-      }}>
-        {connectors.map((c) => (
-          <option key={c.key} value={c.key}>
-            {c.name}{!c.ready ? " (coming later, cannot be switched on yet)" : !c.categories.includes(d.category) ? " (Coming soon only, cannot be switched on here yet)" : ""}
-          </option>
-        ))}
-      </select>
-      {connector ? <p className="hint">{connector.description}</p> : null}
-      {connector?.key === "pesapal" ? (
-        <p className={admin.pesapalKeys[d.mode] ? "hint" : "auth-message"}>
-          {admin.pesapalKeys[d.mode]
-            ? `Pesapal ${d.mode} keys are set.`
-            : `Pesapal ${d.mode} keys are not set yet, so this option stays hidden at checkout. Set PESAPAL_ENV=${d.mode} with PESAPAL_CONSUMER_KEY, PESAPAL_CONSUMER_SECRET and PESAPAL_IPN_ID in Convex (or PESAPAL_${d.mode.toUpperCase()}_CONSUMER_KEY, _CONSUMER_SECRET and _IPN_ID).`}
-        </p>
-      ) : null}
-      {d.category === "kattale" ? (
-        <p className="hint">
-          Checkout with Kattale asks every buyer for a contribution to the Solar Switch App Academy (any amount they choose, non-refundable), adds it to the bill, and credits it in full to the Academy fund once the payment is confirmed.
-        </p>
-      ) : null}
-
-      <label htmlFor="po-name">Name customers see</label>
-      <input id="po-name" required maxLength={80} value={d.name} placeholder={d.category === "payg" ? "e.g. Solar on credit with ABC Finance" : "e.g. Mobile money or card"} onChange={(e) => set({ name: e.target.value })} />
-      <label htmlFor="po-desc">Short description (optional)</label>
-      <input id="po-desc" maxLength={200} value={d.description} onChange={(e) => set({ description: e.target.value })} />
-      <label htmlFor="po-prov">Provider or financier name (optional)</label>
-      <input id="po-prov" maxLength={80} value={d.providerName} onChange={(e) => set({ providerName: e.target.value })} />
-      {connector?.kind === "financier" ? (
-        <>
-          <label htmlFor="po-contact">Financier contact for applications (email or phone, staff only)</label>
-          <input id="po-contact" maxLength={120} value={d.providerContact} onChange={(e) => set({ providerContact: e.target.value })} />
-        </>
-      ) : null}
-
-      <label htmlFor="po-mode">Mode</label>
-      <select id="po-mode" value={connector?.sandboxOnly ? "sandbox" : d.mode} disabled={connector?.sandboxOnly} onChange={(e) => set({ mode: e.target.value as Draft["mode"] })}>
-        <option value="sandbox">Sandbox (test money)</option>
-        <option value="live">Live (real money)</option>
-      </select>
-
-      <div className="form-grid-2">
-        <div>
-          <label htmlFor="po-min">Smallest order ({admin.currency}, optional)</label>
-          <input id="po-min" inputMode="decimal" value={d.minTotal} onChange={(e) => set({ minTotal: e.target.value })} />
-        </div>
-        <div>
-          <label htmlFor="po-max">Largest order ({admin.currency}, optional)</label>
-          <input id="po-max" inputMode="decimal" value={d.maxTotal} onChange={(e) => set({ maxTotal: e.target.value })} />
-        </div>
-        {application ? (
-          <>
-            <div>
-              <label htmlFor="po-appfee">Application fee (% of the order total)</label>
-              <input id="po-appfee" inputMode="decimal" value={d.applicationFeePercent} placeholder="e.g. 2" onChange={(e) => set({ applicationFeePercent: e.target.value })} />
-            </div>
-            <div>
-              <label htmlFor="po-appfix">Application fee (fixed amount, {admin.currency})</label>
-              <input id="po-appfix" inputMode="decimal" value={d.applicationFeeFixed} placeholder="e.g. 20,000" onChange={(e) => set({ applicationFeeFixed: e.target.value })} />
-              <span className="hint">
-                Non-refundable. Use a %, a fixed amount, or both (added together). It is the only amount the buyer pays at checkout, through Pesapal, and is needed before this option can be switched on.
-              </span>
-            </div>
-          </>
-        ) : (
-          <>
-            <div>
-              <label htmlFor="po-feep">Fee added for the customer (%)</label>
-              <input id="po-feep" inputMode="decimal" value={d.feePercent} onChange={(e) => set({ feePercent: e.target.value })} />
-            </div>
-            <div>
-              <label htmlFor="po-feef">Fixed fee added ({admin.currency})</label>
-              <input id="po-feef" inputMode="decimal" value={d.feeFixed} onChange={(e) => set({ feeFixed: e.target.value })} />
-            </div>
-          </>
-        )}
-        <div>
-          <label htmlFor="po-ref">Refund fee ({admin.currency})</label>
-          <input id="po-ref" inputMode="decimal" value={d.refundFee} onChange={(e) => set({ refundFee: e.target.value })} />
-        </div>
-        {connector?.kind === "gateway" || application ? (
-          <div>
-            <label htmlFor="po-pfee">{payThrough}&apos;s service fee (%, from its rate card)</label>
-            <input id="po-pfee" inputMode="decimal" value={d.providerFeePercent} onChange={(e) => set({ providerFeePercent: e.target.value })} />
-            <span className="hint">Not added to the bill: {payThrough} adds it on its payment page. Customers see an estimate from this rate before paying.</span>
-          </div>
-        ) : null}
-        <div>
-          <label htmlFor="po-sort">Order on the page (0 first)</label>
-          <input id="po-sort" inputMode="numeric" value={d.sortOrder} onChange={(e) => set({ sortOrder: e.target.value })} />
-        </div>
-        {longTerm ? (
-          <>
-            <div>
-              <label htmlFor="po-dep">Minimum deposit (%, empty = the customer chooses)</label>
-              <input id="po-dep" inputMode="decimal" value={d.minDepositPercent} onChange={(e) => set({ minDepositPercent: e.target.value })} />
-            </div>
-            <div>
-              <label htmlFor="po-months">Longest plan (months)</label>
-              <input id="po-months" inputMode="numeric" value={d.maxMonths} onChange={(e) => set({ maxMonths: e.target.value })} />
-            </div>
-          </>
-        ) : null}
-      </div>
-      {d.category === "full" || d.category === "kattale" ? (
-        <label className="checkbox-row">
-          <input type="checkbox" checked={d.accountsOnly} onChange={(e) => set({ accountsOnly: e.target.checked })} />
-          <span>Signed-in customers only (otherwise guests can use it too)</span>
-        </label>
-      ) : (
-        <p className="hint">This category is for signed-in customers only. Items are reserved at 80% and the price is held for 30 days.</p>
-      )}
-
-      <label className="checkbox-row">
-        <input type="checkbox" checked={d.comingSoon} onChange={(e) => set({ comingSoon: e.target.checked })} />
-        <span>Show at checkout as &quot;Coming soon&quot; while switched off (greyed out under its button, in its provider&apos;s colour; customers cannot choose it)</span>
-      </label>
-
-      <label htmlFor="po-terms">Terms and conditions (customers must accept them; a change makes a new version)</label>
-      <textarea id="po-terms" required rows={10} maxLength={20000} value={d.terms} onChange={(e) => set({ terms: e.target.value })} />
-
-      <h4>Information collected at checkout</h4>
-      {connector?.kind === "financier" ? <p className="hint">The customer's agreement to share the application with the financier is added automatically.</p> : null}
-      {d.questions.map((q, i) => (
-        <div key={i} className="pay-question-edit">
-          <input aria-label="Question" required maxLength={200} value={q.label} placeholder="Question" onChange={(e) => setQuestion(i, { label: e.target.value })} />
-          <select aria-label="Answer type" value={q.type} onChange={(e) => setQuestion(i, { type: e.target.value as QuestionType })}>
-            {QUESTION_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-          </select>
-          <label className="checkbox-row">
-            <input type="checkbox" checked={q.required} onChange={(e) => setQuestion(i, { required: e.target.checked })} />
-            <span>Required</span>
-          </label>
-          {q.type === "choice" ? (
-            <input aria-label="Choices" placeholder="Choices, separated by commas" value={(q.options ?? []).join(", ")} onChange={(e) => setQuestion(i, { options: e.target.value.split(",").map((o) => o.trim()) })} />
-          ) : null}
-          <input aria-label="Help text" placeholder="Help text (optional)" maxLength={200} value={q.help ?? ""} onChange={(e) => setQuestion(i, { help: e.target.value })} />
-          <button type="button" className="link-button" onClick={() => set({ questions: d.questions.filter((_, n) => n !== i) })}>Remove question</button>
-        </div>
-      ))}
-      <button
-        type="button"
-        className="button button-small button-secondary"
-        onClick={() => set({ questions: [...d.questions, { key: keyFromLabel(`question ${d.questions.length + 1}`, d.questions.map((q) => q.key)), label: "", type: "text", required: true }] })}
-      >
-        Add a question
-      </button>
-
-      {error ? <p className="auth-message" role="alert">{error}</p> : null}
-      <div className="record-actions">
-        <button className="button" type="submit" disabled={busy}>{busy ? "Saving…" : "Save option"}</button>
-        <button type="button" className="button button-secondary" onClick={onDone}>Cancel</button>
-      </div>
-      {!d.optionId ? <p className="hint">New options start switched off; switch one on when its terms and questions are ready.</p> : null}
-    </form>
-  );
-}
-
-function blankDraft(admin: Admin): Draft {
-  return {
-    category: "full",
-    connector: admin.connectors.find((c) => c.categories.includes("full") && c.ready)?.key ?? "test",
-    mode: "sandbox",
-    name: "",
-    description: "",
-    providerName: "",
-    providerContact: "",
-    sortOrder: "0",
-    minTotal: "",
-    maxTotal: "",
-    feePercent: "",
-    feeFixed: "",
-    refundFee: "",
-    providerFeePercent: "",
-    applicationFeePercent: "",
-    applicationFeeFixed: "",
-    minDepositPercent: "",
-    maxMonths: "6",
-    accountsOnly: false,
-    comingSoon: false,
-    terms: starterTerms("full"),
-    questions: []
-  };
-}
-
-function draftOf(o: OptionRow, exponent: number): Draft {
-  const major = (minor?: number) => (minor === undefined ? "" : String(minor / 10 ** exponent));
-  return {
-    optionId: o._id,
-    category: o.category,
-    connector: o.connector,
-    mode: o.mode,
-    name: o.name,
-    description: o.description ?? "",
-    providerName: o.providerName ?? "",
-    providerContact: o.providerContact ?? "",
-    sortOrder: String(o.sortOrder),
-    minTotal: major(o.minTotalMinor),
-    maxTotal: major(o.maxTotalMinor),
-    feePercent: o.feePercent === undefined ? "" : String(o.feePercent),
-    feeFixed: major(o.feeFixedMinor),
-    refundFee: major(o.refundFeeMinor),
-    providerFeePercent: o.providerFeePercent === undefined ? "" : String(o.providerFeePercent),
-    applicationFeePercent: o.applicationFeePercent === undefined ? "" : String(o.applicationFeePercent),
-    applicationFeeFixed: major(o.applicationFeeFixedMinor),
-    minDepositPercent: o.minDepositPercent === undefined ? "" : String(o.minDepositPercent),
-    maxMonths: o.maxMonths === undefined ? "6" : String(o.maxMonths),
-    accountsOnly: o.accountsOnly,
-    comingSoon: o.comingSoon ?? false,
-    terms: o.terms,
-    questions: o.questions
-  };
-}
-
+/** The five checkout buttons at a glance, then each button's options in its own colour. */
 function Options({ tenantId }: { tenantId: Id<"tenants"> }) {
   const admin = useQuery(api.payments.adminOptions, { tenantId });
-  const setEnabled = useMutation(api.payments.setOptionEnabled);
-  const [editing, setEditing] = useState<Draft | null>(null);
+  const saved = useSearchParams().get("saved");
   const [error, setError] = useState("");
+  const scrolled = useRef(false);
+
+  // Back from an option's page: bring the option just saved (or its button) into view.
+  useEffect(() => {
+    if (!admin || scrolled.current) return;
+    scrolled.current = true;
+    const target = (saved && document.getElementById(`opt-${saved}`)) || (window.location.hash && document.getElementById(window.location.hash.slice(1)));
+    if (target) target.scrollIntoView({ block: saved ? "center" : "start" });
+  }, [admin, saved]);
+
   if (!admin) return <p className="muted">Loading payment options…</p>;
   const connectorName = (key: string) => admin.connectors.find((c) => c.key === key)?.name ?? key;
 
   return (
-    <section className="workspace-section">
-      <h2>Payment options</h2>
+    <>
       <p className="hint">
-        Checkout shows all five payment buttons. Options switched on can be chosen; options marked &quot;Coming soon&quot; show greyed out under their button. With no option switched on at all, there is no payment step and the shop works as before: the order is placed and staff confirm it.
+        Checkout shows these five buttons. Options switched <strong>On</strong> can be chosen by buyers; options marked &quot;Coming soon&quot; show greyed
+        out under their button. With nothing switched on at all, there is no payment step: the order is placed and staff confirm it.
       </p>
+
+      <div className="pay-overview">
+        {admin.categories.map((c) => {
+          const rows = admin.options.filter((o) => o.category === c.key);
+          const live = rows.filter((o) => o.live).length;
+          const soon = rows.filter((o) => !o.live && o.comingSoon).length;
+          return (
+            <a key={c.key} href={`#cat-${c.key}`} className={live ? "pay-tile pay-tile-live" : "pay-tile"} style={categoryStyle(c.key)}>
+              <span className="pay-cat-badge">{CATEGORY_LOOK[c.key].n}</span>
+              <span className="pay-tile-name">{c.label}</span>
+              <span className="pay-tile-status">
+                {live ? `● ${live} on at checkout` : "Nothing on"}
+                {soon ? ` · ${soon} coming soon` : ""}
+              </span>
+            </a>
+          );
+        })}
+      </div>
+
       {error ? <p className="auth-message" role="alert">{error}</p> : null}
-      {editing ? (
-        <OptionEditor key={editing.optionId ?? "new"} tenantId={tenantId} admin={admin} start={editing} onDone={() => setEditing(null)} />
-      ) : (
-        <button type="button" className="button" onClick={() => setEditing(blankDraft(admin))}>Add a payment option</button>
-      )}
+
       {admin.categories.map((c) => {
         const rows = admin.options.filter((o) => o.category === c.key);
+        const look = CATEGORY_LOOK[c.key];
         return (
-          <div key={c.key} className="pay-admin-category">
-            <h3>{c.label}</h3>
-            {rows.length === 0 ? <p className="muted">No options yet.</p> : null}
-            <ul className="record-list">
-              {rows.map((o) => (
-                <li key={o._id} className="record-card">
-                  <div>
-                    <span className="record-title">
-                      {o.name}{" "}
-                      <span className={o.live ? "pill pill-ok" : "pill pill-warn"}>{o.live ? "On at checkout" : "Off"}</span>{" "}
-                      {!o.live && o.comingSoon ? <><span className="pill pill-info">Coming soon at checkout</span>{" "}</> : null}
-                      {o.mode === "sandbox" ? <span className="pill pill-info">Sandbox</span> : <span className="pill pill-warn">Live money</span>}
-                    </span>
-                    <span className="record-meta">
-                      {connectorName(o.connector)}{o.providerName ? ` · ${o.providerName}` : ""}{takesApplicationFee(o) ? ` · application fee ${feeText(o, admin.currency, admin.exponent)}` : ""} · terms version {o.termsVersion} · {o.questions.length} question{o.questions.length === 1 ? "" : "s"}
-                    </span>
-                  </div>
-                  <div className="record-actions">
-                    <button type="button" className="button button-small button-secondary" onClick={() => setEditing(draftOf(o, admin.exponent))}>Change</button>
-                    <button
-                      type="button"
-                      className="button button-small"
-                      onClick={async () => {
-                        setError("");
-                        try {
-                          await setEnabled({ tenantId, optionId: o._id, enabled: !o.enabled });
-                        } catch (e) {
-                          setError(errorMessage(e));
-                        }
-                      }}
-                    >
-                      {o.enabled ? "Switch off" : "Switch on"}
-                    </button>
-                  </div>
-                </li>
-              ))}
+          <section key={c.key} id={`cat-${c.key}`} className="pay-cat-block" style={categoryStyle(c.key)}>
+            <header className="pay-cat-head">
+              <span className="pay-cat-badge">{look.n}</span>
+              <div>
+                <h3>{c.label}</h3>
+                <p className="hint">{look.about}</p>
+              </div>
+              <Link className="button button-small button-secondary" href={`/dashboard/payments/option?category=${c.key}`}>+ Add an option</Link>
+            </header>
+            {rows.length === 0 ? <p className="muted pay-cat-empty">No options yet.</p> : null}
+            <ul className="pay-opt-list">
+              {rows.map((o) => {
+                const state = optionState(o);
+                return (
+                  <li key={o._id} id={`opt-${o._id}`} className={`pay-opt pay-opt-${state.key}${saved === o._id ? " pay-opt-saved" : ""}`}>
+                    <div className="pay-opt-main">
+                      <span className="pay-opt-top">
+                        <span className={`pay-state pay-state-${state.key}`}>{state.label}</span>
+                        {o.mode === "sandbox" ? <span className="pill pill-info">Sandbox</span> : <span className="pill pill-warn">Live money</span>}
+                        {saved === o._id ? <span className="pill pill-ok">Saved</span> : null}
+                      </span>
+                      <span className="pay-opt-name">{o.name}</span>
+                      <span className="record-meta">
+                        {connectorName(o.connector)}{o.providerName ? ` · ${o.providerName}` : ""} · {o.accountsOnly ? "signed-in buyers only" : "guests too"}
+                      </span>
+                      <span className="record-meta">
+                        {takesApplicationFee(o) ? `Application fee ${feeText(o, admin.currency, admin.exponent)} · ` : ""}terms version {o.termsVersion} · {o.questions.length} question{o.questions.length === 1 ? "" : "s"}
+                      </span>
+                      {state.key === "blocked" ? <span className="hint">Buyers cannot see it yet: its provider is not ready (for Pesapal, the keys for this mode are not set).</span> : null}
+                    </div>
+                    <div className="pay-opt-actions">
+                      <Link className="button button-small button-secondary" href={`/dashboard/payments/option?id=${o._id}`}>Change</Link>
+                      <OptionSwitch tenantId={tenantId} option={o} onError={setError} />
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
-          </div>
+          </section>
         );
       })}
-    </section>
-  );
-}
-
-const money = (minor: number, currency: string, exponent: number) =>
-  `${currency} ${(minor / 10 ** exponent).toLocaleString("en-US", { maximumFractionDigits: exponent })}`;
-
-function PlanDetail({ tenantId, planId, onClose }: { tenantId: Id<"tenants">; planId: Id<"paymentPlans">; onClose: () => void }) {
-  const plan = useQuery(api.payments.adminPlan, { tenantId, planId });
-  const decide = useMutation(api.payments.decideApplication);
-  const cancel = useMutation(api.payments.cancelPlan);
-  const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  if (!plan) return <p className="muted">Loading the plan…</p>;
-  const m = (minor: number) => money(minor, plan.currency, plan.exponent);
-  async function run(action: () => Promise<unknown>) {
-    setError("");
-    try {
-      await action();
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  }
-  return (
-    <div className="panel-form pay-plan-detail">
-      <div className="shop-cart-head">
-        <h3>Order {plan.order?.number} · {plan.categoryLabel}</h3>
-        <button type="button" className="shop-cart-close" aria-label="Close" onClick={onClose}>×</button>
-      </div>
-      <p>
-        <span className="pill pill-info">{STATUS_LABEL[plan.status]}</span> {plan.mode === "sandbox" ? <span className="pill pill-warn">Sandbox</span> : null}
-      </p>
-      <p>{plan.optionName}{plan.providerName ? ` · ${plan.providerName}` : ""}{plan.providerContact ? ` · applications to ${plan.providerContact}` : ""}</p>
-      {plan.order ? (
-        <>
-          <p>{plan.order.customerName} · {plan.order.customerPhone} · deliver to {plan.order.deliveryLocation}</p>
-          <ul className="order-lines">
-            {plan.order.items.map((i, n) => <li key={n}>{i.quantity} × {i.name} ({i.model}) · {m(i.unitPriceMinor * i.quantity)}</li>)}
-          </ul>
-        </>
-      ) : null}
-      <p>Order {m(plan.orderTotalMinor)} · fee {m(plan.feeMinor)}{plan.contributionMinor ? ` · Academy contribution ${m(plan.contributionMinor)} (non-refundable)` : ""}{plan.applicationFeeMinor !== undefined ? ` · application fee ${m(plan.applicationFeeMinor)} (non-refundable)` : ""} · to pay {m(plan.amountMinor)} · paid {m(plan.paidMinor)}</p>
-      {plan.answers.length ? (
-        <>
-          <h4>Answers</h4>
-          <dl className="pay-answers">
-            {plan.answers.map((a) => (
-              <div key={a.key}>
-                <dt>{a.label}</dt>
-                <dd>{a.value === "yes" ? "Yes" : a.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </>
-      ) : null}
-      <details>
-        <summary>Terms accepted (version {plan.termsVersion}, {new Date(plan.termsAcceptedAt).toLocaleString()})</summary>
-        <div className="pay-terms">{plan.termsText}</div>
-      </details>
-      <h4>Ledger</h4>
-      {plan.ledger.length === 0 ? <p className="muted">No money in or out yet.</p> : null}
-      <ul className="record-list">
-        {plan.ledger.map((row) => (
-          <li key={row._id} className="record-card">
-            <span className="record-title">{row.kind} · {m(row.amountMinor)} · {row.status}</span>
-            <span className="record-meta">{row.reference}{row.providerReference ? ` · provider ${row.providerReference}` : ""} · {new Date(row.settledAt ?? row.createdAt).toLocaleString()}{row.note ? ` · ${row.note}` : ""}</span>
-          </li>
-        ))}
-      </ul>
-      {plan.decision ? <p>Financier decision: {plan.decision.outcome}{plan.decision.note ? ` (${plan.decision.note})` : ""}, recorded by {plan.decision.by}, {new Date(plan.decision.at).toLocaleString()}</p> : null}
-      {error ? <p className="auth-message" role="alert">{error}</p> : null}
-      {plan.status === "awaiting_decision" || (plan.status !== "paid" && plan.status !== "cancelled") ? (
-        <>
-          <label htmlFor="pd-note">Note (optional)</label>
-          <input id="pd-note" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
-        </>
-      ) : null}
-      {plan.applicationFeeMinor !== undefined && (plan.status === "awaiting_decision" || plan.status === "approved") ? (
-        <p className="hint">
-          This is an application: give it to a finance agent, approve it with its payment plan, or decline it on the{" "}
-          <Link href="/dashboard/applications">Applications</Link> page.
-        </p>
-      ) : null}
-      <div className="record-actions">
-        {plan.status === "awaiting_decision" && plan.applicationFeeMinor === undefined ? (
-          <>
-            <button type="button" className="button button-small" onClick={() => run(() => decide({ tenantId, planId, outcome: "approved", note: note || undefined }))}>Financier approved</button>
-            <button type="button" className="button button-small button-danger-outline" onClick={() => run(() => decide({ tenantId, planId, outcome: "declined", note: note || undefined }))}>Financier declined</button>
-          </>
-        ) : null}
-        {plan.status !== "paid" && plan.status !== "cancelled" ? (
-          <button
-            type="button"
-            className="button button-small button-danger-outline"
-            onClick={() => { if (window.confirm("Cancel this payment plan? Payments already received stay on its ledger.")) void run(() => cancel({ tenantId, planId, note: note || undefined })); }}
-          >
-            Cancel plan
-          </button>
-        ) : null}
-      </div>
-    </div>
+    </>
   );
 }
 
 function Plans({ tenantId }: { tenantId: Id<"tenants"> }) {
   const [show, setShow] = useState<"open" | "all">("open");
   const plans = useQuery(api.payments.adminPlans, { tenantId, show });
-  const [open, setOpen] = useState<Id<"paymentPlans"> | null>(null);
   return (
-    <section className="workspace-section">
-      <h2>Payment plans</h2>
+    <>
       <div className="record-actions">
         <button type="button" className={show === "open" ? "chip chip-on" : "chip"} onClick={() => setShow("open")}>Open</button>
         <button type="button" className={show === "all" ? "chip chip-on" : "chip"} onClick={() => setShow("all")}>All</button>
       </div>
-      {open ? <PlanDetail tenantId={tenantId} planId={open} onClose={() => setOpen(null)} /> : null}
       {!plans ? <p className="muted">Loading plans…</p> : plans.length === 0 ? <p className="muted">No payment plans {show === "open" ? "open" : "yet"}.</p> : null}
-      <ul className="record-list">
+      <ul className="record-list pay-plan-list">
         {(plans ?? []).map((p) => (
-          <li key={p.id} className="record-card">
+          <li key={p.id} className="record-card pay-plan-row" style={categoryStyle(p.category)}>
             <div>
               <span className="record-title">
                 Order {p.number} · {p.customerName} <span className="pill pill-info">{STATUS_LABEL[p.status]}</span> {p.sandbox ? <span className="pill pill-warn">Sandbox</span> : null}
               </span>
               <span className="record-meta">
-                {p.categoryLabel} · {p.optionName} · {money(p.paidMinor, p.currency, p.exponent)} of {money(p.amountMinor, p.currency, p.exponent)} paid{p.contributionMinor ? ` (incl. Academy contribution ${money(p.contributionMinor, p.currency, p.exponent)})` : ""}{p.applicationFeeMinor !== null ? ` (application fee, non-refundable)` : ""} · {new Date(p.createdAt).toLocaleString()}
+                <strong className="pay-cat-text">{p.categoryLabel}</strong> · {p.optionName} · {money(p.paidMinor, p.currency, p.exponent)} of {money(p.amountMinor, p.currency, p.exponent)} paid{p.contributionMinor ? ` (incl. Academy contribution ${money(p.contributionMinor, p.currency, p.exponent)})` : ""}{p.applicationFeeMinor !== null ? ` (application fee, non-refundable)` : ""} · {new Date(p.createdAt).toLocaleString()}
               </span>
             </div>
-            <button type="button" className="button button-small button-secondary" onClick={() => setOpen(p.id)}>Open</button>
+            <Link className="button button-small button-secondary" href={`/dashboard/payments/plan?id=${p.id}`}>Open</Link>
           </li>
         ))}
       </ul>
-    </section>
+    </>
   );
 }
 
 /** The Solar Switch App Academy fund: contributions from Checkout with Kattale, never refunded. */
 function AcademyFund({ tenantId }: { tenantId: Id<"tenants"> }) {
   const fund = useQuery(api.payments.academyFund, { tenantId });
-  if (!fund) return null;
+  if (!fund) return <p className="muted">Loading the fund…</p>;
   const m = (minor: number) => money(minor, fund.currency, fund.exponent);
   return (
-    <section className="workspace-section">
-      <h2>Solar Switch App Academy fund</h2>
+    <>
       <p className="hint">
         Contributions made with Checkout with Kattale, credited in full once the payment is confirmed. They are non-refundable; only a
         payment the provider reverses (a chargeback) takes one out, as its own line.
@@ -608,7 +166,44 @@ function AcademyFund({ tenantId }: { tenantId: Id<"tenants"> }) {
           </li>
         ))}
       </ul>
-    </section>
+    </>
+  );
+}
+
+/** The tabs across the top; counts show what needs attention. */
+function TabBar({ tenantId, tab }: { tenantId: Id<"tenants">; tab: Tab }) {
+  const admin = useQuery(api.payments.adminOptions, { tenantId });
+  const withdrawals = useQuery(api.savings.adminWithdrawals, { tenantId });
+  const count: Partial<Record<Tab, number>> = {
+    options: admin?.options.filter((o) => o.live).length,
+    withdrawals: withdrawals?.filter((w) => w.status === "pending").length
+  };
+  return (
+    <nav className="pay-tabs" aria-label="Payments sections">
+      {TABS.map((t) => (
+        <Link key={t.key} href={`/dashboard/payments?tab=${t.key}`} scroll={false} aria-current={tab === t.key ? "page" : undefined} className={tab === t.key ? "pay-tab pay-tab-on" : "pay-tab"}>
+          {t.label}
+          {count[t.key] ? <span className={t.key === "withdrawals" ? "pay-tab-count pay-tab-count-due" : "pay-tab-count"}>{t.key === "options" ? `${count[t.key]} on` : count[t.key]}</span> : null}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function PaymentsHub({ tenantId }: { tenantId: Id<"tenants"> }) {
+  const asked = useSearchParams().get("tab");
+  const tab: Tab = TABS.some((t) => t.key === asked) ? (asked as Tab) : "options";
+  return (
+    <>
+      <TabBar tenantId={tenantId} tab={tab} />
+      <section className="workspace-section pay-tab-body">
+        {tab === "options" ? <Options tenantId={tenantId} /> : null}
+        {tab === "terms" ? <StandardTermsEditor tenantId={tenantId} /> : null}
+        {tab === "withdrawals" ? <Withdrawals tenantId={tenantId} /> : null}
+        {tab === "plans" ? <Plans tenantId={tenantId} /> : null}
+        {tab === "academy" ? <AcademyFund tenantId={tenantId} /> : null}
+      </section>
+    </>
   );
 }
 
@@ -617,25 +212,13 @@ export default function PaymentsPage() {
     <ConfiguredOnly>
       <CompanyPage title="Payments" allowedRoles={["super_admin"]}>
         {(company) => (
-          <>
-            <Options tenantId={company.tenantId} />
-            <StandardTermsEditor tenantId={company.tenantId} />
-            <Withdrawals tenantId={company.tenantId} />
-            <Plans tenantId={company.tenantId} />
-            <AcademyFund tenantId={company.tenantId} />
-          </>
+          <Suspense fallback={<p className="muted">Loading…</p>}>
+            <PaymentsHub tenantId={company.tenantId} />
+          </Suspense>
         )}
       </CompanyPage>
     </ConfiguredOnly>
   );
-}
-
-/** An application option's fee in words: "2% + UGX 20,000", or "not set". */
-function feeText(o: OptionRow, currency: string, exponent: number) {
-  const parts = [];
-  if (o.applicationFeePercent) parts.push(`${o.applicationFeePercent}%`);
-  if (o.applicationFeeFixedMinor) parts.push(money(o.applicationFeeFixedMinor, currency, exponent));
-  return parts.length ? parts.join(" + ") : "not set";
 }
 
 type TermsDraft = { text: string; graceDays: string; lateFee: string; cancelPercent: string; cancelFixed: string; instalmentsCharge: string; paygCharge: string };
@@ -698,8 +281,8 @@ function StandardTermsEditor({ tenantId }: { tenantId: Id<"tenants"> }) {
   }
 
   return (
-    <section className="workspace-section">
-      <h2>Standard terms for payment plans</h2>
+    <div>
+      <h2 className="pay-tab-title">Standard terms for payment plans</h2>
       <p className="hint">
         Every application (Pay in instalments, Pay as you use, and Save up for it with an outside financier) is made under these terms as well
         as the option&apos;s own. Buyers accept them at checkout and choose how they may be reminded (calls, SMS, email; in the app always).
@@ -749,7 +332,7 @@ function StandardTermsEditor({ tenantId }: { tenantId: Id<"tenants"> }) {
           <button type="submit" className="button" disabled={busy}>{busy ? "Saving…" : "Save the standard terms"}</button>
         </div>
       </form>
-    </section>
+    </div>
   );
 }
 
@@ -771,8 +354,8 @@ function Withdrawals({ tenantId }: { tenantId: Id<"tenants"> }) {
     }
   }
   return (
-    <section className="workspace-section">
-      <h2>Save in app: withdrawals</h2>
+    <div>
+      <h2 className="pay-tab-title">Save in app: withdrawals</h2>
       <p className="hint">
         Customers can withdraw their savings at any time, free of charge. Send the amount to the number shown by mobile money, then enter
         the transaction reference. &quot;Not paid&quot; puts the money back in their savings.
@@ -803,6 +386,6 @@ function Withdrawals({ tenantId }: { tenantId: Id<"tenants"> }) {
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   );
 }
