@@ -51,7 +51,7 @@ function starterTerms(category: Category, application = false) {
 function starterTermsBody(category: Category) {
   switch (category) {
     case "full":
-      return `1. You pay the full price of your order, plus any fee shown, before it is delivered.\n2. Your order is confirmed once the payment provider confirms your payment.\n3. ${REFUNDS}`;
+      return `1. You pay the full price of your order, plus any fee shown, before it is delivered, in one payment by mobile money or card on the payment provider's page (for example Pesapal).\n2. The payment provider may add its own service fee on its page. It is not part of this bill and does not go to Solar Switch; checkout shows what it will most likely be.\n3. Your order is confirmed once the payment provider confirms your payment.\n4. ${REFUNDS}`;
     case "instalments":
       return `1. You pay a deposit and then instalments on the schedule you choose, over at most 6 months.\n2. Prices can change: your plan follows the item's latest shop price until the item is reserved, and you will be told of any change and asked to confirm.\n3. Your item is reserved only when 80% of its price is paid; the price is then held for 30 days.\n4. The item is handed over when 100% is paid.\n5. A missed instalment has a 72-hour grace period. After that you get a warning and an agent contacts you within 48 hours; with no response the plan is cancelled and what you paid becomes savings in your shopping wallet.\n6. ${REFUNDS}`;
     case "payg":

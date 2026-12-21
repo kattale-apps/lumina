@@ -73,14 +73,15 @@ export const CONNECTORS: readonly ConnectorInfo[] = [
       "Any financier, credit provider or SACCO without a direct connection: type its name as the provider, set its application fee and its own terms. Buyers pay the application fee through Pesapal; the application then goes to a finance agent on the Applications page, who approves it with the payment plan or declines it."
   },
   {
-    // Connected for Checkout with Kattale. Under Pay in full and Pay in instalments it can only be
-    // listed as Coming soon until those flows are built (each on its own branch).
+    // Connected for Pay in full and Checkout with Kattale (and it takes every application fee).
+    // As the gateway of a Pay in instalments option of its own it can only be listed as Coming
+    // soon until that flow is built (on its own branch).
     key: "pesapal",
     name: "Pesapal",
     kind: "gateway",
-    categories: ["kattale"],
+    categories: ["full", "kattale"],
     ready: true,
-    soonCategories: ["full", "instalments"],
+    soonCategories: ["instalments"],
     color: "#1d64c4",
     sandboxOnly: false,
     description:
