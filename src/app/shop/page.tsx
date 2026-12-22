@@ -16,7 +16,7 @@ import { rememberContinue, signUpHref, takeContinue } from "@/lib/continueAfterS
 import { useRouter } from "next/navigation";
 import { useT } from "@/lib/i18n";
 import { SpecText } from "@/components/SpecText";
-import { PhotoZoom } from "@/components/PhotoZoom";
+import { PhotoGallery } from "@/components/PhotoGallery";
 import { useTrack } from "@/components/VisitorTracker";
 import { Pager, pageFor } from "@/components/Pager";
 import { SearchSuggest } from "@/components/SearchSuggest";
@@ -49,7 +49,6 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf
 }) {
   const t = useT();
   const page = useQuery(api.shop.productPage, { productId: productId as Id<"products"> });
-  const [photo, setPhoto] = useState(0);
   const [zoom, setZoom] = useState(false);
   useEffect(() => {
     // Escape closes the zoomed photo first, then the sheet.
@@ -66,24 +65,7 @@ function ProductDetails({ productId, onClose, onAdd, inCart, brandColour, logoOf
         {page ? (
           <>
             {page.images.length ? (
-              <div className="product-sheet-photos">
-                <button type="button" className="product-sheet-zoom" aria-label={t("shop.zoomPhoto")} onClick={() => setZoom(true)}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img className="product-sheet-photo" src={page.images[Math.min(photo, page.images.length - 1)]} alt={page.name} />
-                  <span className="product-sheet-zoom-hint" aria-hidden="true">🔍 {t("shop.zoomHint")}</span>
-                </button>
-                {zoom ? <PhotoZoom src={page.images[Math.min(photo, page.images.length - 1)]} alt={page.name} onClose={() => setZoom(false)} /> : null}
-                {page.images.length > 1 ? (
-                  <div className="quick-row">
-                    {page.images.map((url, i) => (
-                      <button key={url} type="button" className={`photo-thumb${i === photo ? " photo-thumb-on" : ""}`} aria-label={t("shop.photo", { n: i + 1 })} onClick={() => setPhoto(i)}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={url} alt="" />
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
+              <PhotoGallery images={page.images} name={page.name} zoom={zoom} onZoom={setZoom} />
             ) : null}
             <p className="eyebrow">{logoOf(page.brand) ? <img className="brand-logo-inline" src={logoOf(page.brand)} alt="" /> : null}<span className="brand-name" style={{ "--brand": brandColour(page.brand) } as CSSProperties}>{shopBrandName(page.brand)}</span> · <PartIcon part={page.type} /> {page.type}</p>
             <h2>{page.name}</h2>

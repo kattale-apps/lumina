@@ -5,6 +5,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { errorMessage } from "../workspace";
+import { PhotoOrder } from "./PhotoOrder";
 
 type Notice = { ok: boolean; text: string } | null;
 
@@ -44,6 +45,15 @@ export function ProductFiles({
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
   const attachFile = useAction(api.files.attachFile);
   const removeFile = useMutation(api.files.removeFile);
+  // The new order shows at once, and goes back by itself if saving fails.
+  const reorderImages = useMutation(api.files.reorderImages).withOptimisticUpdate((store, args) => {
+    const key = { tenantId: args.tenantId, productId: args.productId };
+    const now = store.getQuery(api.files.listFiles, key);
+    if (!now) return;
+    const byId = new Map(now.map((f) => [f.id, f]));
+    const moved = args.fileIds.flatMap((id) => byId.get(id) ?? []);
+    store.setQuery(api.files.listFiles, key, [...moved, ...now.filter((f) => !args.fileIds.includes(f.id))]);
+  });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
 
@@ -90,9 +100,21 @@ export function ProductFiles({
     }
   };
 
+  const reorder = async (fileIds: Id<"productFiles">[]) => {
+    setNotice(null);
+    try {
+      await reorderImages({ tenantId, productId, fileIds });
+      setNotice({ ok: true, text: "Photo order saved. The shop shows it now." });
+    } catch (error) {
+      setNotice({ ok: false, text: errorMessage(error) });
+    }
+  };
+
   return (
     <div className="files-panel">
-      {images.length > 0 ? (
+      {canManage && images.length > 1 ? (
+        <PhotoOrder images={images} productName={product.name} onReorder={reorder} onRemove={remove} />
+      ) : images.length > 0 ? (
         <ul className="image-grid">
           {images.map((file) => (
             <li key={file.id}>

@@ -7,9 +7,18 @@ import { useT } from "@/lib/i18n";
  * A photo filling the screen, to look at closely: pinch or double-tap to zoom (or the + and −
  * buttons, or the mouse wheel), drag to move around. The photo is laid out at the zoomed size
  * rather than stretched, so the browser draws it from the original file and it stays sharp.
+ * With several photos, swipe (while not zoomed in), the arrows or the arrow keys go to the others.
  */
-export function PhotoZoom({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+export function PhotoZoom({ images, index, onIndex, alt, onClose }: {
+  images: string[];
+  index: number;
+  onIndex: (index: number) => void;
+  alt: string;
+  onClose: () => void;
+}) {
   const t = useT();
+  const src = images[index];
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -39,18 +48,31 @@ export function PhotoZoom({ src, alt, onClose }: { src: string; alt: string; onC
     requestAnimationFrame(() => el.scrollTo({ left, top }));
   };
 
+  /** Another photo, shown whole again. */
+  const goTo = (next: number) => {
+    if (next < 0 || next >= images.length) return;
+    setScale(1);
+    setFitWidth(null);
+    onIndex(next);
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      if (e.key === "ArrowLeft") goTo(index - 1);
+      if (e.key === "ArrowRight") goTo(index + 1);
     };
     document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+
+  useEffect(() => {
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
     };
-  }, [onClose]);
+  }, []);
 
   const distance = () => {
     const [a, b] = [...pointers.current.values()];
@@ -66,6 +88,7 @@ export function PhotoZoom({ src, alt, onClose }: { src: string; alt: string; onC
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          swipe.current = pointers.current.size === 1 && scale === 1 ? { x: e.clientX, y: e.clientY } : null;
           if (pointers.current.size === 2) pinch.current = { distance: distance(), scale };
           if (pointers.current.size === 1) {
             const now = Date.now();
@@ -90,15 +113,24 @@ export function PhotoZoom({ src, alt, onClose }: { src: string; alt: string; onC
         onPointerUp={(e) => {
           pointers.current.delete(e.pointerId);
           if (pointers.current.size < 2) pinch.current = null;
+          const from = swipe.current;
+          swipe.current = null;
+          if (!from || scale > 1) return;
+          const dx = e.clientX - from.x;
+          if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(e.clientY - from.y)) return;
+          lastTap.current = 0; // Two quick swipes are not a double-tap.
+          goTo(index + (dx < 0 ? 1 : -1));
         }}
         onPointerCancel={(e) => {
           pointers.current.delete(e.pointerId);
           pinch.current = null;
+          swipe.current = null;
         }}
         onWheel={(e) => zoomTo(scale * (e.deltaY < 0 ? 1.2 : 1 / 1.2), { x: e.clientX, y: e.clientY })}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
+          key={src}
           src={src}
           alt={alt}
           draggable={false}
@@ -107,6 +139,13 @@ export function PhotoZoom({ src, alt, onClose }: { src: string; alt: string; onC
         />
       </div>
       <div className="photo-zoom-controls">
+        {images.length > 1 ? (
+          <>
+            <button type="button" aria-label={t("common.previous")} onClick={() => goTo(index - 1)} disabled={index === 0}>‹</button>
+            <span>{index + 1} / {images.length}</span>
+            <button type="button" aria-label={t("common.next")} onClick={() => goTo(index + 1)} disabled={index === images.length - 1}>›</button>
+          </>
+        ) : null}
         <button type="button" aria-label={t("zoom.out")} onClick={() => zoomTo(scale / 1.5)} disabled={scale <= 1}>−</button>
         <span>{Math.round(scale * 100)}%</span>
         <button type="button" aria-label={t("zoom.in")} onClick={() => zoomTo(scale * 1.5)} disabled={scale >= 6}>+</button>

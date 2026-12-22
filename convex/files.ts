@@ -11,6 +11,7 @@ import {
 import { recordAudit } from "./lib/audit";
 import { requireTenantMembership } from "./lib/auth";
 import { catalogueEditScope, inScope, requireProductEditor } from "./lib/brandAccess";
+import { orderedImages } from "./lib/photoOrder";
 import { imageSize } from "./lib/imageSize";
 import {
   MAX_DATASHEETS_PER_PRODUCT,
@@ -192,7 +193,9 @@ export const listFiles = query({
       .collect();
 
     const out = [];
-    for (const file of files) {
+    // Photos in the order the shop shows them, then spec sheets by name.
+    const sheets = files.filter((f) => f.kind !== "image").sort((a, b) => a.fileName.localeCompare(b.fileName));
+    for (const file of [...(await orderedImages(ctx, args.tenantId, files)), ...sheets]) {
       out.push({
         id: file._id,
         kind: file.kind,
@@ -202,9 +205,38 @@ export const listFiles = query({
         url: await ctx.storage.getUrl(file.storageId)
       });
     }
-    return out.sort((a, b) =>
-      a.kind === b.kind ? a.fileName.localeCompare(b.fileName) : a.kind === "image" ? -1 : 1
-    );
+    return out;
+  }
+});
+
+/** Sets the order a product's photos are shown in; the first is its main photo in the shop. */
+export const reorderImages = mutation({
+  args: { tenantId: v.id("tenants"), productId: v.id("products"), fileIds: v.array(v.id("productFiles")) },
+  handler: async (ctx, args) => {
+    const product = await loadProduct(ctx, args.tenantId, args.productId);
+    const { profile } = await requireProductEditor(ctx, product);
+    const files = await ctx.db
+      .query("productFiles")
+      .withIndex("by_product", (q) => q.eq("productId", product._id))
+      .collect();
+    const before = await orderedImages(ctx, args.tenantId, files);
+    // Exactly the photos the product has now: someone else may have added or removed one meanwhile.
+    const wanted = new Set(args.fileIds);
+    if (wanted.size !== args.fileIds.length || wanted.size !== before.length || !before.every((f) => wanted.has(f._id))) {
+      throw new ConvexError("The photos have changed. Please try again.");
+    }
+    if (before.every((f, i) => f._id === args.fileIds[i])) return { changed: false };
+
+    for (const [position, id] of args.fileIds.entries()) await ctx.db.patch(id, { position });
+    await recordAudit(ctx, profile, {
+      tenantId: args.tenantId,
+      action: "product.photos_reordered",
+      entityType: "products",
+      entityId: product._id,
+      summary: `Photos of ${product.sku} put in a new order.`,
+      metadata: { before: { order: before.map((f) => f._id) }, after: { order: args.fileIds } }
+    });
+    return { changed: true };
   }
 });
 

@@ -2,6 +2,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { cleanFileName, sniffFile } from "./lib/files";
 import schema from "./schema";
 
@@ -215,5 +216,57 @@ describe("file permissions", () => {
     const actions = (await c.t.run((ctx) => ctx.db.query("auditEvents").collect())).map((e) => e.action);
     expect(actions).toContain("product.file_removed");
     await expect(c.asOwner.mutation(api.files.removeFile, { fileId: file.id })).rejects.toThrow(/not found/);
+  });
+});
+
+describe("photo order", () => {
+  test("a brand manager arranges the photos and the shop follows; new photos go last", async () => {
+    const c = await setup();
+    const bm = await registerUser(c.t, "bm@acme.ug");
+    await c.asOwner.mutation(api.staff.grantAccess, { tenantId: c.tenantId, email: "bm@acme.ug", role: "brand_manager" });
+    const row = (await c.asOwner.query(api.staff.listStaff, { tenantId: c.tenantId })).find((s) => s.email === "bm@acme.ug")!;
+    const asBm = c.t.withIdentity({ subject: bm.subject });
+    const list = () => asBm.query(api.files.listFiles, { tenantId: c.tenantId, productId: c.productId });
+    const names = async () => (await list()).map((f) => f.fileName);
+    const reorder = (fileIds: Id<"productFiles">[], who = asBm) =>
+      who.mutation(api.files.reorderImages, { tenantId: c.tenantId, productId: c.productId, fileIds });
+
+    // Until arranged: sharpest (largest) first.
+    await c.attach(bytes(PNG, 300), "a.png");
+    await c.attach(bytes(PNG, 200), "b.png");
+    await c.attach(bytes(PNG, 100), "c.png");
+    await c.attach(bytes(PDF), "spec.pdf");
+
+    // Another brand's manager may not arrange them.
+    await c.asOwner.mutation(api.staff.setBrands, { membershipId: row.membershipId, brands: ["other"] });
+    const all = await c.asOwner.query(api.files.listFiles, { tenantId: c.tenantId, productId: c.productId });
+    const [a, b, d, pdf] = all.map((f) => f.id);
+    await expect(reorder([d, a, b])).rejects.toThrow(/not one of your brands/);
+    await expect(reorder([d, a, b], c.asAgent)).rejects.toThrow(/role does not permit/);
+
+    await c.asOwner.mutation(api.staff.setBrands, { membershipId: row.membershipId, brands: ["B"] });
+    expect(await names()).toEqual(["a.png", "b.png", "c.png", "spec.pdf"]);
+    expect(await reorder([d, a, b])).toEqual({ changed: true });
+    expect(await reorder([d, a, b])).toEqual({ changed: false });
+    expect(await names()).toEqual(["c.png", "a.png", "b.png", "spec.pdf"]);
+
+    // A photo added afterwards goes last, even a sharper one from the brand manager.
+    await c.attach(bytes(PNG, 900), "new.png", asBm);
+    expect(await names()).toEqual(["c.png", "a.png", "b.png", "new.png", "spec.pdf"]);
+
+    // The shop's product page and card use the same order.
+    await c.asOwner.mutation(api.estimator.updateEstimatorSettings, { tenantId: c.tenantId, enabled: true, tariffPerKwh: 800 });
+    const urls = (await list()).filter((f) => f.kind === "image").map((f) => f.url);
+    expect((await c.t.query(api.shop.productPage, { productId: c.productId }))!.images).toEqual(urls);
+    expect((await c.t.query(api.shop.catalogueDetails, { ids: [c.productId] }))[0].imageUrl).toBe(urls[0]);
+
+    // Only the product's own photos, each once and none left out.
+    const added = (await list())[3].id;
+    for (const bad of [[a, b, d], [a, a, b, d], [a, b, d, pdf], [a, b, d, added, pdf]]) {
+      await expect(reorder(bad)).rejects.toThrow(/photos have changed/);
+    }
+    // Removing the main photo makes the next one the main photo.
+    await asBm.mutation(api.files.removeFile, { fileId: d });
+    expect(await names()).toEqual(["a.png", "b.png", "new.png", "spec.pdf"]);
   });
 });
